@@ -1,0 +1,199 @@
+
+class_name CharacterData
+extends RefCounted
+
+enum Sex {
+	MALE,
+	FEMALE
+}
+
+enum LifeStage {
+	INFANT,
+	CHILD,
+	ADOLESCENT,
+	ADULT,
+	ELDER
+}
+
+enum Activity {
+	IDLE,
+	MOVING,
+	WORKING,
+	EATING,
+	DRINKING,
+	SLEEPING,
+	SOCIALIZING,
+	FIGHTING,
+	LEARNING,
+	DEAD
+}
+
+# Идентификация
+var id: int = -1
+var first_name: String = ""
+var last_name: String = ""
+
+# Биологические данные
+var race_id: StringName = &"human"
+var sex: int = Sex.MALE
+var age: float = 20.0
+
+# Родственные связи
+var mother_id: int = -1
+var father_id: int = -1
+var partner_id: int = -1
+
+var children_ids: PackedInt64Array = PackedInt64Array()
+
+# Социальная принадлежность
+var settlement_id: int = -1
+var faction_id: int = -1
+var culture_id: StringName = &""
+var religion_id: StringName = &""
+
+# Местоположение в мировых координатах
+var position: Vector2 = Vector2.ZERO
+
+# Состояние
+var is_alive: bool = true
+var activity: int = Activity.IDLE
+
+var health: float = 100.0
+var mental_health: float = 100.0
+var mood: float = 100.0
+
+# Характеристики, потребности и личность
+var attributes: CharacterAttributes = CharacterAttributes.new()
+var needs: CharacterNeeds = CharacterNeeds.new()
+var personality: CharacterPersonality = CharacterPersonality.new()
+
+# Приобретённые навыки и знания
+var skills: Dictionary = {}
+var knowledge: Dictionary = {}
+
+
+# Создание персонажа
+func _init(character_id: int) -> void:
+
+	id = character_id
+
+
+# Полное имя
+func get_full_name() -> String:
+
+	if last_name.is_empty():
+		return first_name
+
+	return first_name + " " + last_name
+
+
+# Получение жизненного этапа
+# Временные возрастные границы для человека
+func get_life_stage() -> int:
+
+	if age < 3.0:
+		return LifeStage.INFANT
+
+	if age < 12.0:
+		return LifeStage.CHILD
+
+	if age < 18.0:
+		return LifeStage.ADOLESCENT
+
+	if age < 60.0:
+		return LifeStage.ADULT
+
+	return LifeStage.ELDER
+
+
+# Получение клетки персонажа
+func get_cell(tile_size: int = 32) -> Vector2i:
+
+	if tile_size <= 0:
+		return Vector2i(-1, -1)
+
+	return Vector2i(
+		floori(position.x / tile_size),
+		floori(position.y / tile_size)
+	)
+
+
+# Получение урона
+func take_damage(amount: float) -> void:
+
+	if not is_alive:
+		return
+
+	health = maxf(
+		health - maxf(amount, 0.0),
+		0.0
+	)
+
+	if health <= 0.0:
+		die()
+
+
+# Восстановление здоровья
+func heal(amount: float) -> void:
+
+	if not is_alive:
+		return
+
+	health = minf(
+		health + maxf(amount, 0.0),
+		100.0
+	)
+
+
+# Смерть персонажа
+func die() -> void:
+
+	is_alive = false
+	health = 0.0
+	activity = Activity.DEAD
+
+
+# Получение уровня навыка
+func get_skill(skill_id: StringName) -> float:
+
+	return float(skills.get(skill_id, 0.0))
+
+
+# Получение опыта практического навыка
+func improve_skill(
+	skill_id: StringName,
+	amount: float
+) -> void:
+
+	if not is_alive or amount <= 0.0:
+		return
+
+	skills[skill_id] = clampf(
+		get_skill(skill_id) + amount,
+		0.0,
+		100.0
+	)
+
+
+# Получение уровня теоретического знания
+func get_knowledge(knowledge_id: StringName) -> float:
+
+	return float(
+		knowledge.get(knowledge_id, 0.0)
+	)
+
+
+# Приобретение теоретического знания
+func learn(
+	knowledge_id: StringName,
+	amount: float
+) -> void:
+
+	if not is_alive or amount <= 0.0:
+		return
+
+	knowledge[knowledge_id] = clampf(
+		get_knowledge(knowledge_id) + amount,
+		0.0,
+		100.0
+	)

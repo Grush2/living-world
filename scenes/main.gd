@@ -33,6 +33,23 @@ func _ready() -> void:
 
 	print("Living World: запуск симуляции")
 
+	# Диагностика запуска тестов
+	print("Отладочная сборка: ", OS.is_debug_build())
+	print("Начинаем тестирование NPC-001")
+
+	# Автоматическое тестирование персонажей
+	var character_test := CharacterDataTest.new()
+	var test_result: bool = character_test.run()
+
+	print("Результат тестирования: ", test_result)
+
+	# Остановка игры при провале тестов
+	if not test_result:
+		push_error("Тесты персонажа не пройдены")
+		get_tree().quit(1)
+		return
+
+	# Создание игрового мира
 	_generate_world()
 
 
