@@ -6,33 +6,35 @@ const WORLD_WIDTH: int = 128
 const WORLD_HEIGHT: int = 128
 const WORLD_SEED: int = -1
 
-# Настройки стартовой группы
+# Настройки населения
 const STARTING_POPULATION: int = 8
 
 # Ядро симуляции
 var simulation: SimulationCore = SimulationCore.new()
 
-# Данные и генератор мира
+# Мир
 var world: WorldData
 var world_generator: WorldGenerator = WorldGenerator.new()
 
-# Данные и генератор ресурсов
+# Ресурсы
 var resources: ResourceData
 var resource_generator: ResourceGenerator = ResourceGenerator.new()
 
-# Реестр и генератор персонажей
+# Персонажи
 var character_registry: CharacterRegistry = CharacterRegistry.new()
-
 var character_generator: CharacterGenerator
 
-# Система игроков
+# Игрок
 var player_manager: PlayerManager
 var local_player: PlayerData
 
-# Отображение мира
-var world_renderer: WorldRenderer
+# Системы управления
+var movement_system: MovementSystem
+var command_processor: CommandProcessor
+var player_controller: PlayerController
 
-# Отображение персонажей
+# Отображение
+var world_renderer: WorldRenderer
 var character_renderer: CharacterRenderer
 
 # Интерфейс
@@ -50,36 +52,50 @@ func _ready() -> void:
 
 	print("Living World: запуск симуляции")
 
-	# Автоматическое тестирование
-	if not _run_tests():
+	# Запускаем автоматические тесты
+	if OS.is_debug_build():
 
-		push_error(
-			"Автоматические тесты не пройдены"
-		)
+		if not _run_tests():
 
-		get_tree().quit(1)
+			push_error(
+				"Автоматические тесты не пройдены"
+			)
 
-		return
+			get_tree().quit(1)
 
-	# Создание мира
+			return
+
+	# Создаём мир
 	_generate_world()
 
-	# Создание жителей
+	# Создаём население
 	if not _generate_population():
 
 		get_tree().quit(1)
 
 		return
 
-	# Создание игрока
+	# Создаём игрока
 	if not _create_player():
 
 		get_tree().quit(1)
 
 		return
 
-	# Создание интерфейса
+	# Создаём системы управления
+	_create_control_systems()
+
+	# Создаём интерфейс
 	_create_player_interface()
+
+	print("")
+	print("=== УПРАВЛЕНИЕ ===")
+	print("ЛКМ — информация о персонаже")
+	print("ПКМ — перемещение")
+	print("S — остановка")
+	print("F1 — главный персонаж")
+	print("==================")
+	print("")
 
 
 # Автоматические тесты
@@ -100,6 +116,12 @@ func _run_tests() -> bool:
 	var player_test := PlayerManagerTest.new()
 
 	if not player_test.run():
+
+		return false
+
+	var movement_test := MovementSystemTest.new()
+
+	if not movement_test.run():
 
 		return false
 
@@ -124,19 +146,17 @@ func _generate_world() -> void:
 			2147483647
 		)
 
-	# Генерация ландшафта
 	world = world_generator.generate(
 		WORLD_WIDTH,
 		WORLD_HEIGHT,
 		selected_seed
 	)
 
-	# Генерация ресурсов
 	resources = resource_generator.generate(
 		world
 	)
 
-	# Отображение карты
+	# Создаём отображение мира
 	world_renderer = WorldRenderer.new()
 
 	add_child(world_renderer)
@@ -166,7 +186,7 @@ func _generate_world() -> void:
 		viewport_size - map_size * fit_scale
 	) / 2.0
 
-	# Создание инспектора ресурсов
+	# Инспектор ресурсов
 	resource_inspector = ResourceInspector.new()
 
 	add_child(resource_inspector)
@@ -178,7 +198,6 @@ func _generate_world() -> void:
 	)
 
 	print("Мир успешно создан")
-
 	print("Seed: ", selected_seed)
 
 	print(
@@ -193,9 +212,7 @@ func _generate_world() -> void:
 		WORLD_WIDTH * WORLD_HEIGHT
 	)
 
-	print(
-		"Природные ресурсы успешно созданы"
-	)
+	print("Природные ресурсы успешно созданы")
 
 	_print_resource_statistics()
 
@@ -224,7 +241,7 @@ func _generate_population() -> bool:
 
 		return false
 
-	# Создание отображения жителей
+	# Отображение жителей
 	character_renderer = CharacterRenderer.new()
 
 	world_renderer.add_child(character_renderer)
@@ -235,7 +252,6 @@ func _generate_population() -> bool:
 		character_registry
 	)
 
-	# Вывод информации о населении
 	print("")
 	print("=== НАСЕЛЕНИЕ МИРА ===")
 
@@ -271,7 +287,7 @@ func _generate_population() -> bool:
 	return true
 
 
-# Создание главного персонажа
+# Создание игрока
 func _create_player() -> bool:
 
 	player_manager = PlayerManager.new(
@@ -294,7 +310,6 @@ func _create_player() -> bool:
 
 		return false
 
-	# Случайный выбор жителя
 	var rng := RandomNumberGenerator.new()
 
 	rng.seed = world.world_seed ^ 741852
@@ -308,7 +323,6 @@ func _create_player() -> bool:
 		living_characters[selected_index]
 	)
 
-	# Привязка игрока
 	var assigned: bool = (
 		player_manager.assign_character(
 			local_player.id,
@@ -324,7 +338,6 @@ func _create_player() -> bool:
 
 		return false
 
-	# Золотое обозначение на карте
 	character_renderer.set_player_character(
 		selected_character.id
 	)
@@ -332,10 +345,7 @@ func _create_player() -> bool:
 	print("")
 	print("=== ГЛАВНЫЙ ПЕРСОНАЖ ===")
 
-	print(
-		"ID игрока: ",
-		local_player.id
-	)
+	print("ID игрока: ", local_player.id)
 
 	print(
 		"ID персонажа: ",
@@ -363,10 +373,44 @@ func _create_player() -> bool:
 	return true
 
 
-# Создание интерфейса игрока
+# Создание систем управления
+func _create_control_systems() -> void:
+
+	# Система движения
+	movement_system = MovementSystem.new(
+		world,
+		character_registry
+	)
+
+	# Обработчик команд
+	command_processor = CommandProcessor.new(
+		player_manager,
+		movement_system
+	)
+
+	# Контроллер игрока
+	player_controller = PlayerController.new()
+
+	world_renderer.add_child(player_controller)
+
+	player_controller.z_index = 2
+
+	player_controller.setup(
+		player_manager,
+		command_processor,
+		movement_system,
+		character_renderer,
+		local_player.id
+	)
+
+	print("Система движения подключена")
+	print("Обработчик команд подключён")
+	print("Контроллер игрока подключён")
+
+
+# Создание интерфейса
 func _create_player_interface() -> void:
 
-	# Инспектор персонажей
 	character_inspector = CharacterInspector.new()
 
 	add_child(character_inspector)
@@ -377,7 +421,6 @@ func _create_player_interface() -> void:
 		local_player.id
 	)
 
-	# Постоянная панель игрока
 	player_hud = PlayerHUD.new()
 
 	add_child(player_hud)
@@ -387,7 +430,6 @@ func _create_player_interface() -> void:
 		local_player.id
 	)
 
-	# Сразу показываем главного персонажа
 	character_inspector.show_player_character()
 
 
@@ -437,8 +479,16 @@ func _process(delta: float) -> void:
 	simulation.update(delta)
 
 
-# Обработка тика
+# Обработка тика симуляции
 func _on_tick_completed(tick: int) -> void:
+
+	# Движение зависит от времени симуляции,
+	# а не от частоты кадров
+	if movement_system != null:
+
+		movement_system.update(
+			SimulationCore.TICK_INTERVAL
+		)
 
 	if tick % 100 == 0:
 
