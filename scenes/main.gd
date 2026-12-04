@@ -1,24 +1,86 @@
 
 extends Node2D
 
-# Создание ядра симуляции
+# Настройки мира
+const WORLD_WIDTH: int = 128
+const WORLD_HEIGHT: int = 128
+
+# -1 означает случайный seed
+const WORLD_SEED: int = -1
+
+# Ядро симуляции
 var simulation: SimulationCore = SimulationCore.new()
+
+# Данные и генератор мира
+var world: WorldData
+var world_generator: WorldGenerator = WorldGenerator.new()
+
+# Отображение мира
+var world_renderer: WorldRenderer
 
 
 # Запуск игры
 func _ready() -> void:
 	simulation.tick_completed.connect(_on_tick_completed)
+
 	print("Living World: запуск симуляции")
 
+	_generate_world()
 
-# Обновление игры
+
+# Генерация мира
+func _generate_world() -> void:
+	var selected_seed: int = WORLD_SEED
+
+	if selected_seed == -1:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		selected_seed = rng.randi_range(0, 2147483647)
+
+	world = world_generator.generate(
+		WORLD_WIDTH,
+		WORLD_HEIGHT,
+		selected_seed
+	)
+
+	world_renderer = WorldRenderer.new()
+
+	add_child(world_renderer)
+	world_renderer.set_world(world)
+
+	# Вписываем карту в игровое окно
+	var viewport_size: Vector2 = get_viewport_rect().size
+
+	var map_size := Vector2(
+		WORLD_WIDTH * WorldRenderer.TILE_SIZE,
+		WORLD_HEIGHT * WorldRenderer.TILE_SIZE
+	)
+
+	var fit_scale: float = minf(
+		viewport_size.x / map_size.x,
+		viewport_size.y / map_size.y
+	)
+
+	world_renderer.scale = Vector2.ONE * fit_scale
+
+	world_renderer.position = (
+		viewport_size - map_size * fit_scale
+	) / 2.0
+
+	print("Мир успешно создан")
+	print("Seed: ", selected_seed)
+	print("Размер: ", WORLD_WIDTH, " x ", WORLD_HEIGHT)
+	print("Количество клеток: ", WORLD_WIDTH * WORLD_HEIGHT)
+
+
+# Обновление симуляции
 func _process(delta: float) -> void:
 	simulation.update(delta)
 
 
-# Проверка работы симуляции
+# Обработка тика
 func _on_tick_completed(tick: int) -> void:
-	if tick % 10 == 0:
+	if tick % 100 == 0:
 		print(
 			"Тик: ", tick,
 			" | Время симуляции: ",
