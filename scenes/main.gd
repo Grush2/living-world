@@ -4,9 +4,10 @@ extends Node2D
 # Настройки мира
 const WORLD_WIDTH: int = 128
 const WORLD_HEIGHT: int = 128
-
-# -1 означает случайный seed
 const WORLD_SEED: int = -1
+
+# Настройки стартовой группы
+const STARTING_POPULATION: int = 8
 
 # Ядро симуляции
 var simulation: SimulationCore = SimulationCore.new()
@@ -19,11 +20,20 @@ var world_generator: WorldGenerator = WorldGenerator.new()
 var resources: ResourceData
 var resource_generator: ResourceGenerator = ResourceGenerator.new()
 
+# Реестр и генератор персонажей
+var character_registry: CharacterRegistry = CharacterRegistry.new()
+
+var character_generator: CharacterGenerator
+
 # Отображение мира
 var world_renderer: WorldRenderer
 
-# Интерфейс проверки ресурсов
+# Отображение персонажей
+var character_renderer: CharacterRenderer
+
+# Интерфейс
 var resource_inspector: ResourceInspector
+var character_inspector: CharacterInspector
 
 
 # Запуск игры
@@ -33,24 +43,40 @@ func _ready() -> void:
 
 	print("Living World: запуск симуляции")
 
-	# Диагностика запуска тестов
-	print("Отладочная сборка: ", OS.is_debug_build())
-	print("Начинаем тестирование NPC-001")
+	# Автоматическое тестирование
+	if not _run_tests():
 
-	# Автоматическое тестирование персонажей
-	var character_test := CharacterDataTest.new()
-	var test_result: bool = character_test.run()
+		push_error("Автоматические тесты не пройдены")
 
-	print("Результат тестирования: ", test_result)
-
-	# Остановка игры при провале тестов
-	if not test_result:
-		push_error("Тесты персонажа не пройдены")
 		get_tree().quit(1)
+
 		return
 
-	# Создание игрового мира
+	# Создание мира
 	_generate_world()
+
+	# Создание жителей
+	_generate_population()
+
+
+# Запуск автоматических тестов
+func _run_tests() -> bool:
+
+	var character_test := CharacterDataTest.new()
+
+	if not character_test.run():
+
+		return false
+
+	var generator_test := CharacterGeneratorTest.new()
+
+	if not generator_test.run():
+
+		return false
+
+	print("Все автоматические тесты пройдены")
+
+	return true
 
 
 # Генерация мира
@@ -59,9 +85,15 @@ func _generate_world() -> void:
 	var selected_seed: int = WORLD_SEED
 
 	if selected_seed == -1:
+
 		var rng := RandomNumberGenerator.new()
+
 		rng.randomize()
-		selected_seed = rng.randi_range(0, 2147483647)
+
+		selected_seed = rng.randi_range(
+			0,
+			2147483647
+		)
 
 	# Генерация ландшафта
 	world = world_generator.generate(
@@ -70,13 +102,14 @@ func _generate_world() -> void:
 		selected_seed
 	)
 
-	# Генерация природных ресурсов
+	# Генерация ресурсов
 	resources = resource_generator.generate(world)
 
 	# Отображение карты
 	world_renderer = WorldRenderer.new()
 
 	add_child(world_renderer)
+
 	world_renderer.set_world(world)
 
 	# Вписываем карту в игровое окно
@@ -112,28 +145,114 @@ func _generate_world() -> void:
 	print("Мир успешно создан")
 	print("Seed: ", selected_seed)
 	print("Размер: ", WORLD_WIDTH, " x ", WORLD_HEIGHT)
-	print("Количество клеток: ", WORLD_WIDTH * WORLD_HEIGHT)
+
+	print(
+		"Количество клеток: ",
+		WORLD_WIDTH * WORLD_HEIGHT
+	)
+
 	print("Природные ресурсы успешно созданы")
 
 	_print_resource_statistics()
 
 
-# Статистика ресурсов мира
+# Генерация населения
+func _generate_population() -> void:
+
+	# Отдельная последовательность случайных чисел
+	character_generator = CharacterGenerator.new(
+		world.world_seed ^ 86420
+	)
+
+	var starting_group := (
+		character_generator.generate_starting_group(
+			character_registry,
+			world,
+			resources,
+			STARTING_POPULATION
+		)
+	)
+
+	if starting_group.size() != STARTING_POPULATION:
+
+		push_error(
+			"Не удалось создать стартовую группу"
+		)
+
+		get_tree().quit(1)
+
+		return
+
+	# Создание отображения жителей
+	character_renderer = CharacterRenderer.new()
+
+	world_renderer.add_child(character_renderer)
+
+	character_renderer.z_index = 1
+
+	character_renderer.setup(character_registry)
+
+	# Создание инспектора персонажей
+	character_inspector = CharacterInspector.new()
+
+	add_child(character_inspector)
+
+	character_inspector.setup(character_renderer)
+
+	# Вывод информации о населении
+	print("")
+	print("=== НАСЕЛЕНИЕ МИРА ===")
+
+	print(
+		"Всего персонажей: ",
+		character_registry.get_count()
+	)
+
+	print(
+		"Живых персонажей: ",
+		character_registry.get_living_count()
+	)
+
+	for character in starting_group:
+
+		var sex_name: String = "Мужчина"
+
+		if character.sex == CharacterData.Sex.FEMALE:
+
+			sex_name = "Женщина"
+
+		print(
+			"ID: ", character.id,
+			" | Имя: ", character.get_full_name(),
+			" | Пол: ", sex_name,
+			" | Возраст: ", int(character.age),
+			" | Клетка: ", character.get_cell()
+		)
+
+	print("======================")
+	print("")
+
+
+# Статистика ресурсов
 func _print_resource_statistics() -> void:
 
 	print("")
 	print("=== РЕСУРСЫ МИРА ===")
 
 	var totals := PackedFloat64Array()
+
 	totals.resize(ResourceData.RESOURCE_COUNT)
 
 	for y in range(world.height):
+
 		for x in range(world.width):
 
 			for i in range(ResourceData.RESOURCE_COUNT):
 
 				totals[i] += resources.get_amount(
-					x, y, i
+					x,
+					y,
+					i
 				)
 
 	for i in range(ResourceData.RESOURCE_COUNT):
