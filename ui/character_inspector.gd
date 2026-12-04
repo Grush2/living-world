@@ -4,6 +4,10 @@ extends CanvasLayer
 
 var renderer: CharacterRenderer
 
+var player_manager: PlayerManager
+
+var player_id: int = -1
+
 var _panel: PanelContainer
 var _label: Label
 
@@ -31,16 +35,30 @@ func _ready() -> void:
 
 	var margin := MarginContainer.new()
 
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.add_theme_constant_override(
+		"margin_left", 12
+	)
+
+	margin.add_theme_constant_override(
+		"margin_right", 12
+	)
+
+	margin.add_theme_constant_override(
+		"margin_top", 10
+	)
+
+	margin.add_theme_constant_override(
+		"margin_bottom", 10
+	)
 
 	_panel.add_child(margin)
 
 	var scroll := ScrollContainer.new()
 
-	scroll.custom_minimum_size = Vector2(260, 380)
+	scroll.custom_minimum_size = Vector2(
+		260,
+		380
+	)
 
 	scroll.horizontal_scroll_mode = (
 		ScrollContainer.SCROLL_MODE_DISABLED
@@ -50,9 +68,13 @@ func _ready() -> void:
 
 	_label = Label.new()
 
-	_label.add_theme_font_size_override("font_size", 14)
+	_label.add_theme_font_size_override(
+		"font_size", 14
+	)
 
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
 
 	_label.text = "Выбери персонажа на карте"
 
@@ -61,23 +83,45 @@ func _ready() -> void:
 	set_process_input(true)
 
 
-# Подключение отображения персонажей
+# Подключение необходимых систем
 func setup(
-	new_renderer: CharacterRenderer
+	new_renderer: CharacterRenderer,
+	new_player_manager: PlayerManager,
+	new_player_id: int
 ) -> void:
 
 	renderer = new_renderer
 
+	player_manager = new_player_manager
+
+	player_id = new_player_id
+
 	print("Инспектор персонажей подключён")
 
 
-# Обработка нажатия мыши
+# Обработка ввода
 func _input(event: InputEvent) -> void:
 
 	if renderer == null:
 
 		return
 
+	# Горячая клавиша F1
+	if event is InputEventKey:
+
+		if (
+			event.pressed
+			and not event.echo
+			and event.keycode == KEY_F1
+		):
+
+			show_player_character()
+
+			get_viewport().set_input_as_handled()
+
+		return
+
+	# Проверка нажатия мыши
 	if not event is InputEventMouseButton:
 
 		return
@@ -90,47 +134,84 @@ func _input(event: InputEvent) -> void:
 
 		return
 
-	# Не выбираем персонажей при нажатии на инспектор
-	if _panel.get_global_rect().has_point(event.position):
+	# Игнорируем нажатия внутри инспектора
+	if _panel.get_global_rect().has_point(
+		event.position
+	):
 
 		return
 
-	# Переводим координаты мыши в координаты мира
 	var mouse_position: Vector2 = (
 		renderer.get_local_mouse_position()
 	)
 
-	print("Нажатие мыши: ", mouse_position)
-
-	# Ищем персонажа под курсором
-	_selected_character = renderer.find_character_at(
-		mouse_position
+	var character: CharacterData = (
+		renderer.find_character_at(
+			mouse_position
+		)
 	)
 
-	if _selected_character != null:
+	if character != null:
 
-		renderer.set_selected_character(
-			_selected_character.id
-		)
-
-		_show_character(_selected_character)
-
-		print(
-			"Выбран персонаж: ",
-			_selected_character.get_full_name(),
-			" | ID: ",
-			_selected_character.id
-		)
+		select_character(character)
 
 		get_viewport().set_input_as_handled()
 
 	else:
 
-		renderer.set_selected_character(-1)
+		clear_selection()
 
-		_label.text = "Выбери персонажа на карте"
 
-		print("Персонаж под курсором не найден")
+# Выбор главного персонажа
+func show_player_character() -> void:
+
+	if player_manager == null:
+
+		return
+
+	var character: CharacterData = (
+		player_manager.get_controlled_character(
+			player_id
+		)
+	)
+
+	if character == null:
+
+		clear_selection()
+
+		return
+
+	select_character(character)
+
+
+# Выбор персонажа для просмотра
+func select_character(
+	character: CharacterData
+) -> void:
+
+	if character == null:
+
+		clear_selection()
+
+		return
+
+	_selected_character = character
+
+	renderer.set_selected_character(
+		character.id
+	)
+
+	_show_character(character)
+
+
+# Снятие выделения
+func clear_selection() -> void:
+
+	_selected_character = null
+
+	renderer.set_selected_character(-1)
+
+	_label.text = "Выбери персонажа на карте"
 
 
 # Отображение информации
@@ -140,7 +221,24 @@ func _show_character(
 
 	var lines := PackedStringArray()
 
-	lines.append("ПЕРСОНАЖ")
+	var is_player_character: bool = false
+
+	if player_manager != null:
+
+		is_player_character = (
+			player_manager.get_character_owner(
+				character.id
+			) == player_id
+		)
+
+	if is_player_character:
+
+		lines.append("ГЛАВНЫЙ ПЕРСОНАЖ")
+
+	else:
+
+		lines.append("ПЕРСОНАЖ")
+
 	lines.append("")
 
 	lines.append(
@@ -221,8 +319,10 @@ func _show_character(
 		CharacterPersonality.TRAIT_COUNT
 	):
 
-		var value: float = character.personality.get_value(
-			trait_id
+		var value: float = (
+			character.personality.get_value(
+				trait_id
+			)
 		)
 
 		if absf(value) >= 30.0:

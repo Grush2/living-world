@@ -1,0 +1,41 @@
+
+class_name PlayerData
+extends RefCounted
+
+# Уникальный идентификатор игрока
+var id: int = -1
+
+# Имя игрока
+var player_name: String = ""
+
+# ID управляемого персонажа
+var controlled_character_id: int = -1
+
+# Открытые возможности автоматизации
+var unlocked_automation: Dictionary = {}
+
+
+# Создание данных игрока
+func _init(
+	player_id: int,
+	new_player_name: String = "Игрок"
+) -> void:
+
+	id = player_id
+	player_name = new_player_name
+
+
+# Проверка наличия привязанного персонажа
+func has_character() -> bool:
+
+	return controlled_character_id >= 0
+
+
+# Проверка открытой автоматизации
+func has_automation(
+	automation_id: StringName
+) -> bool:
+
+	return unlocked_automation.has(
+		automation_id
+	)

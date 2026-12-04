@@ -25,6 +25,10 @@ var character_registry: CharacterRegistry = CharacterRegistry.new()
 
 var character_generator: CharacterGenerator
 
+# Система игроков
+var player_manager: PlayerManager
+var local_player: PlayerData
+
 # Отображение мира
 var world_renderer: WorldRenderer
 
@@ -34,19 +38,24 @@ var character_renderer: CharacterRenderer
 # Интерфейс
 var resource_inspector: ResourceInspector
 var character_inspector: CharacterInspector
+var player_hud: PlayerHUD
 
 
 # Запуск игры
 func _ready() -> void:
 
-	simulation.tick_completed.connect(_on_tick_completed)
+	simulation.tick_completed.connect(
+		_on_tick_completed
+	)
 
 	print("Living World: запуск симуляции")
 
 	# Автоматическое тестирование
 	if not _run_tests():
 
-		push_error("Автоматические тесты не пройдены")
+		push_error(
+			"Автоматические тесты не пройдены"
+		)
 
 		get_tree().quit(1)
 
@@ -56,10 +65,24 @@ func _ready() -> void:
 	_generate_world()
 
 	# Создание жителей
-	_generate_population()
+	if not _generate_population():
+
+		get_tree().quit(1)
+
+		return
+
+	# Создание игрока
+	if not _create_player():
+
+		get_tree().quit(1)
+
+		return
+
+	# Создание интерфейса
+	_create_player_interface()
 
 
-# Запуск автоматических тестов
+# Автоматические тесты
 func _run_tests() -> bool:
 
 	var character_test := CharacterDataTest.new()
@@ -71,6 +94,12 @@ func _run_tests() -> bool:
 	var generator_test := CharacterGeneratorTest.new()
 
 	if not generator_test.run():
+
+		return false
+
+	var player_test := PlayerManagerTest.new()
+
+	if not player_test.run():
 
 		return false
 
@@ -103,7 +132,9 @@ func _generate_world() -> void:
 	)
 
 	# Генерация ресурсов
-	resources = resource_generator.generate(world)
+	resources = resource_generator.generate(
+		world
+	)
 
 	# Отображение карты
 	world_renderer = WorldRenderer.new()
@@ -113,7 +144,9 @@ func _generate_world() -> void:
 	world_renderer.set_world(world)
 
 	# Вписываем карту в игровое окно
-	var viewport_size: Vector2 = get_viewport_rect().size
+	var viewport_size: Vector2 = (
+		get_viewport_rect().size
+	)
 
 	var map_size := Vector2(
 		WORLD_WIDTH * WorldRenderer.TILE_SIZE,
@@ -125,7 +158,9 @@ func _generate_world() -> void:
 		viewport_size.y / map_size.y
 	)
 
-	world_renderer.scale = Vector2.ONE * fit_scale
+	world_renderer.scale = (
+		Vector2.ONE * fit_scale
+	)
 
 	world_renderer.position = (
 		viewport_size - map_size * fit_scale
@@ -143,23 +178,31 @@ func _generate_world() -> void:
 	)
 
 	print("Мир успешно создан")
+
 	print("Seed: ", selected_seed)
-	print("Размер: ", WORLD_WIDTH, " x ", WORLD_HEIGHT)
+
+	print(
+		"Размер: ",
+		WORLD_WIDTH,
+		" x ",
+		WORLD_HEIGHT
+	)
 
 	print(
 		"Количество клеток: ",
 		WORLD_WIDTH * WORLD_HEIGHT
 	)
 
-	print("Природные ресурсы успешно созданы")
+	print(
+		"Природные ресурсы успешно созданы"
+	)
 
 	_print_resource_statistics()
 
 
 # Генерация населения
-func _generate_population() -> void:
+func _generate_population() -> bool:
 
-	# Отдельная последовательность случайных чисел
 	character_generator = CharacterGenerator.new(
 		world.world_seed ^ 86420
 	)
@@ -179,9 +222,7 @@ func _generate_population() -> void:
 			"Не удалось создать стартовую группу"
 		)
 
-		get_tree().quit(1)
-
-		return
+		return false
 
 	# Создание отображения жителей
 	character_renderer = CharacterRenderer.new()
@@ -190,14 +231,9 @@ func _generate_population() -> void:
 
 	character_renderer.z_index = 1
 
-	character_renderer.setup(character_registry)
-
-	# Создание инспектора персонажей
-	character_inspector = CharacterInspector.new()
-
-	add_child(character_inspector)
-
-	character_inspector.setup(character_renderer)
+	character_renderer.setup(
+		character_registry
+	)
 
 	# Вывод информации о населении
 	print("")
@@ -232,6 +268,128 @@ func _generate_population() -> void:
 	print("======================")
 	print("")
 
+	return true
+
+
+# Создание главного персонажа
+func _create_player() -> bool:
+
+	player_manager = PlayerManager.new(
+		character_registry
+	)
+
+	local_player = player_manager.create_player(
+		"Локальный игрок"
+	)
+
+	var living_characters := (
+		character_registry.get_living_characters()
+	)
+
+	if living_characters.is_empty():
+
+		push_error(
+			"Нет доступных персонажей для игрока"
+		)
+
+		return false
+
+	# Случайный выбор жителя
+	var rng := RandomNumberGenerator.new()
+
+	rng.seed = world.world_seed ^ 741852
+
+	var selected_index: int = rng.randi_range(
+		0,
+		living_characters.size() - 1
+	)
+
+	var selected_character: CharacterData = (
+		living_characters[selected_index]
+	)
+
+	# Привязка игрока
+	var assigned: bool = (
+		player_manager.assign_character(
+			local_player.id,
+			selected_character.id
+		)
+	)
+
+	if not assigned:
+
+		push_error(
+			"Не удалось назначить главного персонажа"
+		)
+
+		return false
+
+	# Золотое обозначение на карте
+	character_renderer.set_player_character(
+		selected_character.id
+	)
+
+	print("")
+	print("=== ГЛАВНЫЙ ПЕРСОНАЖ ===")
+
+	print(
+		"ID игрока: ",
+		local_player.id
+	)
+
+	print(
+		"ID персонажа: ",
+		selected_character.id
+	)
+
+	print(
+		"Имя: ",
+		selected_character.get_full_name()
+	)
+
+	print(
+		"Возраст: ",
+		int(selected_character.age)
+	)
+
+	print(
+		"Клетка: ",
+		selected_character.get_cell()
+	)
+
+	print("========================")
+	print("")
+
+	return true
+
+
+# Создание интерфейса игрока
+func _create_player_interface() -> void:
+
+	# Инспектор персонажей
+	character_inspector = CharacterInspector.new()
+
+	add_child(character_inspector)
+
+	character_inspector.setup(
+		character_renderer,
+		player_manager,
+		local_player.id
+	)
+
+	# Постоянная панель игрока
+	player_hud = PlayerHUD.new()
+
+	add_child(player_hud)
+
+	player_hud.setup(
+		player_manager,
+		local_player.id
+	)
+
+	# Сразу показываем главного персонажа
+	character_inspector.show_player_character()
+
 
 # Статистика ресурсов
 func _print_resource_statistics() -> void:
@@ -241,13 +399,17 @@ func _print_resource_statistics() -> void:
 
 	var totals := PackedFloat64Array()
 
-	totals.resize(ResourceData.RESOURCE_COUNT)
+	totals.resize(
+		ResourceData.RESOURCE_COUNT
+	)
 
 	for y in range(world.height):
 
 		for x in range(world.width):
 
-			for i in range(ResourceData.RESOURCE_COUNT):
+			for i in range(
+				ResourceData.RESOURCE_COUNT
+			):
 
 				totals[i] += resources.get_amount(
 					x,
@@ -255,7 +417,9 @@ func _print_resource_statistics() -> void:
 					i
 				)
 
-	for i in range(ResourceData.RESOURCE_COUNT):
+	for i in range(
+		ResourceData.RESOURCE_COUNT
+	):
 
 		print(
 			ResourceData.RESOURCE_NAMES[i],
