@@ -1,0 +1,183 @@
+
+class_name ResourceInspector
+extends CanvasLayer
+
+var world: WorldData
+var resources: ResourceData
+var renderer: WorldRenderer
+
+var _panel: PanelContainer
+var _label: Label
+
+var _last_cell := Vector2i(-1, -1)
+
+const TERRAIN_NAMES: Array[String] = [
+	"Глубокая вода",
+	"Мелководье",
+	"Побережье",
+	"Равнина",
+	"Холмы",
+	"Горы",
+	"Высокогорье"
+]
+
+const BIOME_NAMES: Array[String] = [
+	"Водный биом",
+	"Тундра",
+	"Тайга",
+	"Луга",
+	"Лиственный лес",
+	"Степь",
+	"Пустыня",
+	"Саванна",
+	"Тропический лес"
+]
+
+
+# Создание интерфейса
+func _ready() -> void:
+
+	_panel = PanelContainer.new()
+	_panel.position = Vector2(12, 12)
+	_panel.custom_minimum_size = Vector2(260, 0)
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	add_child(_panel)
+
+	var margin := MarginContainer.new()
+
+	margin.add_theme_constant_override(
+		"margin_left", 12
+	)
+	margin.add_theme_constant_override(
+		"margin_right", 12
+	)
+	margin.add_theme_constant_override(
+		"margin_top", 10
+	)
+	margin.add_theme_constant_override(
+		"margin_bottom", 10
+	)
+
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_panel.add_child(margin)
+
+	_label = Label.new()
+	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_label.add_theme_font_size_override(
+		"font_size", 14
+	)
+
+	_label.text = "Наведи курсор на карту"
+
+	margin.add_child(_label)
+
+
+# Подключение данных
+func setup(
+	new_world: WorldData,
+	new_resources: ResourceData,
+	new_renderer: WorldRenderer
+) -> void:
+
+	world = new_world
+	resources = new_resources
+	renderer = new_renderer
+
+
+# Определение клетки под курсором
+func _process(_delta: float) -> void:
+
+	if world == null:
+		return
+
+	if resources == null or renderer == null:
+		return
+
+	var mouse_position: Vector2 = (
+		renderer.get_local_mouse_position()
+	)
+
+	var cell := Vector2i(
+		floori(mouse_position.x / WorldRenderer.TILE_SIZE),
+		floori(mouse_position.y / WorldRenderer.TILE_SIZE)
+	)
+
+	if not world.is_inside(cell.x, cell.y):
+
+		_label.text = "Наведи курсор на карту"
+		_last_cell = Vector2i(-1, -1)
+
+		return
+
+	# Не обновляем текст без необходимости
+	if cell == _last_cell:
+		return
+
+	_last_cell = cell
+
+	_show_cell(cell.x, cell.y)
+
+
+# Отображение информации о клетке
+func _show_cell(x: int, y: int) -> void:
+
+	var terrain_type: int = world.get_terrain(x, y)
+	var biome_type: int = world.get_biome(x, y)
+
+	var lines: PackedStringArray = PackedStringArray()
+
+	lines.append("ИНФОРМАЦИЯ О КЛЕТКЕ")
+	lines.append("")
+	lines.append("Координаты: %d, %d" % [x, y])
+	lines.append("Местность: " + TERRAIN_NAMES[terrain_type])
+	lines.append("Биом: " + BIOME_NAMES[biome_type])
+
+	lines.append(
+		"Высота: %.2f" % world.get_elevation(x, y)
+	)
+
+	lines.append(
+		"Температура: %d%%"
+		% roundi(world.get_temperature(x, y) * 100.0)
+	)
+
+	lines.append(
+		"Влажность: %d%%"
+		% roundi(world.get_moisture(x, y) * 100.0)
+	)
+
+	lines.append(
+		"Плодородие: %d%%"
+		% roundi(resources.get_fertility(x, y) * 100.0)
+	)
+
+	lines.append("")
+	lines.append("ПРИРОДНЫЕ РЕСУРСЫ")
+
+	var found_resources: bool = false
+
+	for i in range(ResourceData.RESOURCE_COUNT):
+
+		var amount: float = resources.get_amount(
+			x, y, i
+		)
+
+		if amount <= 0.0:
+			continue
+
+		found_resources = true
+
+		lines.append(
+			"%s: %d" % [
+				ResourceData.RESOURCE_NAMES[i],
+				roundi(amount)
+			]
+		)
+
+	if not found_resources:
+		lines.append("Нет ресурсов")
+
+	_label.text = "\n".join(lines)

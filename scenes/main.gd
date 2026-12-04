@@ -15,12 +15,20 @@ var simulation: SimulationCore = SimulationCore.new()
 var world: WorldData
 var world_generator: WorldGenerator = WorldGenerator.new()
 
+# Данные и генератор ресурсов
+var resources: ResourceData
+var resource_generator: ResourceGenerator = ResourceGenerator.new()
+
 # Отображение мира
 var world_renderer: WorldRenderer
+
+# Интерфейс проверки ресурсов
+var resource_inspector: ResourceInspector
 
 
 # Запуск игры
 func _ready() -> void:
+
 	simulation.tick_completed.connect(_on_tick_completed)
 
 	print("Living World: запуск симуляции")
@@ -30,6 +38,7 @@ func _ready() -> void:
 
 # Генерация мира
 func _generate_world() -> void:
+
 	var selected_seed: int = WORLD_SEED
 
 	if selected_seed == -1:
@@ -37,12 +46,17 @@ func _generate_world() -> void:
 		rng.randomize()
 		selected_seed = rng.randi_range(0, 2147483647)
 
+	# Генерация ландшафта
 	world = world_generator.generate(
 		WORLD_WIDTH,
 		WORLD_HEIGHT,
 		selected_seed
 	)
 
+	# Генерация природных ресурсов
+	resources = resource_generator.generate(world)
+
+	# Отображение карты
 	world_renderer = WorldRenderer.new()
 
 	add_child(world_renderer)
@@ -67,20 +81,67 @@ func _generate_world() -> void:
 		viewport_size - map_size * fit_scale
 	) / 2.0
 
+	# Создание инспектора ресурсов
+	resource_inspector = ResourceInspector.new()
+
+	add_child(resource_inspector)
+
+	resource_inspector.setup(
+		world,
+		resources,
+		world_renderer
+	)
+
 	print("Мир успешно создан")
 	print("Seed: ", selected_seed)
 	print("Размер: ", WORLD_WIDTH, " x ", WORLD_HEIGHT)
 	print("Количество клеток: ", WORLD_WIDTH * WORLD_HEIGHT)
+	print("Природные ресурсы успешно созданы")
+
+	_print_resource_statistics()
+
+
+# Статистика ресурсов мира
+func _print_resource_statistics() -> void:
+
+	print("")
+	print("=== РЕСУРСЫ МИРА ===")
+
+	var totals := PackedFloat64Array()
+	totals.resize(ResourceData.RESOURCE_COUNT)
+
+	for y in range(world.height):
+		for x in range(world.width):
+
+			for i in range(ResourceData.RESOURCE_COUNT):
+
+				totals[i] += resources.get_amount(
+					x, y, i
+				)
+
+	for i in range(ResourceData.RESOURCE_COUNT):
+
+		print(
+			ResourceData.RESOURCE_NAMES[i],
+			": ",
+			roundi(totals[i])
+		)
+
+	print("====================")
+	print("")
 
 
 # Обновление симуляции
 func _process(delta: float) -> void:
+
 	simulation.update(delta)
 
 
 # Обработка тика
 func _on_tick_completed(tick: int) -> void:
+
 	if tick % 100 == 0:
+
 		print(
 			"Тик: ", tick,
 			" | Время симуляции: ",
