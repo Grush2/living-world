@@ -13,7 +13,6 @@ config_version=5
 config/name="Living World"
 run/main_scene="uid://bbtgej6a2up6y"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon.svg"
 
 [display]
 
