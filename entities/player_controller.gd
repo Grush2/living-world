@@ -72,7 +72,7 @@ func _move_to_mouse(append_to_queue: bool) -> void:
 		if append_to_queue:
 			print("Действие добавлено в очередь")
 		else:
-			print("Назначена новая цель")
+			print("Новый маршрут построен")
 
 		print(
 			"Действий в очереди: ",
@@ -80,8 +80,12 @@ func _move_to_mouse(append_to_queue: bool) -> void:
 				character.id
 			)
 		)
+
 	else:
-		print("Команда отклонена: ", command_processor.last_error)
+		print(
+			"Команда отклонена: ",
+			command_processor.last_error
+		)
 
 	queue_redraw()
 
@@ -124,12 +128,11 @@ func _on_movement_blocked(character_id: int) -> void:
 	)
 
 	if character != null and character.id == character_id:
-		print("Путь заблокирован. Очередь действий отменена.")
+		print("Маршрут заблокирован. Очередь отменена.")
 
 	queue_redraw()
 
 
-# Отображение текущего маршрута.
 func _draw() -> void:
 	if player_manager == null or command_processor == null:
 		return
@@ -148,8 +151,6 @@ func _draw() -> void:
 	if targets.is_empty():
 		return
 
-	# Сохраняем читаемый размер маркеров
-	# независимо от масштаба карты.
 	var world_scale: float = maxf(
 		get_global_transform().get_scale().x,
 		0.001
@@ -158,26 +159,75 @@ func _draw() -> void:
 	var radius: float = 7.0 / world_scale
 	var line_width: float = 1.5 / world_scale
 	var dash_length: float = 5.0 / world_scale
-	var font_size: int = maxi(1, roundi(11.0 / world_scale))
+
+	var font_size: int = maxi(
+		1,
+		roundi(11.0 / world_scale)
+	)
+
+	var active_color := Color(
+		1.0,
+		0.8,
+		0.2,
+		1.0
+	)
+
+	var pending_color := Color(
+		0.9,
+		0.9,
+		0.9,
+		0.65
+	)
+
+	var active_path := PackedVector2Array()
+
+	# Получаем фактический маршрут A*.
+	if movement_system is PathMovementSystem:
+		var path_movement: PathMovementSystem = movement_system as PathMovementSystem
+
+		active_path = path_movement.get_remaining_path(
+			character.id
+		)
+
+	# Совместимость со старой системой движения.
+	if active_path.is_empty():
+		active_path.append(targets[0])
 
 	var previous_position: Vector2 = character.position
+
+	# Отображаем фактический активный маршрут.
+	for point in active_path:
+		draw_dashed_line(
+			previous_position,
+			point,
+			active_color,
+			line_width,
+			dash_length
+		)
+
+		previous_position = point
+
+	# Будущие команды отображаем белыми линиями.
+	# Их путь пока не рассчитывается.
+	for index in range(1, targets.size()):
+		draw_dashed_line(
+			targets[index - 1],
+			targets[index],
+			pending_color,
+			line_width,
+			dash_length
+		)
+
+	# Отображаем номера конечных целей.
 	var font: Font = ThemeDB.fallback_font
 
 	for index in range(targets.size()):
 		var target: Vector2 = targets[index]
 
-		var marker_color := Color(0.9, 0.9, 0.9, 0.85)
+		var marker_color: Color = pending_color
 
 		if index == 0:
-			marker_color = Color(1.0, 0.8, 0.2, 1.0)
-
-		draw_dashed_line(
-			previous_position,
-			target,
-			marker_color,
-			line_width,
-			dash_length
-		)
+			marker_color = active_color
 
 		draw_circle(
 			target,
@@ -208,5 +258,3 @@ func _draw() -> void:
 			font_size,
 			marker_color
 		)
-
-		previous_position = target

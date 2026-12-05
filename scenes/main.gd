@@ -58,7 +58,7 @@ func _ready() -> void:
 	print("")
 	print("Управление:")
 	print("ЛКМ — инспектор")
-	print("ПКМ — перемещение")
+	print("ПКМ — перемещение с поиском пути")
 	print("Shift + ПКМ — добавить точку в очередь")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
@@ -88,6 +88,11 @@ func _run_tests() -> bool:
 	var queue_test := ActionQueueSystemTest.new()
 
 	if not queue_test.run():
+		return false
+
+	var pathfinding_test := PathfindingSystemTest.new()
+
+	if not pathfinding_test.run():
 		return false
 
 	print("Все автоматические тесты пройдены")
@@ -226,7 +231,8 @@ func _create_player() -> bool:
 
 
 func _create_control_systems() -> void:
-	movement_system = MovementSystem.new(
+	# Используем новую систему движения с поиском пути.
+	movement_system = PathMovementSystem.new(
 		world,
 		character_registry
 	)
@@ -253,6 +259,8 @@ func _create_control_systems() -> void:
 	print("Система движения подключена")
 	print("Обработчик команд подключён")
 	print("Система очереди действий подключена")
+	print("Навигационная сетка создана")
+	print("Система поиска пути подключена")
 
 
 func _create_player_interface() -> void:
