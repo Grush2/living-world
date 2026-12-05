@@ -1,9 +1,9 @@
-
 class_name CommandProcessor
 extends RefCounted
 
 var player_manager: PlayerManager
 var movement_system: MovementSystem
+var action_queue: ActionQueueSystem
 
 var last_error: String = ""
 
@@ -12,96 +12,79 @@ func _init(
 	new_player_manager: PlayerManager,
 	new_movement_system: MovementSystem
 ) -> void:
-
 	player_manager = new_player_manager
-
 	movement_system = new_movement_system
+	action_queue = ActionQueueSystem.new(movement_system)
 
 
-# Проверка и выполнение команды
-func execute(
-	command: MovementCommand
-) -> bool:
-
+func execute(command: MovementCommand) -> bool:
 	last_error = ""
 
 	if command == null:
-
 		last_error = "Команда отсутствует"
-
 		return false
 
-	var character: CharacterData = (
-		player_manager.get_controlled_character(
-			command.player_id
-		)
+	var character: CharacterData = player_manager.get_controlled_character(
+		command.player_id
 	)
 
 	if character == null:
-
-		last_error = (
-			"Нет управляемого персонажа"
-		)
-
+		last_error = "У игрока нет управляемого персонажа"
 		return false
 
-	# Игрок может управлять только
-	# собственным персонажем
+	if not character.is_alive:
+		last_error = "Персонаж мёртв"
+		return false
+
 	if character.id != command.character_id:
-
-		last_error = (
-			"Нет прав на управление персонажем"
-		)
-
+		last_error = "Игрок не управляет этим персонажем"
 		return false
 
 	match command.command_type:
-
 		MovementCommand.CommandType.MOVE:
-
-			return _execute_move(command)
+			return _execute_move(command, character)
 
 		MovementCommand.CommandType.STOP:
-
-			movement_system.stop_character(
-				character.id
-			)
-
+			action_queue.cancel(character.id)
 			return true
 
-	last_error = "Неизвестный тип команды"
+		_:
+			last_error = "Неизвестный тип команды"
+			return false
 
-	return false
 
-
-# Выполнение команды движения
 func _execute_move(
-	command: MovementCommand
+	command: MovementCommand,
+	character: CharacterData
 ) -> bool:
-
 	if not movement_system.is_position_walkable(
 		command.target_position
 	):
-
-		last_error = (
-			"Целевая территория непроходима"
-		)
-
+		last_error = "Целевая позиция недоступна"
 		return false
 
-	var accepted: bool = (
-		movement_system.set_target(
-			command.character_id,
+	var success: bool
+
+	if command.append_to_queue:
+		if action_queue.get_action_count(character.id) >= ActionQueueSystem.MAX_ACTIONS:
+			last_error = "Очередь действий переполнена"
+			return false
+
+		success = action_queue.append_target(
+			character,
 			command.target_position
 		)
-	)
-
-	if not accepted:
-
-		last_error = (
-			"Не удалось назначить цель"
+	else:
+		success = action_queue.replace_target(
+			character,
+			command.target_position
 		)
 
-		return false
+	if not success:
+		last_error = "Не удалось выполнить команду движения"
 
-	return true
+	return success
+
+
+func update() -> void:
+	action_queue.update()

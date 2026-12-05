@@ -1,4 +1,3 @@
-
 class_name PlayerController
 extends Node2D
 
@@ -9,10 +8,7 @@ var character_renderer: CharacterRenderer
 
 var player_id: int = -1
 
-const TARGET_COLOR: Color = Color("#ffd54f")
 
-
-# Подключение систем
 func setup(
 	new_player_manager: PlayerManager,
 	new_command_processor: CommandProcessor,
@@ -20,122 +16,82 @@ func setup(
 	new_character_renderer: CharacterRenderer,
 	new_player_id: int
 ) -> void:
-
 	player_manager = new_player_manager
-
 	command_processor = new_command_processor
-
 	movement_system = new_movement_system
-
 	character_renderer = new_character_renderer
-
 	player_id = new_player_id
 
-	movement_system.movement_started.connect(
-		_on_movement_started
+	movement_system.movement_started.connect(_on_movement_changed)
+	movement_system.movement_finished.connect(_on_movement_changed)
+	movement_system.movement_blocked.connect(_on_movement_blocked)
+	movement_system.position_changed.connect(_on_position_changed)
+
+	command_processor.action_queue.queue_changed.connect(
+		_on_movement_changed
 	)
 
-	movement_system.movement_finished.connect(
-		_on_movement_finished
-	)
-
-	movement_system.movement_blocked.connect(
-		_on_movement_blocked
-	)
-
-	movement_system.position_changed.connect(
-		_on_position_changed
-	)
-
-	set_process_unhandled_input(true)
+	print("Контроллер игрока подключён")
 
 
-# Обработка команд игрока
 func _unhandled_input(event: InputEvent) -> void:
-
 	if player_manager == null:
-
 		return
 
-	# Правая кнопка мыши — движение
 	if event is InputEventMouseButton:
-
-		if (
-			event.button_index == MOUSE_BUTTON_RIGHT
-			and event.pressed
-		):
-
-			_move_to_mouse()
-
+		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			_move_to_mouse(event.shift_pressed)
 			get_viewport().set_input_as_handled()
 
-		return
-
-	# S — остановка
-	if event is InputEventKey:
-
-		if (
-			event.pressed
-			and not event.echo
-			and event.physical_keycode == KEY_S
-		):
-
-			_stop_movement()
-
-			get_viewport().set_input_as_handled()
+	elif event is InputEventKey:
+		if event.pressed and not event.echo:
+			if event.physical_keycode == KEY_S:
+				_stop_movement()
+				get_viewport().set_input_as_handled()
 
 
-# Перемещение к курсору
-func _move_to_mouse() -> void:
-
-	var character: CharacterData = (
-		player_manager.get_controlled_character(
-			player_id
-		)
+func _move_to_mouse(append_to_queue: bool) -> void:
+	var character: CharacterData = player_manager.get_controlled_character(
+		player_id
 	)
 
 	if character == null:
-
 		return
 
-	var target: Vector2 = (
-		get_local_mouse_position()
-	)
+	var target: Vector2 = get_local_mouse_position()
 
 	var command := MovementCommand.new(
 		player_id,
 		character.id,
-		target
+		target,
+		MovementCommand.CommandType.MOVE,
+		append_to_queue
 	)
 
-	if not command_processor.execute(command):
+	if command_processor.execute(command):
+		if append_to_queue:
+			print("Действие добавлено в очередь")
+		else:
+			print("Назначена новая цель")
 
 		print(
-			"Команда отклонена: ",
-			command_processor.last_error
+			"Действий в очереди: ",
+			command_processor.action_queue.get_action_count(
+				character.id
+			)
 		)
-
-		return
-
-	print(
-		"Назначена цель движения: ",
-		target
-	)
+	else:
+		print("Команда отклонена: ", command_processor.last_error)
 
 	queue_redraw()
 
 
-# Остановка движения
 func _stop_movement() -> void:
-
-	var character: CharacterData = (
-		player_manager.get_controlled_character(
-			player_id
-		)
+	var character: CharacterData = player_manager.get_controlled_character(
+		player_id
 	)
 
 	if character == null:
-
 		return
 
 	var command := MovementCommand.new(
@@ -146,148 +102,111 @@ func _stop_movement() -> void:
 	)
 
 	if command_processor.execute(command):
-
-		print("Движение остановлено")
+		print("Персонаж остановлен. Очередь очищена.")
 
 	queue_redraw()
 
 
-# Начало движения
-func _on_movement_started(
-	character_id: int
-) -> void:
-
-	if _is_local_character(character_id):
-
-		queue_redraw()
+func _on_movement_changed(_character_id: int) -> void:
+	queue_redraw()
 
 
-# Завершение движения
-func _on_movement_finished(
-	character_id: int
-) -> void:
+func _on_position_changed(_character_id: int) -> void:
+	if character_renderer != null:
+		character_renderer.queue_redraw()
 
-	character_renderer.queue_redraw()
-
-	if _is_local_character(character_id):
-
-		queue_redraw()
+	queue_redraw()
 
 
-# Столкновение с препятствием
-func _on_movement_blocked(
-	character_id: int
-) -> void:
-
-	if _is_local_character(character_id):
-
-		print(
-			"Движение остановлено: препятствие"
-		)
-
-		queue_redraw()
-
-
-# Изменение координат
-func _on_position_changed(
-	character_id: int
-) -> void:
-
-	character_renderer.queue_redraw()
-
-	if _is_local_character(character_id):
-
-		queue_redraw()
-
-
-# Проверка принадлежности персонажа
-func _is_local_character(
-	character_id: int
-) -> bool:
-
-	return (
-		player_manager.get_character_owner(
-			character_id
-		) == player_id
+func _on_movement_blocked(character_id: int) -> void:
+	var character: CharacterData = player_manager.get_controlled_character(
+		player_id
 	)
 
+	if character != null and character.id == character_id:
+		print("Путь заблокирован. Очередь действий отменена.")
 
-# Отображение цели движения
+	queue_redraw()
+
+
+# Отображение текущего маршрута.
 func _draw() -> void:
-
-	if player_manager == null:
-
+	if player_manager == null or command_processor == null:
 		return
 
-	var character: CharacterData = (
-		player_manager.get_controlled_character(
-			player_id
-		)
+	var character: CharacterData = player_manager.get_controlled_character(
+		player_id
 	)
 
-	if character == null:
-
+	if character == null or not character.is_alive:
 		return
 
-	if not movement_system.is_moving(
+	var targets: PackedVector2Array = command_processor.action_queue.get_queued_targets(
 		character.id
-	):
-
-		return
-
-	var target: Vector2 = (
-		movement_system.get_target(
-			character.id
-		)
 	)
 
-	var screen_scale: float = maxf(
-		get_global_transform_with_canvas().x.length(),
+	if targets.is_empty():
+		return
+
+	# Сохраняем читаемый размер маркеров
+	# независимо от масштаба карты.
+	var world_scale: float = maxf(
+		get_global_transform().get_scale().x,
 		0.001
 	)
 
-	var marker_radius: float = (
-		8.0 / screen_scale
-	)
+	var radius: float = 7.0 / world_scale
+	var line_width: float = 1.5 / world_scale
+	var dash_length: float = 5.0 / world_scale
+	var font_size: int = maxi(1, roundi(11.0 / world_scale))
 
-	var line_width: float = (
-		1.5 / screen_scale
-	)
+	var previous_position: Vector2 = character.position
+	var font: Font = ThemeDB.fallback_font
 
-	# Линия от персонажа до цели
-	draw_dashed_line(
-		character.position,
-		target,
-		Color(1.0, 0.85, 0.3, 0.65),
-		line_width,
-		6.0 / screen_scale
-	)
+	for index in range(targets.size()):
+		var target: Vector2 = targets[index]
 
-	# Круг в точке назначения
-	draw_arc(
-		target,
-		marker_radius,
-		0.0,
-		TAU,
-		32,
-		TARGET_COLOR,
-		line_width,
-		true
-	)
+		var marker_color := Color(0.9, 0.9, 0.9, 0.85)
 
-	# Перекрестие цели
-	draw_line(
-		target - Vector2(marker_radius, 0),
-		target + Vector2(marker_radius, 0),
-		TARGET_COLOR,
-		line_width,
-		true
-	)
+		if index == 0:
+			marker_color = Color(1.0, 0.8, 0.2, 1.0)
 
-	draw_line(
-		target - Vector2(0, marker_radius),
-		target + Vector2(0, marker_radius),
-		TARGET_COLOR,
-		line_width,
-		true
-	)
+		draw_dashed_line(
+			previous_position,
+			target,
+			marker_color,
+			line_width,
+			dash_length
+		)
+
+		draw_circle(
+			target,
+			radius,
+			Color(0.08, 0.1, 0.12, 0.9)
+		)
+
+		draw_arc(
+			target,
+			radius,
+			0.0,
+			TAU,
+			24,
+			marker_color,
+			line_width,
+			true
+		)
+
+		draw_string(
+			font,
+			target + Vector2(
+				-radius,
+				font_size * 0.35
+			),
+			str(index + 1),
+			HORIZONTAL_ALIGNMENT_CENTER,
+			radius * 2.0,
+			font_size,
+			marker_color
+		)
+
+		previous_position = target
