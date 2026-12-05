@@ -1,0 +1,192 @@
+extends SceneTree
+
+const SEED: int = 981518787
+const SIZE := Vector2i(128, 128)
+const WARMUP_TICKS: int = 200
+const MEASUREMENT_TICKS: int = 1200
+const SPAWN_DIRECTIONS: Array[Vector2i] = [
+	Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
+]
+
+var _clock := SimulationCore.new()
+var _needs: NeedsSystem
+var _behavior: ObservedBehavior
+var _movement: ObservedMovement
+var _commands: CommandProcessor
+
+
+func _initialize() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.size() != 1 or args[0] not in ["10", "100"]:
+		push_error("Укажите число автономных NPC после --: 10 или 100")
+		quit(2)
+		return
+	var npc_count: int = args[0].to_int()
+	var start_usec: int = Time.get_ticks_usec()
+	var world := WorldGenerator.new().generate(SIZE.x, SIZE.y, SEED)
+	var world_usec: int = Time.get_ticks_usec() - start_usec
+	start_usec = Time.get_ticks_usec()
+	var resources := ResourceGenerator.new().generate(world)
+	var resources_usec: int = Time.get_ticks_usec() - start_usec
+	start_usec = Time.get_ticks_usec()
+	if not _setup(world, resources, npc_count):
+		push_error("Не удалось создать нагрузочный сценарий")
+		quit(1)
+		return
+	var setup_usec: int = Time.get_ticks_usec() - start_usec
+	for tick in range(WARMUP_TICKS):
+		_clock.update(SimulationCore.TICK_INTERVAL)
+
+	var tick_samples := PackedFloat64Array()
+	tick_samples.resize(MEASUREMENT_TICKS)
+	_behavior.collect_samples = true
+	var initial_decisions: int = _behavior.decisions
+	var initial_requests: int = _movement.requests
+	for index in range(MEASUREMENT_TICKS):
+		start_usec = Time.get_ticks_usec()
+		_clock.update(SimulationCore.TICK_INTERVAL)
+		tick_samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
+	var decisions: int = _behavior.decisions - initial_decisions
+	var requests: int = _movement.requests - initial_requests
+	if _clock.current_tick != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
+		push_error("Нагрузочный сценарий не выполнил необходимое число тиков или не активировал NPC")
+		quit(1)
+		return
+
+	var memory_info: Dictionary = OS.get_memory_info()
+	var version: Dictionary = Engine.get_version_info()
+	var report: Dictionary = {
+		"godot": version["string"],
+		"os": OS.get_name() + " " + OS.get_version(),
+		"cpu": OS.get_processor_name(),
+		"logical_processors": OS.get_processor_count(),
+		"physical_memory_bytes": memory_info.get("physical", -1),
+		"godot_static_bytes_end": OS.get_static_memory_usage(),
+		"godot_static_bytes_peak": OS.get_static_memory_peak_usage(),
+		"seed": SEED,
+		"size": [SIZE.x, SIZE.y],
+		"autonomous_npcs": npc_count,
+		"heroes": 1,
+		"warmup_seconds": WARMUP_TICKS * SimulationCore.TICK_INTERVAL,
+		"measured_seconds": MEASUREMENT_TICKS * SimulationCore.TICK_INTERVAL,
+		"measured_ticks": MEASUREMENT_TICKS,
+		"world_ms": world_usec / 1000.0,
+		"resources_ms": resources_usec / 1000.0,
+		"setup_ms": setup_usec / 1000.0,
+		"tick_ms": _statistics(tick_samples),
+		"decisions": decisions,
+		"route_requests": requests,
+		"decision_wait_seconds": _statistics(_behavior.wait_samples),
+		"pending_at_end": _behavior.eligible_since.size(),
+		"pending_max_seconds": _behavior.longest_pending_wait(),
+	}
+	print(JSON.stringify(report))
+	quit(0)
+
+
+func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
+	var finder := SpawnLocationFinder.new()
+	var center: Vector2i = finder.find_spawn_location(world, resources, 8)
+	if center == SpawnLocationFinder.INVALID_CELL:
+		return false
+	var cells := _spawn_cells(finder, world, center, npc_count + 1)
+	if cells.size() != npc_count + 1:
+		return false
+	var registry := CharacterRegistry.new()
+	var generator := CharacterGenerator.new(SEED ^ 86420)
+	for cell in cells:
+		generator.generate_character(registry, cell)
+	var players := PlayerManager.new(registry)
+	var player := players.create_player("Главный персонаж бенчмарка")
+	var hero_id: int = registry.get_living_characters()[0].id
+	if not players.assign_character(player.id, hero_id):
+		return false
+	_movement = ObservedMovement.new(world, registry)
+	_commands = CommandProcessor.new(players, _movement)
+	_needs = NeedsSystem.new(registry, _movement, SEED)
+	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, SEED, false)
+	_clock.tick_completed.connect(_on_tick)
+	return true
+
+
+# Общая стартовая область. Порядок обхода даёт обоим сценариям одинаковый префикс жителей.
+func _spawn_cells(
+	finder: SpawnLocationFinder, world: WorldData, center: Vector2i, count: int
+) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = [center]
+	var visited: Dictionary[Vector2i, bool] = {center: true}
+	var cursor: int = 0
+	while cursor < cells.size() and cells.size() < count:
+		for direction in SPAWN_DIRECTIONS:
+			var neighbor: Vector2i = cells[cursor] + direction
+			if not visited.has(neighbor) and finder.is_walkable(world, neighbor):
+				visited[neighbor] = true
+				cells.append(neighbor)
+				if cells.size() == count:
+					return cells
+		cursor += 1
+	return cells
+
+
+func _on_tick(_tick: int) -> void:
+	_needs.update(SimulationCore.TICK_INTERVAL)
+	_behavior.update(SimulationCore.TICK_INTERVAL)
+	_movement.update(SimulationCore.TICK_INTERVAL)
+	_commands.update()
+
+
+func _statistics(samples: PackedFloat64Array) -> Dictionary:
+	if samples.is_empty():
+		return {"samples": 0}
+	samples.sort()
+	var total: float = 0.0
+	for sample in samples:
+		total += sample
+	return {
+		"samples": samples.size(),
+		"mean": total / samples.size(),
+		"p50": samples[ceili(0.50 * samples.size()) - 1],
+		"p95": samples[ceili(0.95 * samples.size()) - 1],
+		"p99": samples[ceili(0.99 * samples.size()) - 1],
+		"max": samples[-1],
+	}
+
+
+class ObservedMovement extends PathMovementSystem:
+	var requests: int = 0
+
+	func set_target(character_id: int, target: Vector2) -> bool:
+		requests += 1
+		return super.set_target(character_id, target)
+
+
+class ObservedBehavior extends NpcBehaviorSystem:
+	var decisions: int = 0
+	var collect_samples: bool = false
+	var eligible_since: Dictionary[int, int] = {}
+	var wait_samples := PackedFloat64Array()
+	var _scan: int = 0
+
+	func _schedule_decisions() -> void:
+		_scan += 1
+		for character in character_registry.get_living_characters():
+			var id: int = character.id
+			if _can_control_npc(character) and not _jobs.has(id) and not movement_system.is_moving(id):
+				if not eligible_since.has(id):
+					eligible_since[id] = _scan
+			else:
+				eligible_since.erase(id)
+		super._schedule_decisions()
+
+	func _decide(character: CharacterData) -> void:
+		decisions += 1
+		if collect_samples:
+			wait_samples.append((_scan - eligible_since[character.id]) * UPDATE_INTERVAL)
+		eligible_since.erase(character.id)
+		super._decide(character)
+
+	func longest_pending_wait() -> float:
+		var longest: int = 0
+		for first_scan in eligible_since.values():
+			longest = maxi(longest, _scan - first_scan)
+		return longest * UPDATE_INTERVAL

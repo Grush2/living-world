@@ -8,6 +8,7 @@ signal tick_completed(tick: int)
 # Настройки симуляции
 const TICK_INTERVAL: float = 0.1
 const MAX_TICKS_PER_UPDATE: int = 20
+const TICK_ROUNDING_TOLERANCE: float = 1e-12
 
 # Текущее состояние
 var current_tick: int = 0
@@ -27,11 +28,12 @@ func update(delta: float) -> void:
 
 	var processed_ticks: int = 0
 
-	while _accumulator >= TICK_INTERVAL:
+	# Десятичные доли секунды могут оказаться чуть ниже границы тика.
+	while _accumulator + TICK_ROUNDING_TOLERANCE >= TICK_INTERVAL:
 		if processed_ticks >= MAX_TICKS_PER_UPDATE:
 			break
 
-		_accumulator -= TICK_INTERVAL
+		_accumulator = maxf(0.0, _accumulator - TICK_INTERVAL)
 		_process_tick()
 		processed_ticks += 1
 
