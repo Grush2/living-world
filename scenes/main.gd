@@ -32,6 +32,9 @@ var player_hud: PlayerHUD
 
 var camera_controller: WorldCameraController
 
+var needs_system: NeedsSystem
+var needs_inspector: NeedsInspector
+
 
 func _ready() -> void:
 	simulation.tick_completed.connect(_on_tick_completed)
@@ -57,6 +60,7 @@ func _ready() -> void:
 	_create_control_systems()
 	_create_player_interface()
 	_create_camera()
+	_create_needs_system()
 
 	print("")
 	print("Управление персонажем:")
@@ -65,6 +69,7 @@ func _ready() -> void:
 	print("Shift + ПКМ — добавить точку в очередь")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
+	print("F4 — инспектор потребностей")
 
 	print("")
 	print("Управление камерой:")
@@ -77,44 +82,113 @@ func _ready() -> void:
 
 
 func _run_tests() -> bool:
-	var character_test := CharacterDataTest.new()
+	var test_suites: Array[Object] = [
+		CharacterDataTest.new(),
+		CharacterGeneratorTest.new(),
+		PlayerManagerTest.new(),
+		MovementSystemTest.new(),
+		ActionQueueSystemTest.new(),
+		PathfindingSystemTest.new(),
+		WorldCameraTest.new(),
+		NeedsSystemTest.new()
+	]
 
-	if not character_test.run():
-		return false
+	var total_passed: int = 0
+	var total_failed: int = 0
 
-	var generator_test := CharacterGeneratorTest.new()
+	var successful_suites: int = 0
+	var failed_suites: int = 0
 
-	if not generator_test.run():
-		return false
+	var complete_counts: bool = true
 
-	var player_test := PlayerManagerTest.new()
+	for test_suite in test_suites:
+		var result: bool = bool(
+			test_suite.call("run")
+		)
 
-	if not player_test.run():
-		return false
+		var passed_count: int = _read_test_counter(
+			test_suite,
+			"passed"
+		)
 
-	var movement_test := MovementSystemTest.new()
+		var failed_count: int = _read_test_counter(
+			test_suite,
+			"failed"
+		)
 
-	if not movement_test.run():
-		return false
+		if passed_count < 0 or failed_count < 0:
+			complete_counts = false
 
-	var queue_test := ActionQueueSystemTest.new()
+			push_error(
+				"Не удалось получить счётчики тестов"
+			)
+		else:
+			total_passed += passed_count
+			total_failed += failed_count
 
-	if not queue_test.run():
-		return false
+		if result and passed_count >= 0 and failed_count == 0:
+			successful_suites += 1
+		else:
+			failed_suites += 1
 
-	var pathfinding_test := PathfindingSystemTest.new()
+	print("")
+	print("========================================")
+	print("=== ОБЩИЕ РЕЗУЛЬТАТЫ ТЕСТИРОВАНИЯ ===")
+	print("========================================")
 
-	if not pathfinding_test.run():
-		return false
+	if complete_counts:
+		print(
+			"Всего тестов: ",
+			total_passed + total_failed
+		)
+	else:
+		print(
+			"Внимание: итоговый подсчёт неполный"
+		)
 
-	var camera_test := WorldCameraTest.new()
+	print("Пройдено: ", total_passed)
+	print("Провалено: ", total_failed)
 
-	if not camera_test.run():
-		return false
+	print(
+		"Успешных групп: ",
+		successful_suites,
+		" / ",
+		test_suites.size()
+	)
 
-	print("Все автоматические тесты пройдены")
+	print("Групп с ошибками: ", failed_suites)
+	print("========================================")
+	print("")
 
-	return true
+	if complete_counts and failed_suites == 0 and total_failed == 0:
+		print("Все автоматические тесты пройдены")
+		return true
+
+	return false
+
+
+# Поддерживаются старый и новый форматы
+# счётчиков автоматических тестов.
+func _read_test_counter(
+	test_suite: Object,
+	counter_name: String
+) -> int:
+	for property in test_suite.get_property_list():
+		var property_name: String = str(
+			property["name"]
+		)
+
+		if property_name == counter_name:
+			return int(
+				test_suite.get(property_name)
+			)
+
+		if property_name == "_" + counter_name:
+			return int(
+				test_suite.get(property_name)
+			)
+
+	return -1
 
 
 func _generate_world() -> void:
@@ -320,6 +394,35 @@ func _create_camera() -> void:
 	)
 
 
+func _create_needs_system() -> void:
+	needs_system = NeedsSystem.new(
+		character_registry,
+		movement_system,
+		world.world_seed
+	)
+
+	needs_inspector = NeedsInspector.new()
+
+	add_child(needs_inspector)
+
+	needs_inspector.setup(
+		needs_system,
+		character_registry,
+		player_manager,
+		local_player.id,
+		resource_inspector,
+		character_inspector
+	)
+
+	print("")
+	print("Система потребностей подключена")
+
+	print(
+		"Зарегистрировано состояний потребностей: ",
+		needs_system.get_state_count()
+	)
+
+
 func _print_resource_statistics() -> void:
 	var totals := PackedFloat64Array()
 	totals.resize(ResourceData.RESOURCE_COUNT)
@@ -345,8 +448,15 @@ func _process(delta: float) -> void:
 
 
 func _on_tick_completed(tick: int) -> void:
+	if needs_system != null:
+		needs_system.update(
+			SimulationCore.TICK_INTERVAL
+		)
+
 	if movement_system != null:
-		movement_system.update(SimulationCore.TICK_INTERVAL)
+		movement_system.update(
+			SimulationCore.TICK_INTERVAL
+		)
 
 	if command_processor != null:
 		command_processor.update()
