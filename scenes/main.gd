@@ -30,6 +30,8 @@ var resource_inspector: ResourceInspector
 var character_inspector: CharacterInspector
 var player_hud: PlayerHUD
 
+var camera_controller: WorldCameraController
+
 
 func _ready() -> void:
 	simulation.tick_completed.connect(_on_tick_completed)
@@ -54,14 +56,24 @@ func _ready() -> void:
 
 	_create_control_systems()
 	_create_player_interface()
+	_create_camera()
 
 	print("")
-	print("Управление:")
+	print("Управление персонажем:")
 	print("ЛКМ — инспектор")
 	print("ПКМ — перемещение с поиском пути")
 	print("Shift + ПКМ — добавить точку в очередь")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
+
+	print("")
+	print("Управление камерой:")
+	print("Колесо мыши — масштабирование")
+	print("Средняя кнопка мыши — перемещение камеры")
+	print("Стрелки клавиатуры — перемещение камеры")
+	print("F2 — центрирование на персонаже")
+	print("F3 — включение и отключение слежения")
+	print("Home — глобальный обзор")
 
 
 func _run_tests() -> bool:
@@ -93,6 +105,11 @@ func _run_tests() -> bool:
 	var pathfinding_test := PathfindingSystemTest.new()
 
 	if not pathfinding_test.run():
+		return false
+
+	var camera_test := WorldCameraTest.new()
+
+	if not camera_test.run():
 		return false
 
 	print("Все автоматические тесты пройдены")
@@ -231,7 +248,6 @@ func _create_player() -> bool:
 
 
 func _create_control_systems() -> void:
-	# Используем новую систему движения с поиском пути.
 	movement_system = PathMovementSystem.new(
 		world,
 		character_registry
@@ -282,6 +298,26 @@ func _create_player_interface() -> void:
 	)
 
 	character_inspector.show_player_character()
+
+
+func _create_camera() -> void:
+	camera_controller = WorldCameraController.new()
+
+	add_child(camera_controller)
+
+	var map_size := Vector2(
+		world.width * WorldRenderer.TILE_SIZE,
+		world.height * WorldRenderer.TILE_SIZE
+	)
+
+	camera_controller.setup(
+		world_renderer,
+		character_renderer,
+		player_controller,
+		player_manager,
+		local_player.id,
+		map_size
+	)
 
 
 func _print_resource_statistics() -> void:
