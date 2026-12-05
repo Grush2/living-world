@@ -35,6 +35,8 @@ var camera_controller: WorldCameraController
 var needs_system: NeedsSystem
 var needs_inspector: NeedsInspector
 
+var npc_behavior_system: NpcBehaviorSystem
+
 
 func _ready() -> void:
 	simulation.tick_completed.connect(_on_tick_completed)
@@ -61,6 +63,7 @@ func _ready() -> void:
 	_create_player_interface()
 	_create_camera()
 	_create_needs_system()
+	_create_npc_behavior_system()
 
 	print("")
 	print("Управление персонажем:")
@@ -81,6 +84,7 @@ func _ready() -> void:
 	print("Home — глобальный обзор")
 
 
+# Автоматические тесты.
 func _run_tests() -> bool:
 	var test_suites: Array[Object] = [
 		CharacterDataTest.new(),
@@ -90,7 +94,9 @@ func _run_tests() -> bool:
 		ActionQueueSystemTest.new(),
 		PathfindingSystemTest.new(),
 		WorldCameraTest.new(),
-		NeedsSystemTest.new()
+		NeedsSystemTest.new(),
+		NpcBehaviorSystemTest.new(),
+		NpcNeedsRecoveryTest.new()
 	]
 
 	var total_passed: int = 0
@@ -142,9 +148,7 @@ func _run_tests() -> bool:
 			total_passed + total_failed
 		)
 	else:
-		print(
-			"Внимание: итоговый подсчёт неполный"
-		)
+		print("Внимание: итоговый подсчёт неполный")
 
 	print("Пройдено: ", total_passed)
 	print("Провалено: ", total_failed)
@@ -167,36 +171,30 @@ func _run_tests() -> bool:
 	return false
 
 
-# Поддерживаются старый и новый форматы
-# счётчиков автоматических тестов.
 func _read_test_counter(
 	test_suite: Object,
 	counter_name: String
 ) -> int:
 	for property in test_suite.get_property_list():
-		var property_name: String = str(
-			property["name"]
-		)
+		var property_name: String = str(property["name"])
 
 		if property_name == counter_name:
-			return int(
-				test_suite.get(property_name)
-			)
+			return int(test_suite.get(property_name))
 
 		if property_name == "_" + counter_name:
-			return int(
-				test_suite.get(property_name)
-			)
+			return int(test_suite.get(property_name))
 
 	return -1
 
 
+# Генерация мира.
 func _generate_world() -> void:
 	var selected_seed: int = WORLD_SEED
 
 	if selected_seed == -1:
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
+
 		selected_seed = rng.randi_range(0, 2147483647)
 
 	world = world_generator.generate(
@@ -208,7 +206,9 @@ func _generate_world() -> void:
 	resources = resource_generator.generate(world)
 
 	world_renderer = WorldRenderer.new()
+
 	add_child(world_renderer)
+
 	world_renderer.set_world(world)
 
 	var viewport_size: Vector2 = get_viewport_rect().size
@@ -230,6 +230,7 @@ func _generate_world() -> void:
 	) / 2.0
 
 	resource_inspector = ResourceInspector.new()
+
 	add_child(resource_inspector)
 
 	resource_inspector.setup(
@@ -242,12 +243,18 @@ func _generate_world() -> void:
 	print("Мир успешно создан")
 	print("Seed: ", selected_seed)
 	print("Размер: ", WORLD_WIDTH, " x ", WORLD_HEIGHT)
-	print("Количество клеток: ", WORLD_WIDTH * WORLD_HEIGHT)
+
+	print(
+		"Количество клеток: ",
+		WORLD_WIDTH * WORLD_HEIGHT
+	)
+
 	print("Природные ресурсы сгенерированы")
 
 	_print_resource_statistics()
 
 
+# Генерация стартового населения.
 func _generate_population() -> bool:
 	character_generator = CharacterGenerator.new(
 		world.world_seed ^ 86420
@@ -269,6 +276,7 @@ func _generate_population() -> bool:
 	world_renderer.add_child(character_renderer)
 
 	character_renderer.z_index = 1
+
 	character_renderer.setup(character_registry)
 
 	print("")
@@ -278,6 +286,7 @@ func _generate_population() -> bool:
 	return true
 
 
+# Создание игрока.
 func _create_player() -> bool:
 	player_manager = PlayerManager.new(character_registry)
 
@@ -292,6 +301,7 @@ func _create_player() -> bool:
 		return false
 
 	var rng := RandomNumberGenerator.new()
+
 	rng.seed = world.world_seed ^ 741852
 
 	var selected_index: int = rng.randi_range(
@@ -299,9 +309,9 @@ func _create_player() -> bool:
 		living_characters.size() - 1
 	)
 
-	var selected_character: CharacterData = living_characters[
-		selected_index
-	]
+	var selected_character: CharacterData = (
+		living_characters[selected_index]
+	)
 
 	if not player_manager.assign_character(
 		local_player.id,
@@ -321,6 +331,7 @@ func _create_player() -> bool:
 	return true
 
 
+# Создание системы управления.
 func _create_control_systems() -> void:
 	movement_system = PathMovementSystem.new(
 		world,
@@ -353,8 +364,10 @@ func _create_control_systems() -> void:
 	print("Система поиска пути подключена")
 
 
+# Создание интерфейса игрока.
 func _create_player_interface() -> void:
 	character_inspector = CharacterInspector.new()
+
 	add_child(character_inspector)
 
 	character_inspector.setup(
@@ -364,6 +377,7 @@ func _create_player_interface() -> void:
 	)
 
 	player_hud = PlayerHUD.new()
+
 	add_child(player_hud)
 
 	player_hud.setup(
@@ -374,6 +388,7 @@ func _create_player_interface() -> void:
 	character_inspector.show_player_character()
 
 
+# Подключение камеры.
 func _create_camera() -> void:
 	camera_controller = WorldCameraController.new()
 
@@ -394,6 +409,7 @@ func _create_camera() -> void:
 	)
 
 
+# Подключение системы потребностей.
 func _create_needs_system() -> void:
 	needs_system = NeedsSystem.new(
 		character_registry,
@@ -423,8 +439,31 @@ func _create_needs_system() -> void:
 	)
 
 
+# Подключение автономного поведения NPC.
+func _create_npc_behavior_system() -> void:
+	npc_behavior_system = NpcBehaviorSystem.new(
+		world,
+		resources,
+		character_registry,
+		player_manager,
+		movement_system,
+		world.world_seed,
+		OS.is_debug_build()
+	)
+
+	# Инспектор получает информацию о действиях NPC.
+	character_inspector.set_behavior_system(
+		npc_behavior_system
+	)
+
+	print("Система Utility AI подключена")
+	print("Автономное поведение NPC активировано")
+
+
+# Статистика природных ресурсов.
 func _print_resource_statistics() -> void:
 	var totals := PackedFloat64Array()
+
 	totals.resize(ResourceData.RESOURCE_COUNT)
 
 	for y in range(world.height):
@@ -443,21 +482,31 @@ func _print_resource_statistics() -> void:
 		)
 
 
+# Обновление симуляции.
 func _process(delta: float) -> void:
 	simulation.update(delta)
 
 
 func _on_tick_completed(tick: int) -> void:
+	# 1. Потребности.
 	if needs_system != null:
 		needs_system.update(
 			SimulationCore.TICK_INTERVAL
 		)
 
+	# 2. Автономное поведение NPC.
+	if npc_behavior_system != null:
+		npc_behavior_system.update(
+			SimulationCore.TICK_INTERVAL
+		)
+
+	# 3. Перемещение персонажей.
 	if movement_system != null:
 		movement_system.update(
 			SimulationCore.TICK_INTERVAL
 		)
 
+	# 4. Очередь команд игрока.
 	if command_processor != null:
 		command_processor.update()
 
@@ -469,3 +518,112 @@ func _on_tick_completed(tick: int) -> void:
 			tick * SimulationCore.TICK_INTERVAL,
 			" сек."
 		)
+
+
+# Дополнительные тесты восстановления потребностей.
+class NpcNeedsRecoveryTest:
+	extends RefCounted
+
+	var passed: int = 0
+	var failed: int = 0
+
+
+	func _check(condition: bool, message: String) -> void:
+		if condition:
+			passed += 1
+			print("[OK] ", message)
+		else:
+			failed += 1
+			push_error("[FAIL] " + message)
+
+
+	func run() -> bool:
+		passed = 0
+		failed = 0
+
+		print("")
+		print("=== AI-001: ВОССТАНОВЛЕНИЕ ПОТРЕБНОСТЕЙ ===")
+
+		var needs := CharacterNeeds.new()
+
+		# Тест 1.
+		needs.set_value(
+			CharacterNeeds.Need.SATIETY,
+			0.0
+		)
+
+		needs.satisfy(
+			CharacterNeeds.Need.SATIETY,
+			35.0
+		)
+
+		_check(
+			is_equal_approx(
+				needs.get_value(CharacterNeeds.Need.SATIETY),
+				35.0
+			),
+			"Еда восстанавливает сытость с нуля"
+		)
+
+		# Тест 2.
+		needs.set_value(
+			CharacterNeeds.Need.ENERGY,
+			0.0
+		)
+
+		needs.satisfy(
+			CharacterNeeds.Need.ENERGY,
+			8.0
+		)
+
+		_check(
+			is_equal_approx(
+				needs.get_value(CharacterNeeds.Need.ENERGY),
+				8.0
+			),
+			"Отдых восстанавливает бодрость с нуля"
+		)
+
+		# Тест 3.
+		needs.set_value(
+			CharacterNeeds.Need.SATIETY,
+			90.0
+		)
+
+		needs.satisfy(
+			CharacterNeeds.Need.SATIETY,
+			35.0
+		)
+
+		_check(
+			is_equal_approx(
+				needs.get_value(CharacterNeeds.Need.SATIETY),
+				100.0
+			),
+			"Восстановление ограничено 100"
+		)
+
+		# Тест 4.
+		needs.set_value(
+			CharacterNeeds.Need.ENERGY,
+			10.0
+		)
+
+		needs.advance(1.0, false)
+
+		needs.satisfy(
+			CharacterNeeds.Need.ENERGY,
+			8.0
+		)
+
+		_check(
+			needs.get_value(
+				CharacterNeeds.Need.ENERGY
+			) > 10.0,
+			"Отдых перекрывает естественный расход бодрости"
+		)
+
+		print("Пройдено: ", passed)
+		print("Провалено: ", failed)
+
+		return failed == 0

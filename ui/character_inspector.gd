@@ -1,19 +1,25 @@
 class_name CharacterInspector
 extends CanvasLayer
 
+const REFRESH_INTERVAL: float = 0.5
+
 const TRAIT_NEGATIVE_COLOR := Color(1.0, 0.28, 0.28)
 const TRAIT_NEUTRAL_COLOR := Color(0.95, 0.95, 0.95)
 const TRAIT_POSITIVE_COLOR := Color(0.25, 0.95, 0.40)
 
 var renderer: CharacterRenderer
 var player_manager: PlayerManager
+var behavior_system: NpcBehaviorSystem
 
 var player_id: int = -1
 
 var _panel: PanelContainer
 var _label: RichTextLabel
+var _scroll: ScrollContainer
 
 var _selected_character: CharacterData
+
+var _refresh_elapsed: float = 0.0
 
 
 func _ready() -> void:
@@ -30,6 +36,12 @@ func setup(
 	player_id = new_player_id
 
 	print("Инспектор персонажей подключён")
+
+
+func set_behavior_system(
+	new_behavior_system: NpcBehaviorSystem
+) -> void:
+	behavior_system = new_behavior_system
 
 
 func _create_interface() -> void:
@@ -53,16 +65,15 @@ func _create_interface() -> void:
 
 	_panel.add_child(margin)
 
-	var scroll := ScrollContainer.new()
+	_scroll = ScrollContainer.new()
 
-	scroll.custom_minimum_size = Vector2(
-		320.0,
-		460.0
+	_scroll.custom_minimum_size = Vector2(320.0, 460.0)
+
+	_scroll.horizontal_scroll_mode = (
+		ScrollContainer.SCROLL_MODE_DISABLED
 	)
 
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-
-	margin.add_child(scroll)
+	margin.add_child(_scroll)
 
 	_label = RichTextLabel.new()
 
@@ -74,7 +85,7 @@ func _create_interface() -> void:
 
 	_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	scroll.add_child(_label)
+	_scroll.add_child(_label)
 
 	_panel.hide()
 
@@ -98,9 +109,7 @@ func _input(event: InputEvent) -> void:
 			return
 
 		if _panel.visible:
-			if _panel.get_global_rect().has_point(
-				event.position
-			):
+			if _panel.get_global_rect().has_point(event.position):
 				return
 
 		var mouse_position: Vector2 = (
@@ -132,20 +141,22 @@ func show_player_character() -> void:
 	select_character(character)
 
 
-func select_character(
-	character: CharacterData
-) -> void:
+func select_character(character: CharacterData) -> void:
 	if character == null:
 		clear_selection()
 		return
 
-	_selected_character = character
+	var changed: bool = _selected_character != character
 
-	renderer.set_selected_character(
-		character.id
-	)
+	_selected_character = character
+	_refresh_elapsed = 0.0
+
+	renderer.set_selected_character(character.id)
 
 	_show_character(character)
+
+	if changed:
+		_scroll.scroll_vertical = 0
 
 	print(
 		"Выбран персонаж: ",
@@ -163,9 +174,52 @@ func clear_selection() -> void:
 		_panel.hide()
 
 
-func _show_character(
-	character: CharacterData
-) -> void:
+func get_selected_character_id() -> int:
+	if _selected_character == null:
+		return -1
+
+	return _selected_character.id
+
+
+func get_activity_text(character: CharacterData) -> String:
+	if character == null:
+		return "Нет данных"
+
+	if not character.is_alive:
+		return "Мёртв"
+
+	if behavior_system != null:
+		return behavior_system.get_activity_text(character.id)
+
+	return "Бездействует"
+
+
+# Обновляем только открытый инспектор.
+func _process(delta: float) -> void:
+	if not visible or _panel == null or not _panel.visible:
+		return
+
+	if _selected_character == null:
+		return
+
+	_refresh_elapsed += delta
+
+	if _refresh_elapsed < REFRESH_INTERVAL:
+		return
+
+	_refresh_elapsed = 0.0
+
+	var old_scroll: int = _scroll.scroll_vertical
+
+	_show_character(_selected_character)
+
+	_scroll.set_deferred(
+		"scroll_vertical",
+		old_scroll
+	)
+
+
+func _show_character(character: CharacterData) -> void:
 	var lines: Array[String] = []
 
 	lines.append("ИНФОРМАЦИЯ О ПЕРСОНАЖЕ")
@@ -180,14 +234,8 @@ func _show_character(
 			lines.append("ГЛАВНЫЙ ПЕРСОНАЖ")
 			lines.append("")
 
-	lines.append(
-		"Имя: " + character.get_full_name()
-	)
-
-	lines.append(
-		"ID: " + str(character.id)
-	)
-
+	lines.append("Имя: " + character.get_full_name())
+	lines.append("ID: " + str(character.id))
 	lines.append("Раса: Человек")
 
 	var sex_name: String = "Мужской"
@@ -196,29 +244,22 @@ func _show_character(
 		sex_name = "Женский"
 
 	lines.append("Пол: " + sex_name)
-
-	lines.append(
-		"Возраст: " + str(character.age)
-	)
+	lines.append("Возраст: " + str(character.age))
 
 	lines.append("")
 	lines.append("=== СОСТОЯНИЕ ===")
 
-	lines.append(
-		"Здоровье: " + str(character.health)
-	)
+	lines.append("Действие: " + get_activity_text(character))
+
+	lines.append("Здоровье: " + str(character.health))
 
 	lines.append(
 		"Психическое здоровье: " + str(character.mental_health)
 	)
 
-	lines.append(
-		"Настроение: " + str(character.mood)
-	)
+	lines.append("Настроение: " + str(character.mood))
 
-	lines.append(
-		"Позиция: " + str(character.position)
-	)
+	lines.append("Позиция: " + str(character.position))
 
 	lines.append("")
 	lines.append("=== ХАРАКТЕРИСТИКИ ===")
@@ -235,17 +276,13 @@ func _show_character(
 		)
 
 		lines.append(
-			attribute_name
-			+ ": "
-			+ str(attribute_value)
+			attribute_name + ": " + str(attribute_value)
 		)
 
 	lines.append("")
 	lines.append("=== ПОТРЕБНОСТИ ===")
 
-	for need_id in range(
-		CharacterNeeds.NEED_COUNT
-	):
+	for need_id in range(CharacterNeeds.NEED_COUNT):
 		var need_name: String = (
 			CharacterNeeds.NEED_NAMES[need_id]
 		)
@@ -255,23 +292,17 @@ func _show_character(
 		)
 
 		lines.append(
-			need_name
-			+ ": "
-			+ str(roundi(need_value))
-			+ "%"
+			need_name + ": " + str(roundi(need_value)) + "%"
 		)
 
 	lines.append("")
 	lines.append("=== ЧЕРТЫ ХАРАКТЕРА ===")
 
-	# Выводим обычный текст.
 	_label.clear()
 	_label.add_text("\n".join(lines) + "\n")
 
-	# Выводим черты характера с цветными значениями.
-	for trait_id in range(
-		CharacterPersonality.TRAIT_COUNT
-	):
+	# Цветные числовые значения черт характера.
+	for trait_id in range(CharacterPersonality.TRAIT_COUNT):
 		var trait_name: String = (
 			CharacterPersonality.POSITIVE_NAMES[trait_id]
 		)
@@ -285,9 +316,7 @@ func _show_character(
 		if trait_value > 0.0:
 			value_text = "+" + value_text
 
-		var value_color: Color = _get_trait_color(
-			trait_value
-		)
+		var value_color: Color = _get_trait_color(trait_value)
 
 		_label.add_text(trait_name + ": ")
 
@@ -297,7 +326,6 @@ func _show_character(
 
 		_label.add_text("\n")
 
-	# Продолжаем вывод обычного текста.
 	lines.clear()
 
 	lines.append("")
@@ -331,7 +359,6 @@ func _show_character(
 	_panel.show()
 
 
-# Рассчитываем цвет черты характера.
 func _get_trait_color(value: float) -> Color:
 	var normalized: float = clampf(
 		value / 100.0,

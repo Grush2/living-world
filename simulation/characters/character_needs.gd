@@ -23,7 +23,7 @@ const NO_NEED: int = -1
 
 const NEED_NAMES: Array[String] = [
 	"Сытость",
-	"Утоление жажды",
+	"Жажда",
 	"Бодрость",
 	"Безопасность",
 	"Социализация",
@@ -38,7 +38,6 @@ const MAX_VALUE: float = 100.0
 const HIGH_THRESHOLD: float = 60.0
 const CRITICAL_THRESHOLD: float = 85.0
 
-# Временные скорости расходования потребностей.
 const HUNGER_RATE: float = 0.6
 const THIRST_RATE: float = 1.0
 
@@ -60,10 +59,7 @@ func get_value(need: int) -> float:
 	return values[need]
 
 
-func set_value(
-	need: int,
-	value: float
-) -> void:
+func set_value(need: int, value: float) -> void:
 	if not _is_valid_need(need):
 		return
 
@@ -77,10 +73,7 @@ func set_value(
 	)
 
 
-func modify(
-	need: int,
-	amount: float
-) -> void:
+func modify(need: int, amount: float) -> void:
 	if not _is_valid_need(need):
 		return
 
@@ -93,7 +86,6 @@ func modify(
 	)
 
 
-# Степень неудовлетворённости потребности.
 func get_deficit(need: int) -> float:
 	if not _is_valid_need(need):
 		return 0.0
@@ -108,30 +100,21 @@ func is_critical(need: int) -> bool:
 	return get_value(need) <= 15.0
 
 
-# Удовлетворение потребности.
-func satisfy(
-	need: int,
-	amount: float
-) -> bool:
+# Восстановление потребности.
+func satisfy(need: int, amount: float) -> bool:
 	if not _is_valid_need(need):
 		return false
 
 	if not is_finite(amount) or amount <= 0.0:
 		return false
 
-	modify(
-		need,
-		amount
-	)
+	modify(need, amount)
 
 	return true
 
 
-# Обновление базовых потребностей.
-func advance(
-	delta_seconds: float,
-	is_moving: bool
-) -> void:
+# Естественное расходование потребностей.
+func advance(delta_seconds: float, is_moving: bool) -> void:
 	if not is_finite(delta_seconds):
 		return
 

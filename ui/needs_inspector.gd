@@ -17,6 +17,7 @@ var player_id: int
 var _panel: PanelContainer
 var _character_selector: OptionButton
 var _priority_label: Label
+var _activity_label: Label
 
 var _bars: Array[ProgressBar] = []
 var _character_ids: Array[int] = []
@@ -60,25 +61,14 @@ func _create_interface() -> void:
 	_panel = PanelContainer.new()
 	add_child(_panel)
 
-	_panel.position = Vector2(
-		12.0,
-		120.0
-	)
+	_panel.position = Vector2(12.0, 120.0)
 
-	_panel.custom_minimum_size = Vector2(
-		360.0,
-		0.0
-	)
+	_panel.custom_minimum_size = Vector2(360.0, 0.0)
 
-	# Непрозрачный фон окна.
+	# Непрозрачный фон.
 	var panel_style := StyleBoxFlat.new()
 
-	panel_style.bg_color = Color(
-		0.08,
-		0.10,
-		0.12,
-		1.0
-	)
+	panel_style.bg_color = Color(0.08, 0.10, 0.12, 1.0)
 
 	panel_style.corner_radius_top_left = 8
 	panel_style.corner_radius_top_right = 8
@@ -101,10 +91,7 @@ func _create_interface() -> void:
 
 	var content := VBoxContainer.new()
 
-	content.add_theme_constant_override(
-		"separation",
-		8
-	)
+	content.add_theme_constant_override("separation", 8)
 
 	margin.add_child(content)
 
@@ -112,10 +99,7 @@ func _create_interface() -> void:
 
 	title.text = "Потребности персонажей"
 
-	title.add_theme_font_size_override(
-		"font_size",
-		20
-	)
+	title.add_theme_font_size_override("font_size", 20)
 
 	content.add_child(title)
 
@@ -126,6 +110,17 @@ func _create_interface() -> void:
 	)
 
 	content.add_child(_character_selector)
+
+	# Текущее действие.
+	_activity_label = Label.new()
+
+	_activity_label.text = "Действие: —"
+
+	_activity_label.autowrap_mode = (
+		TextServer.AUTOWRAP_WORD_SMART
+	)
+
+	content.add_child(_activity_label)
 
 	content.add_child(HSeparator.new())
 
@@ -146,9 +141,7 @@ func _create_interface() -> void:
 
 	close_button.text = "Закрыть (F4)"
 
-	close_button.pressed.connect(
-		_close_panel
-	)
+	close_button.pressed.connect(_close_panel)
 
 	content.add_child(close_button)
 
@@ -167,10 +160,7 @@ func _create_need_bar(
 
 	label.text = need_name
 
-	label.custom_minimum_size = Vector2(
-		155.0,
-		0.0
-	)
+	label.custom_minimum_size = Vector2(155.0, 0.0)
 
 	row.add_child(label)
 
@@ -180,12 +170,10 @@ func _create_need_bar(
 	bar.max_value = 100.0
 	bar.step = 0.1
 
-	bar.custom_minimum_size = Vector2(
-		140.0,
-		22.0
-	)
+	bar.custom_minimum_size = Vector2(140.0, 22.0)
 
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
 	bar.show_percentage = true
 
 	row.add_child(bar)
@@ -247,9 +235,7 @@ func _hide_other_inspectors() -> void:
 	_hide_inspector(character_inspector)
 
 
-func _hide_inspector(
-	inspector: CanvasLayer
-) -> void:
+func _hide_inspector(inspector: CanvasLayer) -> void:
 	if inspector == null:
 		return
 
@@ -258,7 +244,9 @@ func _hide_inspector(
 	state.inspector = inspector
 	state.was_visible = inspector.visible
 
-	state.was_processing_input = inspector.is_processing_input()
+	state.was_processing_input = (
+		inspector.is_processing_input()
+	)
 
 	state.was_processing_unhandled_input = (
 		inspector.is_processing_unhandled_input()
@@ -268,13 +256,10 @@ func _hide_inspector(
 
 	inspector.hide()
 
-	# Не позволяем скрытым инспекторам
-	# реагировать на клики.
 	inspector.set_process_input(false)
 	inspector.set_process_unhandled_input(false)
 
 
-# Восстанавливаем исходное состояние окон.
 func _restore_other_inspectors() -> void:
 	for state in _saved_inspectors:
 		if not is_instance_valid(state.inspector):
@@ -293,6 +278,7 @@ func _restore_other_inspectors() -> void:
 	_saved_inspectors.clear()
 
 
+# Заполняем список персонажей.
 func _populate_characters() -> void:
 	_character_selector.clear()
 	_character_ids.clear()
@@ -302,10 +288,24 @@ func _populate_characters() -> void:
 	)
 
 	if controlled != null and controlled.is_alive:
-		_add_character(
-			controlled.id,
-			true
-		)
+		_add_character(controlled.id, true)
+
+	# Получаем ID персонажа, выбранного через ЛКМ.
+	var preferred_id: int = -1
+
+	if character_inspector != null:
+		preferred_id = character_inspector.get_selected_character_id()
+
+	# Выбранный NPC должен попадать в список
+	# даже при большом населении.
+	if preferred_id >= 0:
+		if not _character_ids.has(preferred_id):
+			var preferred: CharacterData = (
+				character_registry.get_character(preferred_id)
+			)
+
+			if preferred != null and preferred.is_alive:
+				_add_character(preferred.id, false)
 
 	var characters := character_registry.get_living_characters()
 
@@ -313,17 +313,21 @@ func _populate_characters() -> void:
 		if _character_ids.size() >= MAX_LIST_CHARACTERS:
 			break
 
-		if controlled != null:
-			if character.id == controlled.id:
-				continue
+		if _character_ids.has(character.id):
+			continue
 
-		_add_character(
-			character.id,
-			false
+		_add_character(character.id, false)
+
+	# Выбираем NPC, отмеченного через ЛКМ.
+	# Если никто не выбран, показываем главного персонажа.
+	if not _character_ids.is_empty():
+		var preferred_index: int = _character_ids.find(
+			preferred_id
 		)
 
-	if not _character_ids.is_empty():
-		_character_selector.select(0)
+		_character_selector.select(
+			maxi(0, preferred_index)
+		)
 
 
 func _add_character(
@@ -356,6 +360,7 @@ func _process(delta: float) -> void:
 		_refresh_panel()
 
 
+# Обновляем потребности выбранного персонажа.
 func _refresh_panel() -> void:
 	var selected_index: int = _character_selector.selected
 
@@ -385,6 +390,14 @@ func _refresh_panel() -> void:
 		_clear_values("Нет данных о потребностях")
 		return
 
+	# Отображаем реальное действие персонажа.
+	if character_inspector != null:
+		_activity_label.text = (
+			"Действие: "
+			+ character_inspector.get_activity_text(character)
+		)
+
+	# Обновляем значения и цвет шкал.
 	for need in range(CharacterNeeds.NEED_COUNT):
 		_bars[need].value = needs.get_value(need)
 
@@ -392,18 +405,10 @@ func _refresh_panel() -> void:
 
 		match needs.get_urgency(need):
 			CharacterNeeds.Urgency.HIGH:
-				bar_color = Color(
-					1.0,
-					0.85,
-					0.4
-				)
+				bar_color = Color(1.0, 0.85, 0.4)
 
 			CharacterNeeds.Urgency.CRITICAL:
-				bar_color = Color(
-					1.0,
-					0.45,
-					0.45
-				)
+				bar_color = Color(1.0, 0.45, 0.45)
 
 		_bars[need].modulate = bar_color
 
@@ -435,3 +440,5 @@ func _clear_values(message: String) -> void:
 		bar.modulate = Color.WHITE
 
 	_priority_label.text = message
+
+	_activity_label.text = "Действие: —"
