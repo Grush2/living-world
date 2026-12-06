@@ -5,7 +5,7 @@ const WORLD_HEIGHT: int = 128
 const WORLD_SEED: int = -1
 const STARTING_POPULATION: int = 8
 
-var simulation: SimulationCore = SimulationCore.new()
+var simulation: SimulationRunner
 
 var world: WorldData
 var world_generator: WorldGenerator = WorldGenerator.new()
@@ -39,8 +39,6 @@ var npc_behavior_system: NpcBehaviorSystem
 
 
 func _ready() -> void:
-	simulation.tick_completed.connect(_on_tick_completed)
-
 	print("Living World: запуск симуляции")
 
 	if OS.is_debug_build():
@@ -61,9 +59,12 @@ func _ready() -> void:
 
 	_create_control_systems()
 	_create_player_interface()
-	_create_camera()
 	_create_needs_system()
 	_create_npc_behavior_system()
+	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
+	simulation.tick_completed.connect(_on_tick_completed)
+	_create_player_controller()
+	_create_camera()
 
 	print("")
 	print("Управление персонажем:")
@@ -240,6 +241,14 @@ func _create_control_systems() -> void:
 		movement_system
 	)
 
+	print("Система движения подключена")
+	print("Обработчик команд подключён")
+	print("Система очереди действий подключена")
+	print("Навигационная сетка создана")
+	print("Система поиска пути подключена")
+
+
+func _create_player_controller() -> void:
 	player_controller = PlayerController.new()
 
 	world_renderer.add_child(player_controller)
@@ -248,18 +257,12 @@ func _create_control_systems() -> void:
 
 	player_controller.setup(
 		player_manager,
-		command_processor,
+		simulation,
+		command_processor.action_queue,
 		movement_system,
 		character_renderer,
 		local_player.id
 	)
-
-	print("Система движения подключена")
-	print("Обработчик команд подключён")
-	print("Система очереди действий подключена")
-	print("Навигационная сетка создана")
-	print("Система поиска пути подключена")
-
 
 # Создание интерфейса игрока.
 func _create_player_interface() -> void:
@@ -381,32 +384,11 @@ func _print_resource_statistics() -> void:
 
 # Обновление симуляции.
 func _process(delta: float) -> void:
-	simulation.update(delta)
+	if simulation != null:
+		simulation.update(delta)
 
 
 func _on_tick_completed(tick: int) -> void:
-	# 1. Потребности.
-	if needs_system != null:
-		needs_system.update(
-			SimulationCore.TICK_INTERVAL
-		)
-
-	# 2. Автономное поведение NPC.
-	if npc_behavior_system != null:
-		npc_behavior_system.update(
-			SimulationCore.TICK_INTERVAL
-		)
-
-	# 3. Перемещение персонажей.
-	if movement_system != null:
-		movement_system.update(
-			SimulationCore.TICK_INTERVAL
-		)
-
-	# 4. Очередь команд игрока.
-	if command_processor != null:
-		command_processor.update()
-
 	if tick % 100 == 0:
 		print(
 			"Тик: ",

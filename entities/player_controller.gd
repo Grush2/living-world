@@ -2,7 +2,8 @@ class_name PlayerController
 extends Node2D
 
 var player_manager: PlayerManager
-var command_processor: CommandProcessor
+var simulation: SimulationRunner
+var action_queue: ActionQueueSystem
 var movement_system: MovementSystem
 var character_renderer: CharacterRenderer
 
@@ -11,13 +12,15 @@ var player_id: int = -1
 
 func setup(
 	new_player_manager: PlayerManager,
-	new_command_processor: CommandProcessor,
+	new_simulation: SimulationRunner,
+	new_action_queue: ActionQueueSystem,
 	new_movement_system: MovementSystem,
 	new_character_renderer: CharacterRenderer,
 	new_player_id: int
 ) -> void:
 	player_manager = new_player_manager
-	command_processor = new_command_processor
+	simulation = new_simulation
+	action_queue = new_action_queue
 	movement_system = new_movement_system
 	character_renderer = new_character_renderer
 	player_id = new_player_id
@@ -27,9 +30,8 @@ func setup(
 	movement_system.movement_blocked.connect(_on_movement_blocked)
 	movement_system.position_changed.connect(_on_position_changed)
 
-	command_processor.action_queue.queue_changed.connect(
-		_on_movement_changed
-	)
+	action_queue.queue_changed.connect(_on_movement_changed)
+	simulation.command_resolved.connect(_on_command_resolved)
 
 	print("Контроллер игрока подключён")
 
@@ -68,26 +70,8 @@ func _move_to_mouse(append_to_queue: bool) -> void:
 		append_to_queue
 	)
 
-	if command_processor.execute(command):
-		if append_to_queue:
-			print("Действие добавлено в очередь")
-		else:
-			print("Новый маршрут построен")
-
-		print(
-			"Действий в очереди: ",
-			command_processor.action_queue.get_action_count(
-				character.id
-			)
-		)
-
-	else:
-		print(
-			"Команда отклонена: ",
-			command_processor.last_error
-		)
-
-	queue_redraw()
+	var sequence: int = simulation.enqueue_command(command)
+	print("Команда №%d поставлена в очередь обработки" % sequence)
 
 
 func _stop_movement() -> void:
@@ -105,10 +89,19 @@ func _stop_movement() -> void:
 		MovementCommand.CommandType.STOP
 	)
 
-	if command_processor.execute(command):
-		print("Персонаж остановлен. Очередь очищена.")
+	var sequence: int = simulation.enqueue_command(command)
+	print("Команда остановки №%d поставлена в очередь обработки" % sequence)
 
-	queue_redraw()
+
+func _on_command_resolved(
+	sequence: int, issuer_id: int, accepted: bool, reason: String, tick: int
+) -> void:
+	if issuer_id != player_id:
+		return
+	if accepted:
+		print("Команда №%d выполнена на тике %d" % [sequence, tick])
+	else:
+		print("Команда №%d отклонена на тике %d. %s" % [sequence, tick, reason])
 
 
 func _on_movement_changed(_character_id: int) -> void:
@@ -134,7 +127,7 @@ func _on_movement_blocked(character_id: int) -> void:
 
 
 func _draw() -> void:
-	if player_manager == null or command_processor == null:
+	if player_manager == null or action_queue == null:
 		return
 
 	var character: CharacterData = player_manager.get_controlled_character(
@@ -144,7 +137,7 @@ func _draw() -> void:
 	if character == null or not character.is_alive:
 		return
 
-	var targets: PackedVector2Array = command_processor.action_queue.get_queued_targets(
+	var targets: PackedVector2Array = action_queue.get_queued_targets(
 		character.id
 	)
 

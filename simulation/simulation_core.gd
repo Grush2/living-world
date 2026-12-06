@@ -29,7 +29,7 @@ func update(delta: float) -> void:
 	var processed_ticks: int = 0
 
 	# Десятичные доли секунды могут оказаться чуть ниже границы тика.
-	while _accumulator + TICK_ROUNDING_TOLERANCE >= TICK_INTERVAL:
+	while not is_paused and _accumulator + TICK_ROUNDING_TOLERANCE >= TICK_INTERVAL:
 		if processed_ticks >= MAX_TICKS_PER_UPDATE:
 			break
 

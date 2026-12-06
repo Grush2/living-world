@@ -17,29 +17,38 @@ func _init(
 	action_queue = ActionQueueSystem.new(movement_system)
 
 
-func execute(command: MovementCommand) -> bool:
+func execute(command: SimulationCommand) -> bool:
 	last_error = ""
 
 	if command == null:
 		last_error = "Команда отсутствует"
 		return false
 
-	var character: CharacterData = player_manager.get_controlled_character(
-		command.player_id
-	)
-
-	if character == null:
+	var player := player_manager.get_player(command.player_id)
+	if player == null or not player.has_character():
 		last_error = "У игрока нет управляемого персонажа"
 		return false
 
+	if player.controlled_character_id != command.character_id:
+		last_error = "Игрок не управляет этим персонажем"
+		return false
+
+	var character := player_manager.registry.get_character(command.character_id)
+	if character == null:
+		last_error = "У игрока нет управляемого персонажа"
+		return false
 	if not character.is_alive:
 		last_error = "Персонаж мёртв"
 		return false
 
-	if character.id != command.character_id:
-		last_error = "Игрок не управляет этим персонажем"
-		return false
+	if command is MovementCommand:
+		return _execute_movement(command, character)
 
+	last_error = "Неизвестный тип команды"
+	return false
+
+
+func _execute_movement(command: MovementCommand, character: CharacterData) -> bool:
 	match command.command_type:
 		MovementCommand.CommandType.MOVE:
 			return _execute_move(command, character)

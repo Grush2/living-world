@@ -8,11 +8,9 @@ const SPAWN_DIRECTIONS: Array[Vector2i] = [
 	Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 ]
 
-var _clock := SimulationCore.new()
-var _needs: NeedsSystem
+var _simulation: SimulationRunner
 var _behavior: ObservedBehavior
 var _movement: ObservedMovement
-var _commands: CommandProcessor
 
 
 func _initialize() -> void:
@@ -35,7 +33,7 @@ func _initialize() -> void:
 		return
 	var setup_usec: int = Time.get_ticks_usec() - start_usec
 	for tick in range(WARMUP_TICKS):
-		_clock.update(SimulationCore.TICK_INTERVAL)
+		_simulation.update(SimulationCore.TICK_INTERVAL)
 
 	var tick_samples := PackedFloat64Array()
 	tick_samples.resize(MEASUREMENT_TICKS)
@@ -44,11 +42,11 @@ func _initialize() -> void:
 	var initial_requests: int = _movement.requests
 	for index in range(MEASUREMENT_TICKS):
 		start_usec = Time.get_ticks_usec()
-		_clock.update(SimulationCore.TICK_INTERVAL)
+		_simulation.update(SimulationCore.TICK_INTERVAL)
 		tick_samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
 	var decisions: int = _behavior.decisions - initial_decisions
 	var requests: int = _movement.requests - initial_requests
-	if _clock.current_tick != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
+	if _simulation.get_current_tick() != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
 		push_error("Нагрузочный сценарий не выполнил необходимое число тиков или не активировал NPC")
 		quit(1)
 		return
@@ -102,10 +100,10 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	if not players.assign_character(player.id, hero_id):
 		return false
 	_movement = ObservedMovement.new(world, registry)
-	_commands = CommandProcessor.new(players, _movement)
-	_needs = NeedsSystem.new(registry, _movement, SEED)
+	var commands := CommandProcessor.new(players, _movement)
+	var needs := NeedsSystem.new(registry, _movement, SEED)
 	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, SEED, false)
-	_clock.tick_completed.connect(_on_tick)
+	_simulation = SimulationRunner.new(commands, needs, _behavior)
 	return true
 
 
@@ -126,13 +124,6 @@ func _spawn_cells(
 					return cells
 		cursor += 1
 	return cells
-
-
-func _on_tick(_tick: int) -> void:
-	_needs.update(SimulationCore.TICK_INTERVAL)
-	_behavior.update(SimulationCore.TICK_INTERVAL)
-	_movement.update(SimulationCore.TICK_INTERVAL)
-	_commands.update()
 
 
 func _statistics(samples: PackedFloat64Array) -> Dictionary:
