@@ -12,6 +12,7 @@ var _cell_menu: PopupMenu
 var _menu_cell: Vector2i
 var _menu_append: bool
 const MENU_MOVE: int = 100
+const MENU_DRINK: int = 101
 
 
 func setup(
@@ -96,6 +97,15 @@ func _open_cell_menu(target: Vector2, screen_position: Vector2, append: bool) ->
 	_cell_menu.add_item("Переместиться", MENU_MOVE)
 	var cell_center: Vector2 = GatherSystem.cell_center(_menu_cell)
 	_cell_menu.set_item_disabled(0, not movement_system.is_position_walkable(cell_center))
+	if action_queue.drinking != null:
+		var water_world: WorldData = action_queue.drinking.world
+		var water_name: String = water_world.get_water_name(_menu_cell)
+		if not water_name.is_empty():
+			_cell_menu.add_separator(water_name)
+			_cell_menu.add_item("Попить воды", MENU_DRINK)
+			if water_world.get_water_type(_menu_cell) == WorldData.WaterType.SALT:
+				_cell_menu.set_item_text(_cell_menu.item_count - 1, "Попить воды · нужна пресная вода")
+				_cell_menu.set_item_disabled(_cell_menu.item_count - 1, true)
 	for resource_type: int in GatherSystem.ACTION_NAMES:
 		if not gathering.validate(_menu_cell, resource_type).is_empty():
 			continue
@@ -114,6 +124,11 @@ func _on_menu_selected(option: int) -> void:
 		return
 	var character: CharacterData = player_manager.get_controlled_character(player_id)
 	if character == null:
+		return
+	if option == MENU_DRINK:
+		var drink_sequence: int = simulation.enqueue_command(
+			DrinkCommand.new(player_id, character.id, _menu_cell, _menu_append))
+		print("Команда питья №%d поставлена в очередь обработки" % drink_sequence)
 		return
 	var sequence: int = simulation.enqueue_command(
 		GatherCommand.new(player_id, character.id, _menu_cell, option, _menu_append)

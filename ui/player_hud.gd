@@ -17,6 +17,8 @@ var _food_bar: ProgressBar
 var _water_bar: ProgressBar
 var _energy_bar: ProgressBar
 var _hint_label: Label
+var _eat_button: Button
+var _rest_button: Button
 
 var _refresh_timer: float = 0.0
 
@@ -38,7 +40,7 @@ func _ready() -> void:
 
 	_panel.offset_left = -190.0
 	_panel.offset_right = 190.0
-	_panel.offset_top = -185.0
+	_panel.offset_top = -219.0
 	_panel.offset_bottom = -12.0
 
 	_panel.mouse_filter = (
@@ -116,9 +118,10 @@ func _ready() -> void:
 
 	_water_bar = _create_stat_row(
 		content,
-		"Жажда",
+		"Утоление жажды",
 		Color("#4d91c9")
 	)
+	_water_bar.tooltip_text = "100% — жажда полностью утолена"
 
 	_energy_bar = _create_stat_row(
 		content,
@@ -126,7 +129,12 @@ func _ready() -> void:
 		Color("#62a66b")
 	)
 
-	# Подсказка управления
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(actions)
+	_eat_button = _create_action_button(actions, "Поесть", CharacterAction.ActionType.EAT)
+	_rest_button = _create_action_button(actions, "Отдохнуть", CharacterAction.ActionType.REST)
+
 	_hint_label = Label.new()
 
 	_hint_label.text = (
@@ -143,6 +151,21 @@ func _ready() -> void:
 	)
 
 	content.add_child(_hint_label)
+
+
+func _create_action_button(row: HBoxContainer, title: String, kind: int) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.tooltip_text = "Щелчок заменяет действия. Shift + щелчок добавляет в очередь."
+	button.pressed.connect(func() -> void: _request_recovery(kind, Input.is_physical_key_pressed(KEY_SHIFT)))
+	row.add_child(button)
+	return button
+
+
+func _request_recovery(kind: int, append: bool) -> void:
+	var hero := player_manager.get_controlled_character(player_id)
+	if hero != null:
+		_simulation.enqueue_command(RecoveryCommand.new(player_id, hero.id, kind, append))
 
 
 # Подключение игрока
@@ -293,6 +316,8 @@ func _refresh() -> void:
 		_water_bar.value = 0.0
 		_energy_bar.value = 0.0
 		_hint_label.text = ""
+		_eat_button.disabled = true
+		_rest_button.disabled = true
 
 		return
 
@@ -316,7 +341,11 @@ func _refresh() -> void:
 	_energy_bar.value = character.needs.get_value(
 		CharacterNeeds.Need.ENERGY
 	)
-	var activity: String = action_queue.get_gather_text(character.id)
+	_eat_button.disabled = false
+	_rest_button.disabled = false
+	var food: float = character.inventory.get_amount(RecoveryActionSystem.FOOD)
+	_eat_button.text = "Поесть (%s)" % String.num_scientific(food)
+	var activity: String = action_queue.get_activity_text(character.id)
 	if activity.is_empty():
 		activity = "Движение" if character.activity == CharacterData.Activity.MOVING else "Ожидание"
 	_hint_label.text = activity if _last_action_error.is_empty() else (

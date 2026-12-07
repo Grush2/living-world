@@ -26,6 +26,8 @@ enum Biome {
 	TROPICAL_FOREST
 }
 
+enum WaterType { NONE, FRESH, SALT }
+
 # Размеры мира
 var width: int
 var height: int
@@ -38,6 +40,7 @@ var moisture: PackedFloat32Array = PackedFloat32Array()
 
 var terrain: PackedByteArray = PackedByteArray()
 var biome: PackedByteArray = PackedByteArray()
+var water_types: PackedByteArray = PackedByteArray()
 
 
 # Инициализация мира
@@ -58,6 +61,20 @@ func _init(
 	moisture.resize(cell_count)
 	terrain.resize(cell_count)
 	biome.resize(cell_count)
+	water_types.resize(cell_count)
+
+
+func get_water_type(cell: Vector2i) -> int:
+	return water_types[get_index(cell.x, cell.y)] if is_inside(cell.x, cell.y) else WaterType.NONE
+
+
+func get_water_name(cell: Vector2i) -> String:
+	match get_water_type(cell):
+		WaterType.FRESH:
+			return "Пресная вода"
+		WaterType.SALT:
+			return "Солёная вода"
+	return ""
 
 
 # Получение индекса клетки

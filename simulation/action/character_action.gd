@@ -3,10 +3,13 @@ extends RefCounted
 
 enum ActionType {
 	MOVE,
-	GATHER
+	GATHER,
+	EAT,
+	REST,
+	DRINK
 }
 
-enum Phase { WAITING, TRAVEL, GATHER, COMPLETED, CANCELLED, FAILED }
+enum Phase { WAITING, TRAVEL, GATHER, COMPLETED, CANCELLED, FAILED, RECOVER }
 
 var action_type: int
 var target_position: Vector2
@@ -15,6 +18,8 @@ var source_cell: Vector2i
 var resource_type: int
 var gather_limit: float = GatherSystem.MAX_AMOUNT
 var gather_ticks: int = 0
+var remaining: float = 0.0
+var rest_elapsed: float = 0.0
 
 
 func _init(

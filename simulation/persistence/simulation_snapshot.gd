@@ -1,8 +1,9 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 1
-const GAME_VERSION: String = "0.0.1"
+const SCHEMA_VERSION: int = 3
+const GAME_VERSION: String = "0.0.2"
+const LEGACY_GAME_VERSION: String = "0.0.1"
 const GENERATOR_VERSION: int = 1
 const MAX_SIDE: int = 512
 const MAX_CHARACTERS: int = 10000
@@ -34,6 +35,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"seed": str(game.world.world_seed), "width": game.world.width, "height": game.world.height,
 			"elevation": Array(game.world.elevation), "temperature": Array(game.world.temperature),
 			"moisture": Array(game.world.moisture), "terrain": Array(game.world.terrain), "biome": Array(game.world.biome),
+			"water_types": Array(game.world.water_types),
 		},
 		"resources": {
 			"amounts": Array(game.resources.amounts), "capacities": Array(game.resources.capacities),
@@ -51,14 +53,16 @@ func restore(raw: Variant) -> SavedSimulation:
 	var data: Dictionary = object(raw, "снимок")
 	if not error.is_empty():
 		return null
-	if small_int(data.get("schema_version"), "schema_version", 1, 100000) != SCHEMA_VERSION or not error.is_empty():
+	var version: int = small_int(data.get("schema_version"), "schema_version", 1, SCHEMA_VERSION)
+	if not error.is_empty():
 		error = "Неподдерживаемая версия формата сохранения"
 		return null
-	if data.get("game_version") != GAME_VERSION or data.get("generator_version") != GENERATOR_VERSION:
+	var expected_game: String = LEGACY_GAME_VERSION if version == 1 else GAME_VERSION
+	if data.get("game_version") != expected_game or data.get("generator_version") != GENERATOR_VERSION:
 		error = "Сохранение создано несовместимой версией игры или генератора"
 		return null
 	var game := SavedSimulation.new()
-	_restore_world(game, data)
+	_restore_world(game, data, version)
 	if not error.is_empty():
 		return null
 	_restore_people(game, data)
@@ -81,12 +85,12 @@ func restore(raw: Variant) -> SavedSimulation:
 	game.runner = SimulationRunner.new(game.commands, game.needs, game.behavior)
 
 	var runtime := SnapshotRuntime.new()
-	runtime.restore(game, data.get("runtime"))
+	runtime.restore(game, data.get("runtime"), version)
 	error = runtime.error
 	return game if error.is_empty() else null
 
 
-func _restore_world(game: SavedSimulation, data: Dictionary) -> void:
+func _restore_world(game: SavedSimulation, data: Dictionary, version: int) -> void:
 	var map: Dictionary = object(data.get("world"), "world")
 	var resources: Dictionary = object(data.get("resources"), "resources")
 	var width: int = small_int(map.get("width"), "world.width", 1, MAX_SIDE)
@@ -108,6 +112,18 @@ func _restore_world(game: SavedSimulation, data: Dictionary) -> void:
 	game.resources.fertility = floats(resources.get("fertility"), "resources.fertility", count, 0.0, 1.0)
 	if not error.is_empty():
 		return
+	if version < 3:
+		WaterMap.classify(game.world)
+	else:
+		game.world.water_types = bytes(map.get("water_types"), "world.water_types", count, WorldData.WaterType.SALT)
+		if not error.is_empty():
+			return
+		for i in range(count):
+			var terrain: int = game.world.terrain[i]
+			var is_water: bool = terrain in [WorldData.Terrain.SHALLOW_WATER, WorldData.Terrain.DEEP_WATER]
+			if is_water != (game.world.water_types[i] != WorldData.WaterType.NONE):
+				reject("world.water_types: тип воды не соответствует рельефу")
+				return
 	for i in range(resource_count):
 		if game.resources.amounts[i] > game.resources.capacities[i]:
 			reject("resources: остаток превышает вместимость")

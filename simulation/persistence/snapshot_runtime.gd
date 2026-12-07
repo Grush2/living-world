@@ -2,6 +2,7 @@ class_name SnapshotRuntime
 extends SnapshotReader
 
 const MAX_COMMANDS: int = 100000
+var _version: int
 
 
 func capture(game: SavedSimulation) -> Dictionary:
@@ -18,6 +19,10 @@ func capture(game: SavedSimulation) -> Dictionary:
 		elif command is GatherCommand:
 			record.merge({"type": "gather", "cell": cell_pair(command.cell),
 				"resource": command.resource_type, "append": command.append_to_queue})
+		elif command is DrinkCommand:
+			record.merge({"type": "drink", "cell": cell_pair(command.source), "append": command.append_to_queue})
+		elif command is RecoveryCommand:
+			record.merge({"type": "recovery", "kind": command.action_type, "append": command.append_to_queue})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -42,13 +47,15 @@ func capture(game: SavedSimulation) -> Dictionary:
 		for action in pending.actions:
 			waiting.append(_save_action(action))
 		queues.append({"actor": str(id), "target": pair(pending.expected_target), "waiting": waiting,
-			"gather": null if pending.gather_action == null else _save_action(pending.gather_action)})
+			"gather": null if pending.gather_action == null else _save_action(pending.gather_action),
+			"recovery": null if pending.recovery_action == null else _save_action(pending.recovery_action),
+			"autonomous_recovery": pending.autonomous_recovery})
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
 	for id in npc._jobs:
 		var job: NpcBehaviorSystem.ActiveJob = npc._jobs[id]
-		jobs.append({"actor": str(id), "phase": job.phase, "remaining": job.remaining, "rest_elapsed": job.rest_elapsed})
+		jobs.append({"actor": str(id), "phase": job.phase})
 	var search: Array[Dictionary] = []
 	for id in npc._food_search:
 		var state: NpcBehaviorSystem.FoodSearch = npc._food_search[id]
@@ -73,7 +80,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 	}
 
 
-func restore(game: SavedSimulation, raw: Variant) -> void:
+func restore(game: SavedSimulation, raw: Variant, version: int) -> void:
+	_version = version
 	var data: Dictionary = object(raw, "runtime")
 	var clock: Dictionary = object(data.get("clock"), "clock")
 	var tick: int = integer_text(clock.get("tick"), "clock.tick")
@@ -130,6 +138,12 @@ func _restore_routes(game: SavedSimulation, data: Dictionary) -> void:
 
 
 func _save_action(action: CharacterAction) -> Dictionary:
+	if RecoveryActionSystem.supports(action.action_type):
+		var record: Dictionary = {"type": action.action_type, "target": pair(action.target_position), "phase": action.phase,
+			"remaining": action.remaining, "rest_elapsed": action.rest_elapsed}
+		if action.action_type == CharacterAction.ActionType.DRINK:
+			record["cell"] = cell_pair(action.source_cell)
+		return record
 	return {
 		"type": action.action_type, "target": pair(action.target_position), "phase": action.phase,
 		"cell": cell_pair(action.source_cell), "resource": action.resource_type,
@@ -139,9 +153,25 @@ func _save_action(action: CharacterAction) -> Dictionary:
 
 func _restore_action(value: Variant, game: SavedSimulation, active: bool) -> CharacterAction:
 	var raw: Dictionary = object(value, "action")
-	var kind: int = small_int(raw.get("type"), "action.type", CharacterAction.ActionType.MOVE, CharacterAction.ActionType.GATHER)
+	var maximum_kind: int = CharacterAction.ActionType.GATHER if _version == 1 else CharacterAction.ActionType.REST
+	if _version >= 3:
+		maximum_kind = CharacterAction.ActionType.DRINK
+	var kind: int = small_int(raw.get("type"), "action.type", CharacterAction.ActionType.MOVE, maximum_kind)
 	var target: Vector2 = position(raw.get("target"), "action.target", game.world)
 	var action := CharacterAction.new(kind, target)
+	if RecoveryActionSystem.supports(kind):
+		action.phase = small_int(raw.get("phase"), "action.phase", CharacterAction.Phase.WAITING, CharacterAction.Phase.RECOVER)
+		var is_drinking: bool = kind == CharacterAction.ActionType.DRINK
+		var travelling: bool = active and is_drinking and action.phase == CharacterAction.Phase.TRAVEL
+		if not travelling and action.phase != (CharacterAction.Phase.RECOVER if active else CharacterAction.Phase.WAITING):
+			reject("action.phase: удовлетворение потребности")
+		if is_drinking:
+			action.source_cell = cell(raw.get("cell"), "action.cell", game.world)
+			var shore := Vector2i((target / MovementSystem.TILE_SIZE).floor())
+			if not game.commands.action_queue.drinking.valid_shore(action.source_cell, shore) or target != GatherSystem.cell_center(shore):
+				reject("action: некорректный источник воды или берег")
+		_read_recovery_timer(raw, action, active and not travelling)
+		return action
 	action.phase = small_int(raw.get("phase"), "action.phase", CharacterAction.Phase.WAITING, CharacterAction.Phase.GATHER)
 	action.source_cell = cell(raw.get("cell"), "action.cell", game.world)
 	action.resource_type = small_int(raw.get("resource"), "action.resource", 0, ResourceData.RESOURCE_COUNT - 1)
@@ -163,6 +193,15 @@ func _restore_action(value: Variant, game: SavedSimulation, active: bool) -> Cha
 	return action
 
 
+func _read_recovery_timer(raw: Dictionary, action: CharacterAction, active: bool) -> void:
+	action.remaining = number(raw.get("remaining"), "action.remaining", 0.0,
+		RecoveryActionSystem.duration(action.action_type) if active else 0.0)
+	action.rest_elapsed = number(raw.get("rest_elapsed"), "action.rest_elapsed", 0.0,
+		1.0 if active and action.action_type == CharacterAction.ActionType.REST else 0.0)
+	if active and (action.remaining <= 0.0 or action.rest_elapsed >= 1.0):
+		reject("action: некорректный таймер")
+
+
 func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 	var queue: ActionQueueSystem = game.commands.action_queue
 	for entry in items(value, "queues", game.registry.get_count()):
@@ -179,13 +218,33 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 			reject("queue.gather")
 		if raw.get("gather") != null:
 			pending.gather_action = _restore_action(raw.get("gather"), game, true)
-			if pending.gather_action.target_position != expected or (
-				pending.gather_action.phase == CharacterAction.Phase.GATHER
-				and (game.movement.is_moving(id) or pending.character.position.distance_to(expected) > GatherSystem.ARRIVAL_DISTANCE)
-			):
+			if (pending.gather_action.action_type != CharacterAction.ActionType.GATHER
+				or pending.gather_action.target_position != expected
+				or (pending.gather_action.phase == CharacterAction.Phase.GATHER
+					and (game.movement.is_moving(id)
+						or pending.character.position.distance_to(expected) > GatherSystem.ARRIVAL_DISTANCE))):
 				reject("queue: состояние сбора не согласуется с движением")
-		elif pending.actions.is_empty():
-			reject("queue: пустая очередь без текущего сбора")
+		if _version >= 2:
+			if not raw.has("recovery"):
+				reject("queue.recovery")
+			pending.autonomous_recovery = flag(raw.get("autonomous_recovery"), "queue.autonomous_recovery")
+			if raw.get("recovery") != null:
+				pending.recovery_action = _restore_action(raw.get("recovery"), game, true)
+				var recovery: CharacterAction = pending.recovery_action
+				var stationary: bool = pending.character.position == expected and not game.movement.is_moving(id)
+				if recovery.action_type == CharacterAction.ActionType.DRINK:
+					stationary = (not game.movement.is_moving(id)
+						and pending.character.position.distance_to(expected) <= GatherSystem.ARRIVAL_DISTANCE)
+					if recovery.phase == CharacterAction.Phase.TRAVEL:
+						stationary = stationary or game.movement.is_moving(id)
+				if (not RecoveryActionSystem.supports(pending.recovery_action.action_type)
+					or pending.gather_action != null or pending.recovery_action.target_position != expected
+					or not stationary):
+					reject("queue: некорректное состояние удовлетворения потребности")
+			if pending.autonomous_recovery and (pending.recovery_action == null or not pending.actions.is_empty()):
+				reject("queue: некорректное автономное действие")
+		if pending.gather_action == null and pending.recovery_action == null and pending.actions.is_empty():
+			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
 		if not error.is_empty():
@@ -204,30 +263,43 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 	for entry in items(raw.get("jobs"), "npc.jobs", count):
 		var record: Dictionary = object(entry, "npc.job")
 		var id: int = _actor(record.get("actor"), game)
-		var phase: int = small_int(record.get("phase"), "npc.job.phase", NpcBehaviorSystem.Phase.EXPLORE, NpcBehaviorSystem.Phase.RESTING)
+		var maximum_phase: int = NpcBehaviorSystem.Phase.DRINKING if _version >= 3 else NpcBehaviorSystem.Phase.RESTING
+		var phase: int = small_int(record.get("phase"), "npc.job.phase", NpcBehaviorSystem.Phase.EXPLORE, maximum_phase)
 		if npc._jobs.has(id) or game.players.get_character_owner(id) != -1 or not error.is_empty():
 			reject("npc.job: владелец или повтор")
 			return
 		var job := NpcBehaviorSystem.ActiveJob.new(game.registry.get_character(id), phase)
-		var maximum: float = 0.0
-		if phase == NpcBehaviorSystem.Phase.EATING:
-			maximum = NpcBehaviorSystem.EATING_DURATION
-		elif phase == NpcBehaviorSystem.Phase.RESTING:
-			maximum = NpcBehaviorSystem.REST_DURATION
-		job.remaining = number(record.get("remaining"), "npc.job.remaining", 0.0, maximum)
-		job.rest_elapsed = number(record.get("rest_elapsed"), "npc.job.rest_elapsed", 0.0,
-			1.0 if phase == NpcBehaviorSystem.Phase.RESTING else 0.0)
-		var pending: ActionQueueSystem.PendingQueue = game.commands.action_queue._pending.get(id)
+		var queue: ActionQueueSystem = game.commands.action_queue
+		var pending: ActionQueueSystem.PendingQueue = queue._pending.get(id)
 		if phase == NpcBehaviorSystem.Phase.GATHER:
 			if pending == null or pending.gather_action == null or not pending.actions.is_empty():
 				reject("npc.job: потеряно действие сбора")
-		elif pending != null or (phase != NpcBehaviorSystem.Phase.EXPLORE and game.movement.is_moving(id)):
+		elif phase == NpcBehaviorSystem.Phase.DRINKING:
+			if (pending == null or not pending.autonomous_recovery or pending.recovery_action == null
+				or pending.recovery_action.action_type != CharacterAction.ActionType.DRINK):
+				reject("npc.job: потеряно действие питья")
+		elif phase in [NpcBehaviorSystem.Phase.EATING, NpcBehaviorSystem.Phase.RESTING]:
+			var kind: int = CharacterAction.ActionType.EAT if phase == NpcBehaviorSystem.Phase.EATING else CharacterAction.ActionType.REST
+			if _version == 1 and pending == null and not game.movement.is_moving(id):
+				# Перенос таймера из задания ИИ версии 1 в общее действие без повторного запуска.
+				pending = ActionQueueSystem.PendingQueue.new(job.character, job.character.position)
+				var recovery := CharacterAction.new(kind, job.character.position)
+				recovery.phase = CharacterAction.Phase.RECOVER
+				_read_recovery_timer(record, recovery, true)
+				pending.recovery_action = recovery
+				pending.autonomous_recovery = true
+				queue._pending[id] = pending
+			if (pending == null or pending.recovery_action == null or not pending.autonomous_recovery
+				or pending.recovery_action.action_type != kind):
+				reject("npc.job: потеряно действие питания или отдыха")
+		elif pending != null:
 			reject("npc.job: конфликт действий")
-		if maximum > 0.0 and job.remaining <= 0.0:
-			reject("npc.job: завершённый таймер")
 		npc._jobs[id] = job
 	for id in game.commands.action_queue._pending:
-		if game.players.get_character_owner(id) == -1 and not npc._jobs.has(id):
+		var is_owned: bool = game.players.get_character_owner(id) != -1
+		if (not is_owned and not npc._jobs.has(id)) or (
+			is_owned and game.commands.action_queue._pending[id].autonomous_recovery
+		):
 			reject("queue: нет владельца или задачи NPC")
 			return
 	for entry in items(raw.get("search"), "npc.search", count):
@@ -274,14 +346,26 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				var target := Vector2(number(target_data[0], "command.x", -FLOAT32_MAX, FLOAT32_MAX),
 					number(target_data[1], "command.y", -FLOAT32_MAX, FLOAT32_MAX))
 				command = MovementCommand.new(player, actor, target, kind, append)
-			"gather":
+			"gather", "drink":
+				if raw.get("type") == "drink" and _version < 3:
+					reject("command.type")
+					return
 				var coords: Array = items(raw.get("cell"), "command.cell", 2, 2)
 				if coords.is_empty():
 					return
 				var point := Vector2i(small_int(coords[0], "command.cell.x", -2147483648, 2147483647),
 					small_int(coords[1], "command.cell.y", -2147483648, 2147483647))
-				var resource_id: int = small_int(raw.get("resource"), "command.resource", 0, ResourceData.RESOURCE_COUNT - 1)
-				command = GatherCommand.new(player, actor, point, resource_id, append)
+				if raw.get("type") == "drink":
+					command = DrinkCommand.new(player, actor, point, append)
+				else:
+					var resource_id: int = small_int(raw.get("resource"), "command.resource", 0, ResourceData.RESOURCE_COUNT - 1)
+					command = GatherCommand.new(player, actor, point, resource_id, append)
+			"recovery":
+				if _version == 1:
+					reject("command.type")
+					return
+				var kind: int = small_int(raw.get("kind"), "command.kind", CharacterAction.ActionType.EAT, CharacterAction.ActionType.REST)
+				command = RecoveryCommand.new(player, actor, kind, append)
 			_:
 				reject("command.type")
 				return

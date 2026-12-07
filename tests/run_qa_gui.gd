@@ -76,6 +76,8 @@ func _run() -> void:
 		runner.update(SimulationCore.TICK_INTERVAL)
 		_check(not game.movement_system.is_moving(hero.id), "S отменяет движение")
 
+	await _check_water_ui(game, hero)
+
 	var directory: String = OS.get_environment("TEMP")
 	if directory.is_empty():
 		directory = "user://"
@@ -135,6 +137,43 @@ func _run() -> void:
 		}))
 	print("QA GUI failures: ", _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_water_ui(game: Node2D, hero: CharacterData) -> void:
+	var queue: ActionQueueSystem = game.command_processor.action_queue
+	var source: Vector2i = queue.drinking.source_for_shore(queue.drinking.nearest_shore(hero.position))
+	_check(source != WaterMap.INVALID_CELL, "У героя есть пресная вода")
+	if source == WaterMap.INVALID_CELL:
+		return
+	game.resource_inspector._show_cell(source.x, source.y)
+	_check("Пресная вода" in game.resource_inspector._label.text, "Инспектор клетки показывает тип воды")
+	var local_point: Vector2 = GatherSystem.cell_center(source)
+	var camera: WorldCameraController = game.camera_controller
+	var zoom: float = game.world_renderer.scale.x
+	camera._apply_view(zoom, WorldCameraController.calculate_center_offset(local_point, root.get_visible_rect().size, zoom))
+	await process_frame
+	var screen: Vector2 = game.player_controller.get_global_transform_with_canvas() * local_point
+	_mouse(screen, MOUSE_BUTTON_RIGHT, true)
+	var menu: PopupMenu = game.player_controller._cell_menu
+	var item: int = menu.get_item_index(PlayerController.MENU_DRINK)
+	var opened: bool = menu.visible and item >= 0 and not menu.is_item_disabled(item)
+	_check(opened, "Ctrl + ПКМ на пресном источнике открывает действие питья")
+	if not opened:
+		return
+	menu.id_pressed.emit(PlayerController.MENU_DRINK)
+	menu.hide()
+	var action: CharacterAction
+	for tick in range(250):
+		game.simulation.update(SimulationCore.TICK_INTERVAL)
+		action = queue.get_recovery_action(hero.id)
+		if action != null and action.phase == CharacterAction.Phase.RECOVER:
+			break
+	game.player_hud._refresh()
+	_check("Пьёт воду" in game.player_hud._hint_label.text
+		and "Пьёт воду" in game.character_inspector.get_activity_text(hero),
+		"HUD и инспектор показывают питьё героя")
+	_key(KEY_S)
+	game.simulation.update(SimulationCore.TICK_INTERVAL)
 
 
 func _walkable_screen_target(game: Node2D, hero: CharacterData) -> Vector2:

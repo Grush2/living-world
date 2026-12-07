@@ -134,6 +134,9 @@ func _show_cell(x: int, y: int) -> void:
 	lines.append("Координаты: %d, %d" % [x, y])
 	lines.append("Местность: " + TERRAIN_NAMES[terrain_type])
 	lines.append("Биом: " + BIOME_NAMES[biome_type])
+	var water_name: String = world.get_water_name(Vector2i(x, y))
+	if not water_name.is_empty():
+		lines.append("Тип воды: " + water_name)
 
 	lines.append(
 		"Высота: %.2f" % world.get_elevation(x, y)

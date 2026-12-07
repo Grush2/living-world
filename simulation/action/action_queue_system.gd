@@ -4,12 +4,14 @@ extends RefCounted
 signal queue_changed(character_id: int)
 signal action_failed(character_id: int, reason: String)
 signal gather_finished(character_id: int, reason: String)
+signal drink_finished(character_id: int)
 
 const MAX_ACTIONS: int = 32
 const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 
 var movement_system: MovementSystem
 var gathering: GatherSystem
+var drinking: DrinkSystem
 var _pending: Dictionary[int, PendingQueue] = {}
 
 
@@ -17,6 +19,8 @@ class PendingQueue:
 	var character: CharacterData
 	var expected_target: Vector2
 	var gather_action: CharacterAction
+	var recovery_action: CharacterAction
+	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
 	func _init(actor: CharacterData, target: Vector2) -> void:
@@ -27,6 +31,8 @@ class PendingQueue:
 func _init(new_movement_system: MovementSystem, gather_system: GatherSystem = null) -> void:
 	movement_system = new_movement_system
 	gathering = gather_system
+	if movement_system is PathMovementSystem:
+		drinking = DrinkSystem.new(movement_system as PathMovementSystem)
 	movement_system.movement_blocked.connect(_on_movement_blocked)
 
 
@@ -92,9 +98,134 @@ func _can_plan(character: CharacterData, target: Vector2) -> bool:
 	var path_movement := movement_system as PathMovementSystem
 	if path_movement == null:
 		return true
+	return not path_movement.navigation.find_path(_last_planned_position(character), target).is_empty()
+
+
+func _last_planned_position(character: CharacterData) -> Vector2:
 	var targets: PackedVector2Array = get_queued_targets(character.id)
-	var origin: Vector2 = targets[-1] if not targets.is_empty() else character.position
-	return not path_movement.navigation.find_path(origin, target).is_empty()
+	return targets[-1] if not targets.is_empty() else character.position
+
+
+func submit_drink(character: CharacterData, source: Vector2i, append: bool,
+	npc_shore: Vector2i = WaterMap.INVALID_CELL) -> String:
+	if character == null or not character.is_alive:
+		return "Персонаж мёртв"
+	if drinking == null:
+		return "Питьё недоступно"
+	var error: String = drinking.source_error(source)
+	if not error.is_empty():
+		return error
+	var waiting: bool = append and get_action_count(character.id) > 0
+	if waiting and get_action_count(character.id) >= MAX_ACTIONS:
+		return "Очередь действий переполнена"
+	var origin: Vector2 = _last_planned_position(character) if waiting else character.position
+	var autonomous: bool = npc_shore != WaterMap.INVALID_CELL
+	var shore: Vector2i = npc_shore if autonomous else drinking.find_shore(origin, source)
+	if not drinking.valid_shore(source, shore):
+		return "Нет маршрута к берегу пресной воды"
+	var action := CharacterAction.new(CharacterAction.ActionType.DRINK, GatherSystem.cell_center(shore))
+	action.source_cell = source
+	if waiting:
+		_append(character, action)
+		return ""
+	var pending := PendingQueue.new(character, action.target_position)
+	pending.autonomous_recovery = autonomous
+	error = _start_drink(pending, action)
+	if not error.is_empty():
+		return error
+	_discard(character.id)
+	_pending[character.id] = pending
+	queue_changed.emit(character.id)
+	return ""
+
+
+func _start_drink(pending: PendingQueue, action: CharacterAction) -> String:
+	var shore := Vector2i((action.target_position / MovementSystem.TILE_SIZE).floor())
+	if not drinking.valid_shore(action.source_cell, shore):
+		return "Источник пресной воды или берег недоступен"
+	var character: CharacterData = pending.character
+	if character.position.distance_to(action.target_position) > GatherSystem.ARRIVAL_DISTANCE:
+		if not movement_system.set_target(character.id, action.target_position):
+			return "Нет маршрута к берегу пресной воды"
+	else:
+		movement_system.stop_character(character.id)
+	pending.expected_target = action.target_position
+	pending.recovery_action = action
+	action.phase = CharacterAction.Phase.TRAVEL
+	return ""
+
+
+func submit_recovery(character: CharacterData, kind: int, append: bool, autonomous: bool = false) -> String:
+	var error: String = RecoveryActionSystem.validate(character, kind)
+	if not error.is_empty():
+		return error
+	var action := CharacterAction.new(kind, character.position)
+	if append and get_action_count(character.id) > 0:
+		if get_action_count(character.id) >= MAX_ACTIONS:
+			return "Очередь действий переполнена"
+		_append(character, action)
+		return ""
+	_discard(character.id)
+	var pending := PendingQueue.new(character, character.position)
+	pending.autonomous_recovery = autonomous
+	_start_recovery(pending, action)
+	_pending[character.id] = pending
+	queue_changed.emit(character.id)
+	return ""
+
+
+func _start_recovery(pending: PendingQueue, action: CharacterAction) -> void:
+	movement_system.stop_character(pending.character.id)
+	action.target_position = pending.character.position
+	pending.expected_target = action.target_position
+	pending.recovery_action = action
+	RecoveryActionSystem.start(pending.character, action)
+
+
+func get_recovery_action(character_id: int) -> CharacterAction:
+	var pending: PendingQueue = _pending.get(character_id)
+	return null if pending == null else pending.recovery_action
+
+
+# Для NPC сохраняем порядок тика: восстановление перед новым решением ИИ.
+func advance_npc_recovery(character_id: int, delta: float) -> bool:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null or not pending.autonomous_recovery or pending.recovery_action == null:
+		return true
+	return _advance_recovery(character_id, pending, delta)
+
+
+func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -> bool:
+	var action: CharacterAction = pending.recovery_action
+	var error: String
+	if action.action_type == CharacterAction.ActionType.DRINK:
+		error = _advance_drink(pending.character, action, delta)
+	else:
+		error = RecoveryActionSystem.advance(pending.character, action, delta)
+	if error.is_empty() and action.phase != CharacterAction.Phase.COMPLETED:
+		return false
+	pending.recovery_action = null
+	pending.character.activity = CharacterData.Activity.IDLE
+	_advance_queue(character_id, pending)
+	if not error.is_empty():
+		action_failed.emit(character_id, error)
+	if action.action_type == CharacterAction.ActionType.DRINK:
+		drink_finished.emit(character_id)
+	return true
+
+
+func _advance_drink(character: CharacterData, action: CharacterAction, delta: float) -> String:
+	if action.phase == CharacterAction.Phase.TRAVEL and movement_system.is_moving(character.id):
+		return ""
+	var shore: Vector2i = character.get_cell(MovementSystem.TILE_SIZE)
+	if (character.position.distance_to(action.target_position) > GatherSystem.ARRIVAL_DISTANCE
+		or not drinking.valid_shore(action.source_cell, shore)):
+		action.phase = CharacterAction.Phase.FAILED
+		return "Персонаж не находится у пресной воды"
+	if action.phase == CharacterAction.Phase.TRAVEL:
+		RecoveryActionSystem.start(character, action)
+		return ""
+	return RecoveryActionSystem.advance(character, action, delta)
 
 
 func _append(character: CharacterData, action: CharacterAction) -> void:
@@ -134,6 +265,10 @@ func _discard(character_id: int) -> void:
 		return
 	if pending.gather_action != null:
 		pending.gather_action.phase = CharacterAction.Phase.CANCELLED
+	if pending.recovery_action != null:
+		pending.recovery_action.phase = CharacterAction.Phase.CANCELLED
+		if pending.character.activity in [CharacterData.Activity.EATING, CharacterData.Activity.SLEEPING, CharacterData.Activity.DRINKING]:
+			pending.character.activity = CharacterData.Activity.IDLE
 	for action in pending.actions:
 		action.phase = CharacterAction.Phase.CANCELLED
 	_pending.erase(character_id)
@@ -143,7 +278,8 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or movement_system.is_moving(character_id)) + pending.actions.size()
+	return int(pending.gather_action != null or pending.recovery_action != null
+		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
 func get_queued_targets(character_id: int) -> PackedVector2Array:
@@ -155,7 +291,8 @@ func get_queued_targets(character_id: int) -> PackedVector2Array:
 		targets.append(pending.expected_target)
 	if pending != null:
 		for action in pending.actions:
-			targets.append(action.target_position)
+			if not RecoveryActionSystem.supports(action.action_type) or action.action_type == CharacterAction.ActionType.DRINK:
+				targets.append(action.target_position)
 	return targets
 
 
@@ -179,6 +316,17 @@ func get_gather_text(character_id: int) -> String:
 	return ""
 
 
+func get_activity_text(character_id: int) -> String:
+	var recovery: CharacterAction = get_recovery_action(character_id)
+	if recovery != null:
+		if recovery.action_type == CharacterAction.ActionType.DRINK:
+			if recovery.phase == CharacterAction.Phase.TRAVEL:
+				return "Идёт к воде"
+			return "Пьёт воду — %d%%" % clampi(roundi(100.0 * (1.0 - recovery.remaining / RecoveryActionSystem.DRINK_DURATION)), 0, 100)
+		return "Приём пищи" if recovery.action_type == CharacterAction.ActionType.EAT else "Отдых"
+	return get_gather_text(character_id)
+
+
 # Вызывается после движения. Перебираются только активные очереди.
 func update() -> void:
 	if _pending.is_empty():
@@ -189,6 +337,10 @@ func update() -> void:
 			continue
 		if not pending.character.is_alive:
 			cancel(character_id)
+			continue
+		if pending.recovery_action != null:
+			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:
+				_advance_recovery(character_id, pending, SimulationCore.TICK_INTERVAL)
 			continue
 		if pending.gather_action != null:
 			var error: String = gathering.advance(pending.character, pending.gather_action)
@@ -218,6 +370,19 @@ func _advance_queue(character_id: int, pending: PendingQueue) -> void:
 				action.phase = CharacterAction.Phase.FAILED
 				action_failed.emit(character_id, error)
 				continue
+		elif action.action_type == CharacterAction.ActionType.DRINK:
+			var error: String = _start_drink(pending, action)
+			if not error.is_empty():
+				action.phase = CharacterAction.Phase.FAILED
+				action_failed.emit(character_id, error)
+				continue
+		elif RecoveryActionSystem.supports(action.action_type):
+			var error: String = RecoveryActionSystem.validate(pending.character, action.action_type)
+			if not error.is_empty():
+				action.phase = CharacterAction.Phase.FAILED
+				action_failed.emit(character_id, error)
+				continue
+			_start_recovery(pending, action)
 		elif movement_system.set_target(character_id, action.target_position):
 			pending.expected_target = action.target_position
 			if pending.actions.is_empty():
@@ -234,9 +399,14 @@ func _advance_queue(character_id: int, pending: PendingQueue) -> void:
 func _on_movement_blocked(character_id: int) -> void:
 	var pending: PendingQueue = _pending.get(character_id)
 	var was_gathering: bool = pending != null and pending.gather_action != null
+	var was_drinking: bool = (pending != null and pending.recovery_action != null
+		and pending.recovery_action.action_type == CharacterAction.ActionType.DRINK)
 	_discard(character_id)
 	if was_gathering:
 		var error: String = "Маршрут к источнику заблокирован"
 		action_failed.emit(character_id, error)
 		gather_finished.emit(character_id, error)
+	elif was_drinking:
+		action_failed.emit(character_id, "Маршрут к воде заблокирован")
+		drink_finished.emit(character_id)
 	queue_changed.emit(character_id)

@@ -54,6 +54,14 @@ func execute(command: SimulationCommand) -> bool:
 		)
 		return last_error.is_empty()
 
+	if command is RecoveryCommand:
+		last_error = action_queue.submit_recovery(character, command.action_type, command.append_to_queue)
+		return last_error.is_empty()
+
+	if command is DrinkCommand:
+		last_error = action_queue.submit_drink(character, command.source, command.append_to_queue)
+		return last_error.is_empty()
+
 	last_error = "Неизвестный тип команды"
 	return false
 

@@ -5,10 +5,12 @@ enum Action {
 	IDLE,
 	EXPLORE,
 	REST,
-	FORAGE
+	FORAGE,
+	DRINK
 }
 
-const ACTION_COUNT: int = 4
+const ACTION_COUNT: int = 5
+const THIRST_THRESHOLD: float = 25.0
 const HUNGER_THRESHOLD: float = 20.0
 const REST_THRESHOLD: float = 25.0
 const RESERVE_SCORE: float = 19.0
@@ -17,7 +19,8 @@ const ACTION_NAMES: Array[String] = [
 	"Бездействие",
 	"Исследование",
 	"Отдых",
-	"Поиск пищи"
+	"Поиск пищи",
+	"Поиск воды"
 ]
 
 
@@ -27,7 +30,8 @@ static func evaluate(
 	curiosity: float,
 	can_explore: bool,
 	can_forage: bool,
-	can_stock: bool = false
+	can_stock: bool = false,
+	can_drink: bool = false
 ) -> PackedFloat64Array:
 	var scores := PackedFloat64Array()
 
@@ -70,6 +74,10 @@ static func evaluate(
 	elif can_stock and hunger < HUNGER_THRESHOLD and fatigue < REST_THRESHOLD:
 		scores[Action.FORAGE] = RESERVE_SCORE
 
+	if can_drink:
+		var thirst: float = needs.get_deficit(CharacterNeeds.Need.HYDRATION)
+		if thirst >= THIRST_THRESHOLD:
+			scores[Action.DRINK] = 10.0 + thirst * 1.1
 	return scores
 
 
@@ -79,14 +87,16 @@ static func choose_action(
 	curiosity: float,
 	can_explore: bool,
 	can_forage: bool,
-	can_stock: bool = false
+	can_stock: bool = false,
+	can_drink: bool = false
 ) -> int:
 	var scores: PackedFloat64Array = evaluate(
 		needs,
 		curiosity,
 		can_explore,
 		can_forage,
-		can_stock
+		can_stock,
+		can_drink
 	)
 
 	var best_action: int = Action.IDLE

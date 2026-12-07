@@ -77,7 +77,7 @@ func _ready() -> void:
 	print("Управление персонажем:")
 	print("ЛКМ — инспектор")
 	print("ПКМ — перемещение с поиском пути")
-	print("Ctrl + ПКМ — меню клетки и сбор ресурсов")
+	print("Ctrl + ПКМ — меню клетки, сбор ресурсов и питьё у пресной воды")
 	print("Shift + ПКМ — добавить точку в очередь")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
@@ -143,7 +143,9 @@ func _generate_population() -> bool:
 	if starting_group.size() != STARTING_POPULATION:
 		push_error("Не удалось создать стартовую группу")
 		return false
-
+	if not WaterMap.ensure_starting_water(world, resources, starting_group):
+		push_error("Не удалось обеспечить доступную пресную воду у стартовой группы")
+		return false
 
 	print("")
 	print("Стартовое население создано")

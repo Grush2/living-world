@@ -12,15 +12,13 @@ const EXPLORE_ATTEMPTS: int = 8
 # Временная величина запаса для прототипа.
 const FOOD_RESERVE_TARGET: float = 2.0
 const FOOD_RESERVE_EPSILON: float = 0.0001
-const REST_DURATION: float = 5.0
-const REST_RECOVERY_RATE: float = 8.0
-const EATING_DURATION: float = 2.0
-const FOOD_AMOUNT: float = 1.0
-const FOOD_SATIETY: float = 35.0
-const FOOD: int = ResourceData.ResourceType.WILD_FOOD
+const REST_RECOVERY_RATE: float = RecoveryActionSystem.REST_RECOVERY_RATE
+const FOOD_AMOUNT: float = RecoveryActionSystem.FOOD_AMOUNT
+const FOOD_SATIETY: float = RecoveryActionSystem.FOOD_SATIETY
+const FOOD: int = RecoveryActionSystem.FOOD
 const INVALID_CELL := Vector2i(-1, -1)
 
-enum Phase { EXPLORE, GATHER, EATING, RESTING }
+enum Phase { EXPLORE, GATHER, EATING, RESTING, DRINKING }
 
 static var _food_offsets: Array[Vector2i] = _make_food_offsets()
 
@@ -46,13 +44,9 @@ var _gather_errors: Dictionary[int, String] = {}
 class ActiveJob:
 	var character: CharacterData
 	var phase: Phase
-	var remaining: float = 0.0
-	var rest_elapsed: float = 0.0
-
-	func _init(actor: CharacterData, next_phase: Phase, duration: float = 0.0) -> void:
+	func _init(actor: CharacterData, next_phase: Phase) -> void:
 		character = actor
 		phase = next_phase
-		remaining = duration
 
 
 class FoodSearch:
@@ -82,6 +76,7 @@ func _init(
 	_rng.seed = seed ^ 913724
 	trace_actions = enable_trace
 	action_queue.gather_finished.connect(_on_gather_finished)
+	action_queue.drink_finished.connect(_on_drink_finished)
 	player_manager.character_owner_changed.connect(_on_owner_changed)
 
 
@@ -135,25 +130,36 @@ func _decide(character: CharacterData) -> void:
 		_gather_errors.erase(character.id)
 	var explore_cell: Vector2i = _find_explore_cell(character.position)
 	var curiosity: float = character.personality.get_value(CharacterPersonality.Trait.CURIOSITY)
+	var shore: Vector2i = INVALID_CELL
+	if (action_queue.drinking != null
+		and character.needs.get_deficit(CharacterNeeds.Need.HYDRATION) >= NpcUtilityAI.THIRST_THRESHOLD):
+		shore = action_queue.drinking.nearest_shore(character.position)
 	var action: int = NpcUtilityAI.choose_action(
 		character.needs, curiosity, explore_cell != INVALID_CELL,
-		food > 0.0 or can_search, can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
+		food > 0.0 or can_search, can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON,
+		shore != INVALID_CELL
 	)
 	if action == NpcUtilityAI.Action.FORAGE:
 		if hungry and food > 0.0:
-			_start_eating(character)
+			_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
 			return
 		var amount: float = FOOD_AMOUNT if hungry else minf(FOOD_AMOUNT, FOOD_RESERVE_TARGET - food)
 		if _try_gather_food(character, amount):
 			return
 		_food_retry_at[character.id] = _time + FOOD_RETRY_DELAY
+		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL,
+			false, false, shore != INVALID_CELL)
+
+	if action == NpcUtilityAI.Action.DRINK:
+		var source: Vector2i = action_queue.drinking.source_for_shore(shore)
+		if action_queue.submit_drink(character, source, false, shore).is_empty():
+			_jobs[character.id] = ActiveJob.new(character, Phase.DRINKING)
+			return
 		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL, false)
 
 	match action:
 		NpcUtilityAI.Action.REST:
-			_jobs[character.id] = ActiveJob.new(character, Phase.RESTING, REST_DURATION)
-			character.activity = CharacterData.Activity.SLEEPING
-			_log(character, "Отдых")
+			_start_recovery(character, Phase.RESTING, CharacterAction.ActionType.REST)
 		NpcUtilityAI.Action.EXPLORE:
 			if action_queue.replace_target(character, GatherSystem.cell_center(explore_cell)):
 				_jobs[character.id] = ActiveJob.new(character, Phase.EXPLORE)
@@ -206,12 +212,17 @@ func _update_active_jobs(delta: float) -> void:
 			Phase.EXPLORE:
 				if not movement_system.is_moving(character_id):
 					_finish_job(job.character)
-			Phase.EATING:
-				job.remaining -= delta
-				if job.remaining <= 0.000001:
-					_eat(job.character)
-			Phase.RESTING:
-				_update_rest(job, delta)
+			Phase.EATING, Phase.RESTING:
+				_update_recovery(job, delta)
+			Phase.DRINKING:
+				if action_queue.get_recovery_action(character_id) == null:
+					_finish_job(job.character)
+
+
+func _on_drink_finished(character_id: int) -> void:
+	var job: ActiveJob = _jobs.get(character_id)
+	if job != null and job.phase == Phase.DRINKING:
+		_finish_job(job.character)
 
 
 func _on_gather_finished(character_id: int, reason: String) -> void:
@@ -227,39 +238,21 @@ func _on_gather_finished(character_id: int, reason: String) -> void:
 		_food_retry_at[character_id] = _time + FOOD_RETRY_DELAY
 		_log(character, reason)
 	elif _is_hungry(character) and character.inventory.get_amount(FOOD) > 0.0:
-		_start_eating(character)
+		_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
 		return
 	_finish_job(character)
 
 
-func _start_eating(character: CharacterData) -> void:
-	_jobs[character.id] = ActiveJob.new(character, Phase.EATING, EATING_DURATION)
-	character.activity = CharacterData.Activity.EATING
-	_log(character, "Приём пищи")
+func _start_recovery(character: CharacterData, phase: Phase, kind: int) -> void:
+	if action_queue.submit_recovery(character, kind, false, true).is_empty():
+		_jobs[character.id] = ActiveJob.new(character, phase)
+		_log(character, action_queue.get_activity_text(character.id))
+	else:
+		_finish_job(character)
 
 
-func _eat(character: CharacterData) -> void:
-	var before: float = character.inventory.get_amount(FOOD)
-	var portion: float = minf(before, FOOD_AMOUNT)
-	if portion > 0.0 and character.inventory.remove(FOOD, portion):
-		var consumed: float = before - character.inventory.get_amount(FOOD)
-		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * FOOD_SATIETY)
-		if trace_actions:
-			_log(character, "Съел растений: %.2f" % consumed)
-	_finish_job(character)
-
-
-func _update_rest(job: ActiveJob, delta: float) -> void:
-	job.rest_elapsed += delta
-	# Сохраняем восстановление порциями за игровую секунду.
-	var seconds: float = floorf(job.rest_elapsed + 0.000001)
-	if seconds < 1.0:
-		return
-	job.rest_elapsed = maxf(0.0, job.rest_elapsed - seconds)
-	var recovery_time: float = minf(seconds, job.remaining)
-	job.character.needs.satisfy(CharacterNeeds.Need.ENERGY, recovery_time * REST_RECOVERY_RATE)
-	job.remaining -= recovery_time
-	if job.remaining <= 0.0 or job.character.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0:
+func _update_recovery(job: ActiveJob, delta: float) -> void:
+	if action_queue.advance_npc_recovery(job.character.id, delta):
 		_finish_job(job.character)
 
 
@@ -295,6 +288,8 @@ func get_current_action(character_id: int) -> int:
 			return NpcUtilityAI.Action.EXPLORE
 		Phase.RESTING:
 			return NpcUtilityAI.Action.REST
+		Phase.DRINKING:
+			return NpcUtilityAI.Action.DRINK
 		_:
 			return NpcUtilityAI.Action.FORAGE
 
@@ -314,6 +309,8 @@ func get_activity_text(character_id: int) -> String:
 				return "Приём пищи"
 			Phase.RESTING:
 				return "Отдых"
+			Phase.DRINKING:
+				return action_queue.get_activity_text(character_id)
 			Phase.EXPLORE:
 				if _gather_errors.has(character_id):
 					return "Исследование · " + _gather_errors[character_id]

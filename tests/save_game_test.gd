@@ -158,6 +158,7 @@ func _fixture() -> SavedSimulation:
 	var game := SavedSimulation.new()
 	game.world = WorldGenerator.new().generate(16, 16, 981518787)
 	game.world.terrain.fill(WorldData.Terrain.PLAINS)
+	WaterMap.classify(game.world)
 	game.resources = ResourceData.new(16, 16)
 	game.resources.set_initial_amount(2, 2, WOOD, 0.375)
 	game.resources.set_initial_amount(12, 2, WOOD, 5.25)

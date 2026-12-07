@@ -20,7 +20,9 @@ static func run() -> bool:
 		SimulationRunnerTest.new(),
 		InventoryDataTest.new(),
 		GatherSystemTest.new(),
-		SaveGameTest.new()
+		SaveGameTest.new(),
+		RecoveryActionTest.new(),
+		WaterSurvivalTest.new()
 	]
 
 	var total_passed: int = 0

@@ -89,6 +89,7 @@ func generate(
 			world.terrain[index] = terrain_type
 			world.biome[index] = biome_type
 
+	WaterMap.classify(world)
 	return world
 
 

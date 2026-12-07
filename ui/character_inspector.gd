@@ -207,9 +207,9 @@ func get_activity_text(character: CharacterData) -> String:
 		return "Мёртв"
 
 	if action_queue != null:
-		var gather_text: String = action_queue.get_gather_text(character.id)
-		if not gather_text.is_empty():
-			return gather_text
+		var queued_activity: String = action_queue.get_activity_text(character.id)
+		if not queued_activity.is_empty():
+			return queued_activity
 
 	if behavior_system != null:
 		return behavior_system.get_activity_text(character.id)

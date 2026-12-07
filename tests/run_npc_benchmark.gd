@@ -11,7 +11,7 @@ const SPAWN_DIRECTIONS: Array[Vector2i] = [
 	Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 ]
 
-var _simulation: SimulationRunner
+var _simulation: ObservedRunner
 var _behavior: ObservedBehavior
 var _movement: ObservedMovement
 var _hero: CharacterData
@@ -29,7 +29,7 @@ var _seed: int = SEED
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty() or args.size() > 3 or args[0] not in ["10", "100", "500", "1000"] or (
-		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce"]
+		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce", "dry"]
 	) or (
 		args.size() == 3 and not args[2].is_valid_int()
 	):
@@ -47,7 +47,7 @@ func _initialize() -> void:
 	var resources := ResourceGenerator.new().generate(world)
 	var resources_usec: int = Time.get_ticks_usec() - start_usec
 	start_usec = Time.get_ticks_usec()
-	if not _setup(world, resources, npc_count):
+	if not _setup(world, resources, npc_count, mode == "dry"):
 		push_error("Не удалось создать нагрузочный сценарий")
 		quit(1)
 		return
@@ -88,6 +88,7 @@ func _initialize() -> void:
 	var samples := PackedFloat64Array()
 	samples.resize(measured_updates)
 	_behavior.collect_samples = true
+	_simulation.measure_individual_ticks = speed > 1
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
 	var initial_failed_routes: int = _movement.failed_requests
@@ -145,6 +146,8 @@ func _initialize() -> void:
 		"pending_max_seconds": _behavior.longest_pending_wait(),
 		"scheduler": "legacy" if legacy else "per_tick",
 		"npc_gather_successes": _behavior.gather_successes,
+		"npc_drink_started": _behavior.drink_started,
+		"dry": mode == "dry",
 		"npc_gather_failures": _behavior.gather_failures,
 		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
 	}
@@ -155,6 +158,8 @@ func _initialize() -> void:
 		report["updates_per_second"] = UPDATES_PER_SECOND
 		report["update_ms"] = _statistics(samples)
 		report["simulation_ms_per_second"] = report["update_ms"]["mean"] * UPDATES_PER_SECOND
+		if _simulation.measure_individual_ticks:
+			report["tick_ms"] = _statistics(_simulation.tick_samples)
 	if active_gather:
 		var gathered: float = _hero.inventory.get_amount(_gather_resource)
 		if gathered != 12.0:
@@ -257,7 +262,8 @@ func _watch_tasks() -> bool:
 		if job == null:
 			_still_since.erase(character.id)
 			continue
-		var signature: Array = [job.get_instance_id(), character.position, job.remaining,
+		var recovery: CharacterAction = _save_state.commands.action_queue.get_recovery_action(character.id)
+		var signature: Array = [job.get_instance_id(), character.position, recovery.remaining if recovery != null else 0.0,
 			_save_state.commands.action_queue.get_gather_text(character.id)]
 		var previous: Array = _still_since.get(character.id, [])
 		if previous.is_empty() or previous[0] != signature:
@@ -268,7 +274,7 @@ func _watch_tasks() -> bool:
 	return true
 
 
-func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
+func _setup(world: WorldData, resources: ResourceData, npc_count: int, dry: bool) -> bool:
 	var finder := SpawnLocationFinder.new()
 	var center: Vector2i = finder.find_spawn_location(world, resources, 8)
 	if center == SpawnLocationFinder.INVALID_CELL:
@@ -280,6 +286,13 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	var generator := CharacterGenerator.new(_seed ^ 86420)
 	for cell in cells:
 		generator.generate_character(registry, cell)
+	var starting_group: Array[CharacterData] = registry.get_living_characters().slice(0, 8)
+	if not WaterMap.ensure_starting_water(world, resources, starting_group):
+		return false
+	if dry:
+		for i in range(world.water_types.size()):
+			if world.water_types[i] == WorldData.WaterType.FRESH:
+				world.water_types[i] = WorldData.WaterType.SALT
 	var players := PlayerManager.new(registry)
 	var player := players.create_player("Главный персонаж бенчмарка")
 	_hero = registry.get_living_characters()[0]
@@ -291,7 +304,7 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	var needs := NeedsSystem.new(registry, _movement, _seed)
 	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, commands.action_queue, _seed)
 	_behavior.observed_characters = registry.get_living_characters()
-	_simulation = SimulationRunner.new(commands, needs, _behavior)
+	_simulation = ObservedRunner.new(commands, needs, _behavior)
 	_save_state = SavedSimulation.new()
 	_save_state.world = world
 	_save_state.resources = resources
@@ -384,6 +397,19 @@ func _statistics(samples: PackedFloat64Array) -> Dictionary:
 	}
 
 
+class ObservedRunner extends SimulationRunner:
+	var measure_individual_ticks: bool
+	var tick_samples := PackedFloat64Array()
+
+	func _run_tick(tick: int) -> void:
+		if not measure_individual_ticks:
+			super._run_tick(tick)
+			return
+		var started: int = Time.get_ticks_usec()
+		super._run_tick(tick)
+		tick_samples.append((Time.get_ticks_usec() - started) / 1000.0)
+
+
 class ObservedMovement extends PathMovementSystem:
 	var requests: int = 0
 	var failed_requests: int = 0
@@ -406,14 +432,18 @@ class ObservedBehavior extends NpcBehaviorSystem:
 	var gather_durations := PackedFloat64Array()
 	var gather_successes: int = 0
 	var gather_failures: int = 0
+	var drink_started: int = 0
 	var food_consumed: float = 0.0
 	var _scan: int = 0
 	var _gather_started: Dictionary[int, int] = {}
 
-	func _eat(character: CharacterData) -> void:
-		var before: float = character.inventory.get_amount(FOOD)
-		super._eat(character)
-		food_consumed += before - character.inventory.get_amount(FOOD)
+	func _update_recovery(job: ActiveJob, delta: float) -> void:
+		if job.phase != Phase.EATING:
+			super._update_recovery(job, delta)
+			return
+		var before: float = job.character.inventory.get_amount(FOOD)
+		super._update_recovery(job, delta)
+		food_consumed += before - job.character.inventory.get_amount(FOOD)
 
 	func _schedule_decisions() -> void:
 		_scan += 1
@@ -437,6 +467,8 @@ class ObservedBehavior extends NpcBehaviorSystem:
 			wait_samples.append((_scan - eligible_since.get(character.id, _scan)) * SimulationCore.TICK_INTERVAL)
 		eligible_since.erase(character.id)
 		super._decide(character)
+		if collect_samples and get_current_action(character.id) == NpcUtilityAI.Action.DRINK:
+			drink_started += 1
 
 	func _try_gather_food(character: CharacterData, amount: float) -> bool:
 		if not super._try_gather_food(character, amount):
