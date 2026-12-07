@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 3
+const SCHEMA_VERSION: int = 4
 const GAME_VERSION: String = "0.0.2"
 const LEGACY_GAME_VERSION: String = "0.0.1"
 const GENERATOR_VERSION: int = 1
@@ -29,6 +29,11 @@ func capture(game: SavedSimulation) -> Dictionary:
 	if not runtime.error.is_empty():
 		error = runtime.error
 		return {}
+	var regrowth: Array[Array] = []
+	for bucket in game.resources.regrowth_buckets:
+		for index in bucket:
+			var source: ResourceData.Regrowth = bucket[index]
+			regrowth.append([index, source.stock, str(source.tick)])
 	return {
 		"schema_version": SCHEMA_VERSION, "game_version": GAME_VERSION, "generator_version": GENERATOR_VERSION,
 		"world": {
@@ -40,6 +45,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"resources": {
 			"amounts": Array(game.resources.amounts), "capacities": Array(game.resources.capacities),
 			"fertility": Array(game.resources.fertility),
+			"regrowth": regrowth,
 		},
 		"characters": people, "next_character_id": str(game.registry._next_id),
 		"players": players, "next_player_id": str(game.players._next_player_id), "local_player": str(game.local_player.id),
@@ -87,7 +93,45 @@ func restore(raw: Variant) -> SavedSimulation:
 	var runtime := SnapshotRuntime.new()
 	runtime.restore(game, data.get("runtime"), version)
 	error = runtime.error
+	if error.is_empty():
+		_restore_regrowth(game.resources, data["resources"], game.runner.get_current_tick(), version)
 	return game if error.is_empty() else null
+
+
+func _restore_regrowth(resources: ResourceData, data: Dictionary, tick: int, version: int) -> void:
+	if version < 4:
+		resources.rebuild_regrowth(tick)
+		return
+	resources.regrowth_tick = tick
+	var count: int = resources.amounts.size()
+	for value in items(data.get("regrowth"), "resources.regrowth", count):
+		var record: Array = items(value, "resources.regrowth[]", 3, 3)
+		if not error.is_empty():
+			return
+		var index: int = small_int(record[0], "regrowth.index", 0, count - 1)
+		var bucket: Dictionary[int, ResourceData.Regrowth] = resources.regrowth_bucket(index)
+		var stock: float = number(record[1], "regrowth.stock", 0.0, resources.capacities[index])
+		var start: int = integer_text(record[2], "regrowth.tick")
+		if (not error.is_empty() or start < 0 or start > tick or bucket.has(index)
+			or not resources.is_renewable(index % ResourceData.RESOURCE_COUNT)
+			or resources.amounts[index] >= resources.capacities[index]):
+			reject("resources.regrowth")
+			return
+		# Опорный запас получен из Float32 карты. Восстанавливаем его точное представление после JSON.
+		var anchor := PackedFloat32Array([stock])
+		var source := ResourceData.Regrowth.new(anchor[0], start)
+		var last_update: int = ResourceData.last_regrowth_tick(index, tick)
+		var expected := PackedFloat32Array([resources.stock_at(index, source, maxi(start, last_update))])
+		if expected[0] != resources.amounts[index]:
+			reject("resources.regrowth: запас не соответствует прогрессу восстановления")
+			return
+		bucket[index] = source
+	for index in range(count):
+		if (resources.amounts[index] < resources.capacities[index]
+			and resources.is_renewable(index % ResourceData.RESOURCE_COUNT)
+			and not resources.regrowth_bucket(index).has(index)):
+			reject("resources.regrowth: отсутствует истощённый источник")
+			return
 
 
 func _restore_world(game: SavedSimulation, data: Dictionary, version: int) -> void:

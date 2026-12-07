@@ -1,0 +1,104 @@
+class_name ContextCommandTest
+extends RefCounted
+
+var passed: int
+var failed: int
+
+
+func run() -> bool:
+	print("\n=== CTRL-005: КОНТЕКСТНЫЕ КОМАНДЫ ===")
+	_test_physical_bindings()
+	var game: SavedSimulation = WaterSurvivalTest.new()._fixture()
+	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
+	var controller := PlayerController.new()
+	controller.player_manager = game.players
+	controller.player_id = game.local_player.id
+	controller.simulation = game.runner
+	controller.action_queue = game.commands.action_queue
+	controller.movement_system = game.movement
+	var source := Vector2i(12, 2)
+	var target: Vector2 = GatherSystem.cell_center(source)
+	var results: Array[Array] = []
+	SaveGameTest.new()._record_results(game, results)
+	controller._request_primary(target, false)
+	var command: SimulationCommand = game.runner._pending[0].command
+	_check(command is MovementCommand and command.character_id == hero.id,
+		"Основное действие на древесине отправляет движение героя")
+	_step(game)
+	_check(game.movement.get_target(hero.id) == target, "Контекстное движение применяется на тике")
+	controller._request_primary(GatherSystem.cell_center(WaterSurvivalTest.FRESH), true)
+	command = game.runner._pending[0].command
+	_check(command is DrinkCommand and command.append_to_queue, "Shift добавляет питьё по пресной воде")
+	_step(game)
+	_check(game.commands.action_queue.get_action_count(hero.id) == 2, "Питьё добавлено после движения")
+	for cell: Vector2i in [WaterSurvivalTest.SALT, WaterSurvivalTest.SEALED]:
+		controller._request_primary(GatherSystem.cell_center(cell), false)
+		_step(game)
+		_check(not results[-1][2], "Вода без пригодного берега отклонена для клетки %s" % str(cell))
+		_check(game.movement.get_target(hero.id) == target and game.commands.action_queue.get_action_count(hero.id) == 2,
+			"Отказ сохраняет маршрут и очередь для клетки %s" % str(cell))
+	_check("Солёная" in results[-2][3] and "маршрута" in results[-1][3], "Отказы объясняют причину")
+
+	game.runner.set_paused(true)
+	game.runner.set_speed(5.0)
+	controller._request_primary(GatherSystem.cell_center(WaterSurvivalTest.FRESH), false)
+	game.runner.update(1.0)
+	_check(game.movement.get_target(hero.id) == target and game.runner._pending.size() == 1,
+		"На паузе контекстное действие остаётся входящей командой")
+	var codec := SimulationSnapshot.new()
+	var snapshot: Dictionary = codec.capture(game)
+	var loaded: SavedSimulation = codec.restore(snapshot)
+	_check(snapshot.get("schema_version") == 4 and loaded != null
+		and loaded.commands.action_queue.get_action_count(hero.id) == 2
+		and loaded.runner._pending[0].command is DrinkCommand,
+		"Схема 4 восстанавливает текущую очередь и ожидающее питьё")
+	if loaded != null:
+		loaded.runner.set_paused(false)
+		var before: int = loaded.runner.get_current_tick()
+		loaded.runner.update(0.1)
+		var drink: CharacterAction = loaded.commands.action_queue.get_recovery_action(hero.id)
+		_check(loaded.runner.get_current_tick() == before + 5 and drink != null
+			and drink.action_type == CharacterAction.ActionType.DRINK, "На ×5 герой начинает подход к пресной воде")
+	controller._stop_movement()
+	game.runner.set_paused(false)
+	game.runner.update(0.1)
+	_check(game.commands.action_queue.get_action_count(hero.id) == 0, "S отменяет очередь вместе с питьём")
+	controller.free()
+	return failed == 0
+
+
+func _test_physical_bindings() -> void:
+	for action: StringName in [&"world_context_menu", &"world_stop"]:
+		var physical: Key = KEY_E if action == &"world_context_menu" else KEY_S
+		var binding: InputEventKey = InputMap.action_get_events(action)[0]
+		_check(binding.physical_keycode == physical and binding.keycode == KEY_NONE,
+			"InputMap привязывает %s к физической клавише" % action)
+		var event := InputEventKey.new()
+		event.pressed = true
+		event.physical_keycode = physical
+		event.keycode = (0x423 if physical == KEY_E else 0x42B) as Key
+		event.unicode = 0x443 if physical == KEY_E else 0x44B
+		_check(event.is_action_pressed(action), "Кириллический логический код не меняет действие %s" % action)
+		event.shift_pressed = true
+		_check(event.is_action_pressed(action), "Shift распознаётся вместе с физической клавишей %s" % action)
+		event.keycode = physical
+		event.physical_keycode = KEY_PAUSE
+		_check(not event.is_action_pressed(action) and PlayerController.is_keyboard_action_pressed(event, action),
+			"Виртуальная клавиша Windows распознаётся без корректного скан-кода %s" % action)
+		event.physical_keycode = KEY_NONE
+		_check(PlayerController.is_keyboard_action_pressed(event, action), "Распознаётся событие без скан-кода %s" % action)
+		event.physical_keycode = KEY_A
+		_check(not PlayerController.is_keyboard_action_pressed(event, action), "Другой физический код сохраняет приоритет %s" % action)
+
+
+func _step(game: SavedSimulation) -> void:
+	game.runner.update(SimulationCore.TICK_INTERVAL)
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		passed += 1
+		print("[OK] ", message)
+	else:
+		failed += 1
+		push_error("[FAIL] " + message)

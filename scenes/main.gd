@@ -39,10 +39,18 @@ var npc_behavior_system: NpcBehaviorSystem
 var time_controls: TimeControls
 var save_controls: SaveControls
 var save_slot := SaveSlot.new()
+const ContextInputTrace = preload("res://entities/context_input_trace.gd")
+var _context_trace: ContextInputTrace
 
 
 func _ready() -> void:
 	print("Living World: запуск симуляции")
+	if "--ctrl005-trace" in OS.get_cmdline_user_args() or FileAccess.file_exists(ContextInputTrace.MARKER):
+		_context_trace = ContextInputTrace.new()
+		_context_trace.start(get_window(), scene_file_path)
+		get_window().window_input.connect(_trace_window_input)
+		get_window().focus_entered.connect(func() -> void: _context_trace.record("WINDOW_FOCUS", {"focused": true}))
+		get_window().focus_exited.connect(func() -> void: _context_trace.record("WINDOW_FOCUS", {"focused": false}))
 
 	if OS.is_debug_build():
 		if not TestSuiteRunner.run():
@@ -76,9 +84,10 @@ func _ready() -> void:
 	print("")
 	print("Управление персонажем:")
 	print("ЛКМ — инспектор")
-	print("ПКМ — перемещение с поиском пути")
-	print("Ctrl + ПКМ — меню клетки, сбор ресурсов и питьё у пресной воды")
-	print("Shift + ПКМ — добавить точку в очередь")
+	print("ПКМ — движение по суше или питьё у пресной воды")
+	print("Shift + ПКМ — добавить основное действие в очередь")
+	print("E — меню клетки, Shift + E — меню добавления в очередь")
+	print("Esc — закрыть меню клетки")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
 	print("F4 — инспектор потребностей")
@@ -215,8 +224,14 @@ func _create_control_systems() -> void:
 	print("Система поиска пути подключена")
 
 
+func _trace_window_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		_context_trace.key("ROOT_WINDOW", event, get_viewport())
+
+
 func _create_player_controller() -> void:
 	player_controller = PlayerController.new()
+	player_controller.context_trace = _context_trace
 
 	world_renderer.add_child(player_controller)
 

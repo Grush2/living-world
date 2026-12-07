@@ -82,7 +82,8 @@ func _test_snapshot_and_continuation() -> void:
 	_check(_json(live) == _json(replay) and live_results == loaded_results and not live_results.is_empty(),
 		"Одинаковые тики и команды воспроизводят состояние и результаты после загрузки")
 	_check(loaded.registry.get_character(worker.id).inventory.get_amount(WOOD) == 0.375
-		and loaded.resources.get_amount(2, 2, WOOD) == 0.0, "Ресурс незавершённого сбора выдаётся один раз")
+		and loaded.resources.get_amount(2, 2, WOOD) == loaded.resources.regrowth_totals[WOOD],
+		"Ресурс незавершённого сбора выдаётся один раз")
 	var repeated: SavedSimulation = _roundtrip(loaded)
 	_check(repeated != null and _json(codec.capture(repeated)) == _json(replay),
 		"Повторный цикл сохраняет состояние без повторного запуска действий")

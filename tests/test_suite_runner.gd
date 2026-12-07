@@ -22,7 +22,9 @@ static func run() -> bool:
 		GatherSystemTest.new(),
 		SaveGameTest.new(),
 		RecoveryActionTest.new(),
-		WaterSurvivalTest.new()
+		WaterSurvivalTest.new(),
+		ResourceRegrowthTest.new(),
+		ContextCommandTest.new()
 	]
 
 	var total_passed: int = 0

@@ -42,7 +42,7 @@ func _test_route_and_cycle() -> void:
 	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5
 		and game.actions.get_action_count(game.hero.id) == 0, "Завершение списывает и зачисляет ровно единицу")
 	game.step(2 * TICKS)
-	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5,
+	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD],
 		"Завершённое действие не выдаёт ресурс повторно")
 
 
@@ -100,12 +100,14 @@ func _test_queue_and_cancellation() -> void:
 	game.step(5)
 	game.gather(SOURCE)
 	game.step(3 * TICKS)
-	_check(game.stock(HOME) == 4.0 and game.stock(SOURCE) == 2.5, "Новый сбор заменяет ранее начатый")
+	_check(game.stock(HOME) == 4.0 and game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD]
+		and game.hero.inventory.get_amount(WOOD) == 1.0, "Новый сбор заменяет ранее начатый")
 	game.gather(SOURCE)
 	game.step(2)
 	game.move(HOME)
 	game.step(2 * TICKS)
-	_check(game.stock(SOURCE) == 2.5 and game.hero.position == GatherSystem.cell_center(HOME),
+	_check(game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD]
+		and game.hero.inventory.get_amount(WOOD) == 1.0 and game.hero.position == GatherSystem.cell_center(HOME),
 		"Маршрут заменяет начатый сбор")
 
 	game = Fixture.new()
@@ -133,9 +135,9 @@ func _test_stock_contention() -> void:
 	game = Fixture.new()
 	game.resources.set_initial_amount(HOME.x, HOME.y, FOOD, 0.75)
 	game.gather(HOME, FOOD)
-	game.step(5)
-	game.resources.extract(HOME.x, HOME.y, FOOD, 0.75)
 	game.step(TICKS)
+	game.resources.extract(HOME.x, HOME.y, FOOD, 0.75)
+	game.step()
 	_check(game.hero.inventory.is_empty() and game.stock(HOME, FOOD) == 0.0
 		and game.errors == ["Источник исчерпан"], "Исчерпание источника во время сбора не даёт бесплатной награды")
 

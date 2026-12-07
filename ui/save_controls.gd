@@ -34,6 +34,7 @@ func _ready() -> void:
 	_status.hide()
 
 	_confirmation = ConfirmationDialog.new()
+	_confirmation.add_to_group(&"gameplay_input_modal")
 	_confirmation.title = "Загрузить сохранение"
 	_confirmation.dialog_text = "Текущий мир будет заменён сохранённым. Продолжить?"
 	_confirmation.ok_button_text = "Загрузить"

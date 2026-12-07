@@ -352,7 +352,7 @@ func _test_food_inventory_and_routes() -> void:
 		and game.ai.get_activity_text(npc.id) == "Движение к источнику",
 		"Ближайшая изолированная клетка не блокирует достижимую альтернативу")
 	game.step(45)
-	_check(game.food(reachable) == 0.0 and game.food(blocked) == 4.0
+	_check(game.food(reachable) == game.resources.regrowth_totals[NpcBehaviorSystem.FOOD] and game.food(blocked) == 4.0
 		and npc.inventory.get_amount(NpcBehaviorSystem.FOOD) == 1.0
 		and npc.activity == CharacterData.Activity.EATING, "После маршрута и сбора NPC начинает есть без повторного решения")
 

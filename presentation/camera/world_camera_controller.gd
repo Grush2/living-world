@@ -95,10 +95,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 	elif event is InputEventKey:
-		if not event.pressed or event.echo:
+		if not event.pressed or event.echo or PlayerController.keyboard_is_blocked(get_viewport()):
 			return
 
-		match event.physical_keycode:
+		match PlayerController.keyboard_position(event):
 			KEY_F2:
 				_following = false
 				focus_player()
@@ -142,7 +142,7 @@ func _process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_DOWN):
 		direction.y += 1.0
 
-	if direction != Vector2.ZERO:
+	if direction != Vector2.ZERO and get_window().has_focus() and not PlayerController.keyboard_is_blocked(get_viewport()):
 		_following = false
 
 		var movement: Vector2 = (

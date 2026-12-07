@@ -9,6 +9,7 @@ var _commands: CommandProcessor
 var _needs: NeedsSystem
 var _behavior: NpcBehaviorSystem
 var _movement: MovementSystem
+var _resources: ResourceData
 var _pending: Array[PendingCommand] = []
 var _next_sequence: int = 1
 var _updating: bool = false
@@ -32,6 +33,8 @@ func _init(
 	_needs = needs
 	_behavior = behavior
 	_movement = commands.movement_system
+	if commands.action_queue.gathering != null:
+		_resources = commands.action_queue.gathering.resources
 	_clock.tick_completed.connect(_run_tick)
 
 
@@ -82,6 +85,7 @@ func get_current_tick() -> int:
 
 
 func _run_tick(tick: int) -> void:
+	_update_resources(tick)
 	# Отделяем пакет до выполнения команд. Новые заявки попадут в следующий тик.
 	var batch: Array[PendingCommand] = _pending
 	var has_commands: bool = not batch.is_empty()
@@ -103,3 +107,7 @@ func _run_tick(tick: int) -> void:
 				entry.sequence, entry.command.player_id, entry.accepted, entry.reason, tick
 			)
 	tick_completed.emit(tick)
+
+
+func _update_resources(tick: int) -> int:
+	return _resources.step_regrowth(tick) if _resources != null else 0

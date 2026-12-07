@@ -1,7 +1,6 @@
 extends SceneTree
 
 const SEED: int = 981518787
-const SIZE := Vector2i(128, 128)
 const WARMUP_TICKS: int = 200
 const MEASUREMENT_TICKS: int = 1200
 const SOAK_TICKS: int = 18000
@@ -24,24 +23,29 @@ var _still_since: Dictionary[int, Array] = {}
 var _audit_memory: Array[int] = []
 var _unauthorized_rejections: int = 0
 var _seed: int = SEED
+var _side: int = 128
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.is_empty() or args.size() > 3 or args[0] not in ["10", "100", "500", "1000"] or (
-		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce", "dry"]
+	if args.is_empty() or args.size() > 4 or args[0] not in ["10", "100", "500", "1000"] or (
+		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce", "dry", "depleted", "depleted5"]
 	) or (
-		args.size() == 3 and not args[2].is_valid_int()
+		args.size() >= 3 and not args[2].is_valid_int()
+	) or (
+		args.size() == 4 and args[3] not in ["128", "256"]
 	):
-		push_error("После -- укажите число NPC, при необходимости режим и затем seed")
+		push_error("После -- укажите число NPC, при необходимости режим, seed и сторону карты")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
-	if args.size() == 3:
+	if args.size() >= 3:
 		_seed = args[2].to_int()
+	if args.size() == 4:
+		_side = args[3].to_int()
 	var mode: String = args[1] if args.size() >= 2 else ""
 	var start_usec: int = Time.get_ticks_usec()
-	var world := WorldGenerator.new().generate(SIZE.x, SIZE.y, _seed)
+	var world := WorldGenerator.new().generate(_side, _side, _seed)
 	var world_usec: int = Time.get_ticks_usec() - start_usec
 	start_usec = Time.get_ticks_usec()
 	var resources := ResourceGenerator.new().generate(world)
@@ -60,6 +64,8 @@ func _initialize() -> void:
 	var measure_save: bool = mode == "save"
 	var soak: bool = mode == "soak"
 	var scarce: bool = mode == "scarce"
+	if mode in ["depleted", "depleted5"]:
+		_deplete_renewables(resources)
 	if scarce:
 		_make_food_scarce(resources)
 	if soak:
@@ -73,8 +79,8 @@ func _initialize() -> void:
 		push_error("Нет подходящего источника для замера сбора")
 		quit(1)
 		return
-	if mode in ["1", "2", "5"]:
-		speed = mode.to_int()
+	if mode in ["1", "2", "5", "depleted5"]:
+		speed = 5 if mode == "depleted5" else mode.to_int()
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
 	var ticks_per_update: float = delta * speed / SimulationCore.TICK_INTERVAL
@@ -88,6 +94,7 @@ func _initialize() -> void:
 	var samples := PackedFloat64Array()
 	samples.resize(measured_updates)
 	_behavior.collect_samples = true
+	_simulation.measure_regrowth = true
 	_simulation.measure_individual_ticks = speed > 1
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
@@ -126,7 +133,7 @@ func _initialize() -> void:
 		"godot_static_bytes_end": OS.get_static_memory_usage(),
 		"godot_static_bytes_peak": OS.get_static_memory_peak_usage(),
 		"seed": _seed,
-		"size": [SIZE.x, SIZE.y],
+		"size": [_side, _side],
 		"spawn_terrain": world.get_terrain(spawn.x, spawn.y),
 		"spawn_biome": world.get_biome(spawn.x, spawn.y),
 		"autonomous_npcs": npc_count,
@@ -150,8 +157,12 @@ func _initialize() -> void:
 		"dry": mode == "dry",
 		"npc_gather_failures": _behavior.gather_failures,
 		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
+		"regrowth_ms_per_tick": _statistics(_simulation.regrowth_samples),
+		"regrowth_ms_active_batch": _statistics(_simulation.regrowth_batches),
+		"regrowth_sources_total": _simulation.regrowth_sources,
+		"regrowth_sources_max_batch": _simulation.max_regrowth_sources,
 	}
-	if mode not in ["1", "2", "5"]:
+	if ticks_per_update == 1.0:
 		report["tick_ms"] = _statistics(samples)
 	else:
 		report["speed"] = speed
@@ -201,6 +212,17 @@ func _make_food_scarce(resources: ResourceData) -> void:
 			resources.set_initial_amount(x, y, NpcBehaviorSystem.FOOD, amount)
 
 
+func _deplete_renewables(resources: ResourceData) -> void:
+	for y in range(resources.height):
+		for x in range(resources.width):
+			for kind in range(ResourceData.RESOURCE_COUNT):
+				if not resources.is_renewable(kind):
+					continue
+				var amount: float = resources.get_amount(x, y, kind)
+				if amount > 0.0:
+					resources.extract(x, y, kind, amount)
+
+
 func _debt_ticks() -> int:
 	return floori((_simulation._clock._accumulator + SimulationCore.TICK_ROUNDING_TOLERANCE) / SimulationCore.TICK_INTERVAL)
 
@@ -236,7 +258,8 @@ func _audit_state() -> bool:
 		return false
 	totals[NpcBehaviorSystem.FOOD] += _behavior.food_consumed
 	for index in range(totals.size()):
-		if absf(totals[index] - _audit_initial[index]) > 0.000001:
+		var regrowth: float = _save_state.resources.regrowth_totals[index]
+		if absf(totals[index] - (_audit_initial[index] + regrowth)) > 0.000001:
 			push_error("Баланс ресурса не сошёлся: %d" % index)
 			return false
 	var ids: Dictionary[int, bool] = {}
@@ -400,6 +423,24 @@ func _statistics(samples: PackedFloat64Array) -> Dictionary:
 class ObservedRunner extends SimulationRunner:
 	var measure_individual_ticks: bool
 	var tick_samples := PackedFloat64Array()
+	var measure_regrowth: bool
+	var regrowth_samples := PackedFloat64Array()
+	var regrowth_batches := PackedFloat64Array()
+	var regrowth_sources: int
+	var max_regrowth_sources: int
+
+	func _update_resources(tick: int) -> int:
+		if not measure_regrowth:
+			return super._update_resources(tick)
+		var started: int = Time.get_ticks_usec()
+		var count: int = super._update_resources(tick)
+		var elapsed: float = (Time.get_ticks_usec() - started) / 1000.0
+		regrowth_samples.append(elapsed)
+		if count > 0:
+			regrowth_batches.append(elapsed)
+			regrowth_sources += count
+			max_regrowth_sources = maxi(max_regrowth_sources, count)
+		return count
 
 	func _run_tick(tick: int) -> void:
 		if not measure_individual_ticks:

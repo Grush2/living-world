@@ -186,15 +186,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventKey:
-		if not event.pressed or event.echo:
+		if not event.pressed or event.echo or PlayerController.keyboard_is_blocked(get_viewport()):
 			return
 
-		if event.physical_keycode == KEY_F4:
+		if PlayerController.keyboard_position(event) == KEY_F4:
 			_toggle_panel()
 
 			get_viewport().set_input_as_handled()
 
-		elif event.physical_keycode == KEY_F1:
+		elif PlayerController.keyboard_position(event) == KEY_F1:
 			if _panel.visible:
 				_close_panel()
 

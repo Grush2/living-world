@@ -10,6 +10,7 @@ var _panel: PanelContainer
 var _label: Label
 
 var _last_cell := Vector2i(-1, -1)
+var _refresh_elapsed: float = 0.0
 
 const TERRAIN_NAMES: Array[String] = [
 	"Глубокая вода",
@@ -88,7 +89,7 @@ func setup(
 
 
 # Определение клетки под курсором
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 
 	if world == null:
 		return
@@ -112,10 +113,11 @@ func _process(_delta: float) -> void:
 
 		return
 
-	# Не обновляем текст без необходимости
-	if cell == _last_cell:
+	_refresh_elapsed += delta
+	if cell == _last_cell and _refresh_elapsed < 0.25:
 		return
 
+	_refresh_elapsed = 0.0
 	_last_cell = cell
 
 	_show_cell(cell.x, cell.y)
@@ -164,23 +166,23 @@ func _show_cell(x: int, y: int) -> void:
 
 	for i in range(ResourceData.RESOURCE_COUNT):
 
-		var amount: float = resources.get_amount(
-			x, y, i
-		)
-
-		if amount <= 0.0:
+		var capacity: float = resources.get_capacity(x, y, i)
+		if capacity <= 0.0:
 			continue
 
 		found_resources = true
+		var amount: float = resources.get_amount(x, y, i)
+		lines.append("%s: %.3f / %.3f" % [ResourceData.RESOURCE_NAMES[i], amount, capacity])
+		if resources.is_renewable(i):
+			lines.append("  Возобновляемый · +%.3f / игр. с" % (capacity * ResourceData.REGROWTH_RATES[i]))
+		else:
+			lines.append("  Невозобновляемый")
 
-		lines.append(
-			"%s: %d" % [
-				ResourceData.RESOURCE_NAMES[i],
-				roundi(amount)
-			]
-		)
-
-	if not found_resources:
+	if world.is_water(x, y):
+		lines.append("Запас воды условно неисчерпаем")
+	elif not found_resources:
 		lines.append("Нет ресурсов")
 
-	_label.text = "\n".join(lines)
+	var description: String = "\n".join(lines)
+	if _label.text != description:
+		_label.text = description

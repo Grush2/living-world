@@ -34,12 +34,24 @@ const RESOURCE_NAMES: Array[String] = [
 	"Рыба"
 ]
 
-# Восстанавливаемые ресурсы
-const RENEWABLE_RESOURCES: Array[int] = [
-	ResourceType.WOOD,
-	ResourceType.WILD_FOOD,
-	ResourceType.FISH
+# Доля естественного запаса за игровую секунду. Параметры прототипа.
+const REGROWTH_RATES: Array[float] = [
+	0.001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0025
 ]
+const REGROWTH_INTERVAL: int = 10
+const MAX_STOCK: float = 3.4028234663852886e38
+
+class Regrowth:
+	var stock: float
+	var tick: int
+
+	func _init(start_stock: float, start_tick: int) -> void:
+		stock = start_stock
+		tick = start_tick
+
+var regrowth_tick: int = 0
+var regrowth_buckets: Array[Dictionary] = []
+var regrowth_totals := PackedFloat64Array()
 
 var width: int
 var height: int
@@ -68,6 +80,10 @@ func _init(
 	amounts.resize(cell_count * RESOURCE_COUNT)
 	capacities.resize(cell_count * RESOURCE_COUNT)
 	fertility.resize(cell_count)
+	regrowth_totals.resize(RESOURCE_COUNT)
+	for phase in range(REGROWTH_INTERVAL):
+		var bucket: Dictionary[int, Regrowth] = {}
+		regrowth_buckets.append(bucket)
 
 
 # Проверка координат
@@ -110,15 +126,17 @@ func set_initial_amount(
 	if not is_inside(x, y):
 		return
 
-	if not is_valid_resource(resource_type):
+	if not is_valid_resource(resource_type) or not is_finite(amount) or amount < 0.0 or amount > MAX_STOCK:
 		return
 
 	var index: int = get_resource_index(
 		x, y, resource_type
 	)
 
-	amounts[index] = maxf(amount, 0.0)
-	capacities[index] = maxf(amount, 0.0)
+	if amounts[index] < capacities[index]:
+		regrowth_bucket(index).erase(index)
+	amounts[index] = amount
+	capacities[index] = amount
 
 
 # Получение количества ресурса
@@ -168,21 +186,18 @@ func extract(
 	if not is_inside(x, y):
 		return 0.0
 
-	if not is_valid_resource(resource_type):
+	if not is_valid_resource(resource_type) or not is_finite(requested_amount) or requested_amount <= 0.0:
 		return 0.0
 
 	var index: int = get_resource_index(
 		x, y, resource_type
 	)
 
-	var extracted: float = minf(
-		amounts[index],
-		maxf(requested_amount, 0.0)
-	)
-
-	amounts[index] -= extracted
-
-	return extracted
+	var before: float = amounts[index]
+	amounts[index] = _rounded_remainder(before, requested_amount)
+	if amounts[index] < before:
+		_track_regrowth(index, resource_type)
+	return before - amounts[index]
 
 
 # Перенос из клетки в инвентарь без промежуточного изменения запаса.
@@ -196,23 +211,78 @@ func collect_into(cell: Vector2i, resource_type: int, maximum: float, inventory:
 	if not is_finite(before) or before <= 0.0:
 		return 0.0
 
-	# Считаем списание по фактическому Float32, который будет записан в карту.
-	var rounded := PackedFloat32Array([maxf(before - maximum, 0.0)])
-	var after: float = rounded[0]
-	if before - after > maximum:
-		# Округление вниз могло списать больше лимита. Берём следующее значение Float32.
-		var bits := rounded.to_byte_array()
-		bits.encode_u32(0, bits.decode_u32(0) + 1)
-		after = bits.decode_float(0)
+	var after: float = _rounded_remainder(before, maximum)
 	var debit: float = before - after
 	if debit <= 0.0 or debit > maximum or not inventory.add(resource_type, debit):
 		return 0.0
 	amounts[index] = after
+	_track_regrowth(index, resource_type)
 	return debit
 
 
+static func _rounded_remainder(before: float, maximum: float) -> float:
+	var rounded := PackedFloat32Array([maxf(before - maximum, 0.0)])
+	if before - rounded[0] <= maximum:
+		return rounded[0]
+	# Округляем вверх, если ближайшее значение списало бы больше лимита.
+	var bits: PackedByteArray = rounded.to_byte_array()
+	bits.encode_u32(0, bits.decode_u32(0) + 1)
+	return bits.decode_float(0)
+
+
 func is_renewable(resource_type: int) -> bool:
-	return resource_type in RENEWABLE_RESOURCES
+	return is_valid_resource(resource_type) and REGROWTH_RATES[resource_type] > 0.0
+
+
+func _track_regrowth(index: int, resource_type: int) -> void:
+	if is_renewable(resource_type) and amounts[index] < capacities[index]:
+		var bucket: Dictionary[int, Regrowth] = regrowth_bucket(index)
+		var source: Regrowth = bucket.get(index)
+		if source == null:
+			bucket[index] = Regrowth.new(amounts[index], regrowth_tick)
+		else:
+			source.stock = amounts[index]
+			source.tick = maxi(source.tick, last_regrowth_tick(index, regrowth_tick))
+
+
+func regrowth_bucket(index: int) -> Dictionary[int, Regrowth]:
+	return regrowth_buckets[index % REGROWTH_INTERVAL]
+
+
+static func last_regrowth_tick(index: int, tick: int) -> int:
+	return tick - posmod(tick - index % REGROWTH_INTERVAL, REGROWTH_INTERVAL)
+
+
+func rebuild_regrowth(tick: int) -> void:
+	regrowth_tick = tick
+	for bucket in regrowth_buckets:
+		bucket.clear()
+	for index in range(amounts.size()):
+		if amounts[index] < capacities[index]:
+			_track_regrowth(index, index % RESOURCE_COUNT)
+
+
+func step_regrowth(tick: int) -> int:
+	regrowth_tick = tick
+	var bucket: Dictionary[int, Regrowth] = regrowth_buckets[tick % REGROWTH_INTERVAL]
+	if bucket.is_empty():
+		return 0
+	var processed: int = bucket.size()
+	for index in bucket.keys():
+		var source: Regrowth = bucket[index]
+		var kind: int = index % RESOURCE_COUNT
+		var before: float = amounts[index]
+		amounts[index] = stock_at(index, source, tick)
+		regrowth_totals[kind] += amounts[index] - before
+		if amounts[index] == capacities[index]:
+			bucket.erase(index)
+	return processed
+
+
+func stock_at(index: int, source: Regrowth, tick: int) -> float:
+	var limit: float = capacities[index]
+	var growth: float = (tick - source.tick) * SimulationCore.TICK_INTERVAL
+	return minf(limit, source.stock + limit * REGROWTH_RATES[index % RESOURCE_COUNT] * growth)
 
 
 # Восстановление ресурса
@@ -226,17 +296,18 @@ func regenerate(
 	if not is_inside(x, y):
 		return
 
-	if not is_renewable(resource_type):
+	if not is_renewable(resource_type) or not is_finite(amount) or amount <= 0.0:
 		return
 
 	var index: int = get_resource_index(
 		x, y, resource_type
 	)
 
-	amounts[index] = minf(
-		amounts[index] + maxf(amount, 0.0),
-		capacities[index]
-	)
+	amounts[index] = minf(amounts[index] + amount, capacities[index])
+	if amounts[index] == capacities[index]:
+		regrowth_bucket(index).erase(index)
+	else:
+		_track_regrowth(index, resource_type)
 
 
 # Установка плодородия

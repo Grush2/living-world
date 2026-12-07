@@ -73,9 +73,10 @@ func _add_button(row: HBoxContainer, text: String, on_press: Callable) -> Button
 
 
 func _input(event: InputEvent) -> void:
-	if _simulation == null or not event is InputEventKey or not event.pressed:
+	if (_simulation == null or not event is InputEventKey or not event.pressed
+		or PlayerController.keyboard_is_blocked(get_viewport())):
 		return
-	var key: int = event.physical_keycode
+	var key: int = PlayerController.keyboard_position(event)
 	if key != KEY_SPACE and not SPEED_KEYS.has(key):
 		return
 	get_viewport().set_input_as_handled()

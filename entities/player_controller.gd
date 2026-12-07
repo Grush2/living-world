@@ -8,9 +8,18 @@ var movement_system: MovementSystem
 var character_renderer: CharacterRenderer
 
 var player_id: int = -1
+const ContextInputTrace = preload("res://entities/context_input_trace.gd")
+var context_trace: ContextInputTrace
 var _cell_menu: PopupMenu
 var _menu_cell: Vector2i
 var _menu_append: bool
+var _menu_anchor: Vector2
+var _selection_shift: bool
+var _pointer := Vector2(-1, -1)
+var _pointer_shift: bool
+var _context_hint: Label
+var _hover_cell := Vector2i(-1, -1)
+var _hover_action: String
 const MENU_MOVE: int = 100
 const MENU_DRINK: int = 101
 
@@ -37,103 +46,343 @@ func setup(
 
 	action_queue.queue_changed.connect(_on_movement_changed)
 	simulation.command_resolved.connect(_on_command_resolved)
+	var hints := CanvasLayer.new()
+	hints.layer = 10
+	add_child(hints)
+	# Держим меню в экранном слое, чтобы масштаб карты не менял размер пунктов.
 	_cell_menu = PopupMenu.new()
-	add_child(_cell_menu)
+	hints.add_child(_cell_menu)
 	_cell_menu.id_pressed.connect(_on_menu_selected)
+	_cell_menu.window_input.connect(_on_menu_input)
+	_cell_menu.popup_hide.connect(_invalidate_pointer)
+	if context_trace != null:
+		_cell_menu.about_to_popup.connect(_trace_popup.bind("POPUP_ABOUT_TO_OPEN"))
+		_cell_menu.visibility_changed.connect(_trace_popup.bind("POPUP_VISIBILITY"))
+		_cell_menu.size_changed.connect(_trace_popup.bind("POPUP_SIZE_CHANGED"))
+		_cell_menu.popup_hide.connect(_trace_popup.bind("POPUP_HIDE"))
+		_trace_popup("CONTROLLER_READY")
+	_cell_menu.size_changed.connect(_place_menu)
+	get_viewport().size_changed.connect(_place_menu)
+	get_window().mouse_exited.connect(_invalidate_pointer)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.hide()
+	hints.add_child(panel)
+	_context_hint = Label.new()
+	_context_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_context_hint)
 
 	print("Контроллер игрока подключён")
 
 
+func _input(event: InputEvent) -> void:
+	if context_trace != null and event is InputEventKey:
+		_trace_key("_input", event)
+	if _cell_menu == null:
+		return
+	if event is InputEventMouse:
+		_pointer = event.position
+	if (_cell_menu != null and _cell_menu.visible and event is InputEventMouseButton and event.pressed
+		and not Rect2(Vector2(_cell_menu.position), Vector2(_cell_menu.size)).has_point(
+			_menu_transform() * event.position)):
+		if context_trace != null:
+			context_trace.record("POPUP_CLOSE_REQUEST", {"reason": "outside_click_in_root", "point": str(event.position)})
+		get_viewport().set_input_as_handled()
+		_cell_menu.hide()
+		return
+	if event is InputEventWithModifiers:
+		_pointer_shift = event.shift_pressed
+		if event is InputEventKey and keyboard_position(event) == KEY_SHIFT:
+			_pointer_shift = event.pressed
+	if (not event is InputEventKey or _cell_menu.visible or keyboard_is_blocked(get_viewport())
+		or event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+		if context_trace != null and event is InputEventKey:
+			var reason: String = "popup_already_visible" if _cell_menu.visible else (
+				"text_or_modal_focus" if keyboard_is_blocked(get_viewport()) else "ctrl_alt_or_meta")
+			context_trace.record("KEY_DECISION", {"result": reason})
+		return
+	if is_keyboard_action_pressed(event, &"world_context_menu"):
+		var point: Vector2 = _pointer_position()
+		if get_viewport().get_visible_rect().has_point(point) and not _pointer_over_ui(point):
+			if context_trace != null:
+				context_trace.record("KEY_DECISION", {"result": "open_menu"})
+			get_viewport().set_input_as_handled()
+			_open_cell_menu(point, event.shift_pressed)
+		elif context_trace != null:
+			context_trace.record("KEY_DECISION", {"result": "outside_viewport" if not get_viewport().get_visible_rect().has_point(point) else "pointer_over_ui"})
+	elif is_keyboard_action_pressed(event, &"world_stop"):
+		if context_trace != null:
+			context_trace.record("KEY_DECISION", {"result": "stop"})
+		get_viewport().set_input_as_handled()
+		_stop_movement()
+	elif context_trace != null:
+		context_trace.record("KEY_DECISION", {"result": "released" if not event.pressed else ("echo" if event.echo else "no_matching_action")})
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if context_trace != null and event is InputEventKey:
+		_trace_key("_unhandled_input", event)
 	if player_manager == null:
 		return
-
-	if event is InputEventMouseButton:
-		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-			if _cell_menu.visible:
-				get_viewport().set_input_as_handled()
-				return
-			var target: Vector2 = make_canvas_position_local(event.position)
-			if event.ctrl_pressed:
-				_open_cell_menu(target, event.position, event.shift_pressed)
-			else:
-				_move_to(target, event.shift_pressed)
-			get_viewport().set_input_as_handled()
-
-	elif event is InputEventKey:
-		if event.pressed and not event.echo:
-			if event.physical_keycode == KEY_S:
-				_stop_movement()
-				get_viewport().set_input_as_handled()
+	if _cell_menu.visible:
+		return
+	if event.is_action_pressed(&"world_context_primary"):
+		var point: Vector2 = event.position if event is InputEventMouse else _pointer_position()
+		var target: Vector2 = make_canvas_position_local(point)
+		if event is InputEventWithModifiers and event.ctrl_pressed:
+			_open_cell_menu(point, event.shift_pressed)
+		else:
+			_request_primary(target, _pointer_shift)
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
-func _move_to(target: Vector2, append_to_queue: bool) -> void:
-	var character: CharacterData = player_manager.get_controlled_character(
-		player_id
-	)
+func _pointer_position() -> Vector2:
+	return get_viewport().get_mouse_position() if _pointer.x < 0.0 else _pointer
 
+
+func _invalidate_pointer() -> void:
+	_pointer = Vector2(-1, -1)
+
+
+func _pointer_over_ui(point: Vector2) -> bool:
+	var control: Control = get_viewport().gui_get_hovered_control()
+	while control != null:
+		var local_point: Vector2 = control.get_global_transform_with_canvas().affine_inverse() * point
+		if control.is_visible_in_tree() and Rect2(Vector2.ZERO, control.size).has_point(local_point):
+			return true
+		control = control.get_parent_control()
+	return false
+
+
+static func keyboard_is_blocked(viewport: Viewport) -> bool:
+	var control: Control = viewport.gui_get_focus_owner()
+	if control is LineEdit or control is TextEdit:
+		return true
+	for window: Window in viewport.get_tree().get_nodes_in_group(&"gameplay_input_modal"):
+		if window.visible and window.get_parent_viewport() == viewport:
+			return true
+	return false
+
+
+static func is_keyboard_action_pressed(event: InputEventKey, action: StringName) -> bool:
+	if not event.pressed or event.echo:
+		return false
+	if event.is_action_pressed(action):
+		return true
+	if not keyboard_has_logical_only_code(event) or event.keycode == KEY_NONE:
+		return false
+	# Некоторые источники Windows передают виртуальную клавишу без скан-кода.
+	for binding in InputMap.action_get_events(action):
+		if binding is InputEventKey and binding.physical_keycode != KEY_NONE:
+			var physical: Key = binding.physical_keycode
+			if event.keycode == physical or event.keycode == DisplayServer.keyboard_get_keycode_from_physical(physical):
+				return true
+	return false
+
+
+static func keyboard_has_logical_only_code(event: InputEventKey) -> bool:
+	# В Windows виртуальное нажатие без скан-кода может прийти как физическая Pause.
+	return (event.physical_keycode == KEY_NONE
+		or (event.physical_keycode == KEY_PAUSE and event.keycode != KEY_PAUSE))
+
+
+static func keyboard_position(event: InputEventKey) -> Key:
+	return event.keycode if keyboard_has_logical_only_code(event) else event.physical_keycode
+
+
+func _to_cell(target: Vector2) -> Vector2i:
+	return Vector2i((target / MovementSystem.TILE_SIZE).floor())
+
+
+func _default_action(cell: Vector2i) -> int:
+	if action_queue.drinking != null and action_queue.drinking.world.get_water_type(cell) != WorldData.WaterType.NONE:
+		return MENU_DRINK
+	return MENU_MOVE
+
+
+func _request_primary(target: Vector2, append: bool) -> void:
+	var cell: Vector2i = _to_cell(target)
+	_request_action(_default_action(cell), cell, target, append)
+
+
+func _preview_error(option: int, cell: Vector2i) -> String:
+	var center: Vector2 = GatherSystem.cell_center(cell)
+	if option == MENU_MOVE:
+		return "" if movement_system.is_position_walkable(center) else "Непроходимая клетка"
+	if option == MENU_DRINK:
+		var drinking: DrinkSystem = action_queue.drinking
+		var reason: String = drinking.source_error(cell)
+		if not reason.is_empty():
+			return reason
+		for offset in WaterMap.DIRECTIONS:
+			if drinking.valid_shore(cell, cell + offset):
+				return ""
+		return "Нет проходимой клетки у берега"
+	return action_queue.gathering.validate(cell, option)
+
+
+func _process(_delta: float) -> void:
+	if _context_hint == null:
+		return
+	var panel: Control = _context_hint.get_parent()
+	var point: Vector2 = _pointer_position()
+	var viewport: Viewport = get_viewport()
+	if (_cell_menu.visible or _pointer_over_ui(point)
+		or not viewport.get_visible_rect().has_point(point)):
+		panel.hide()
+		return
+	var cell: Vector2i = _to_cell(make_canvas_position_local(point))
+	if cell != _hover_cell or _hover_action.is_empty():
+		_hover_cell = cell
+		var option: int = _default_action(cell)
+		_hover_action = "Недоступно"
+		if _preview_error(option, cell).is_empty():
+			_hover_action = "Попить воды" if option == MENU_DRINK else "Переместиться"
+	var label: String = _hover_action + " · E — действия"
+	if _pointer_shift:
+		label += " · в очередь"
+	if _context_hint.text != label:
+		_context_hint.text = label
+		panel.reset_size()
+	var end: Vector2 = viewport.get_visible_rect().end - panel.get_combined_minimum_size()
+	panel.position = (point + Vector2(16, 20)).clamp(Vector2.ZERO, end.max(Vector2.ZERO))
+	panel.show()
+
+
+func _request_action(option: int, cell: Vector2i, target: Vector2, append: bool) -> void:
+	var character: CharacterData = player_manager.get_controlled_character(player_id)
 	if character == null:
 		return
-
-	var command := MovementCommand.new(
-		player_id,
-		character.id,
-		target,
-		MovementCommand.CommandType.MOVE,
-		append_to_queue
-	)
-
+	var command: SimulationCommand
+	match option:
+		MENU_MOVE:
+			command = MovementCommand.new(player_id, character.id, target, MovementCommand.CommandType.MOVE, append)
+		MENU_DRINK:
+			command = DrinkCommand.new(player_id, character.id, cell, append)
+		_:
+			if not GatherSystem.ACTION_NAMES.has(option):
+				return
+			command = GatherCommand.new(player_id, character.id, cell, option, append)
 	var sequence: int = simulation.enqueue_command(command)
 	print("Команда №%d поставлена в очередь обработки" % sequence)
 
 
-func _open_cell_menu(target: Vector2, screen_position: Vector2, append: bool) -> void:
+func _open_cell_menu(screen_position: Vector2, append: bool) -> void:
 	var gathering: GatherSystem = action_queue.gathering
-	_menu_cell = Vector2i((target / MovementSystem.TILE_SIZE).floor())
+	_menu_cell = _to_cell(make_canvas_position_local(screen_position))
+	if context_trace != null:
+		context_trace.record("OPEN_MENU_CALLED", {"point": str(screen_position), "cell": str(_menu_cell), "append": append})
 	if gathering == null or not gathering.resources.is_inside(_menu_cell.x, _menu_cell.y):
+		if context_trace != null:
+			context_trace.record("OPEN_MENU_REJECTED", {"reason": "no_gathering_system" if gathering == null else "cell_outside_map"})
 		return
 	_menu_append = append
+	_selection_shift = false
 	_cell_menu.clear()
-	_cell_menu.add_item("Переместиться", MENU_MOVE)
-	var cell_center: Vector2 = GatherSystem.cell_center(_menu_cell)
-	_cell_menu.set_item_disabled(0, not movement_system.is_position_walkable(cell_center))
-	if action_queue.drinking != null:
-		var water_world: WorldData = action_queue.drinking.world
-		var water_name: String = water_world.get_water_name(_menu_cell)
-		if not water_name.is_empty():
-			_cell_menu.add_separator(water_name)
-			_cell_menu.add_item("Попить воды", MENU_DRINK)
-			if water_world.get_water_type(_menu_cell) == WorldData.WaterType.SALT:
-				_cell_menu.set_item_text(_cell_menu.item_count - 1, "Попить воды · нужна пресная вода")
-				_cell_menu.set_item_disabled(_cell_menu.item_count - 1, true)
+	_cell_menu.add_separator("В очередь" if append else "Действия клетки")
+	_add_option("Переместиться", MENU_MOVE)
+	if _default_action(_menu_cell) == MENU_DRINK:
+		_cell_menu.add_separator(action_queue.drinking.world.get_water_name(_menu_cell))
+		_add_option("Попить воды", MENU_DRINK)
 	for resource_type: int in GatherSystem.ACTION_NAMES:
-		if not gathering.validate(_menu_cell, resource_type).is_empty():
+		if gathering.resources.get_capacity(_menu_cell.x, _menu_cell.y, resource_type) <= 0.0:
 			continue
 		var amount: float = gathering.resources.get_amount(_menu_cell.x, _menu_cell.y, resource_type)
-		_cell_menu.add_item("%s · запас %s" % [
+		_add_option("%s · запас %s" % [
 			GatherSystem.ACTION_NAMES[resource_type], String.num_scientific(amount)
 		], resource_type)
+	_cell_menu.add_separator("Маршрут проверится после выбора")
+	_menu_anchor = screen_position
 	_cell_menu.reset_size()
-	_cell_menu.position = Vector2i(screen_position)
+	_cell_menu.position = _clamped_menu_position()
 	_cell_menu.popup()
+	_place_menu()
+	if context_trace != null:
+		_trace_popup("POPUP_AFTER_CALL")
+		get_tree().process_frame.connect(_trace_popup.bind("POPUP_NEXT_FRAME"), CONNECT_ONE_SHOT)
+
+
+func _trace_key(stage: String, event: InputEventKey) -> void:
+	var point: Vector2 = _pointer_position()
+	var hovered: Control = get_viewport().gui_get_hovered_control()
+	context_trace.key(stage, event, get_viewport(), {
+		"pointer": str(point), "viewport_mouse": str(get_viewport().get_mouse_position()),
+		"world_point": str(make_canvas_position_local(point)),
+		"target_cell": str(_to_cell(make_canvas_position_local(point))),
+		"hint_cell": str(_hover_cell), "hint_text": _context_hint.text if _context_hint != null else "",
+		"hovered": str(hovered.get_path()) if hovered != null else "",
+		"pointer_over_ui": _pointer_over_ui(point), "keyboard_blocked": keyboard_is_blocked(get_viewport()),
+		"fallback_candidate": keyboard_has_logical_only_code(event),
+		"resolved_menu": is_keyboard_action_pressed(event, &"world_context_menu"),
+		"resolved_stop": is_keyboard_action_pressed(event, &"world_stop"),
+	})
+
+
+func _trace_popup(stage: String) -> void:
+	var available: int = 0
+	for index in range(_cell_menu.item_count):
+		if not _cell_menu.is_item_separator(index) and not _cell_menu.is_item_disabled(index):
+			available += 1
+	var bounds: Rect2 = _menu_bounds()
+	var rect := Rect2(Vector2(_cell_menu.position), Vector2(_cell_menu.size))
+	context_trace.record(stage, {"visible": _cell_menu.visible, "item_count": _cell_menu.item_count,
+		"available_items": available, "position": str(_cell_menu.position), "size": str(_cell_menu.size),
+		"viewport_bounds": str(bounds), "inside_viewport": bounds.encloses(rect),
+		"embedded": _cell_menu.is_embedded()})
+
+
+func _clamped_menu_position() -> Vector2i:
+	var bounds: Rect2 = _menu_bounds()
+	var point: Vector2 = _menu_transform() * _menu_anchor + Vector2(8, 8)
+	var corner: Vector2 = (bounds.end - Vector2(_cell_menu.size)).max(bounds.position)
+	return Vector2i(point.clamp(bounds.position, corner))
+
+
+func _menu_transform() -> Transform2D:
+	# Встроенное окно уже принимает координаты родительского Viewport.
+	return Transform2D.IDENTITY if _cell_menu.is_embedded() else get_viewport().get_screen_transform()
+
+
+func _menu_bounds() -> Rect2:
+	return _menu_transform() * get_viewport().get_visible_rect()
+
+
+func _place_menu() -> void:
+	if _cell_menu.visible:
+		_cell_menu.position = _clamped_menu_position()
+
+
+func _add_option(label: String, option: int) -> void:
+	var reason: String = _preview_error(option, _menu_cell)
+	_cell_menu.add_item(label if reason.is_empty() else label + " · " + reason, option)
+	_cell_menu.set_item_disabled(_cell_menu.item_count - 1, not reason.is_empty())
+
+
+func _on_menu_input(event: InputEvent) -> void:
+	if context_trace != null and event is InputEventKey:
+		context_trace.key("POPUP_WINDOW", event, _cell_menu)
+	if (event is InputEventMouseButton and event.pressed
+		and not Rect2(Vector2.ZERO, Vector2(_cell_menu.size)).has_point(event.position)):
+		if context_trace != null:
+			context_trace.record("POPUP_CLOSE_REQUEST", {"reason": "outside_click_in_popup", "point": str(event.position)})
+		_cell_menu.set_input_as_handled()
+		_cell_menu.hide()
+		return
+	if event is InputEventWithModifiers:
+		_selection_shift = event.shift_pressed
+	if event is InputEventKey and keyboard_position(event) == KEY_SHIFT:
+		_selection_shift = event.pressed
+	if event is InputEventKey and is_keyboard_action_pressed(event, &"world_stop"):
+		_cell_menu.set_input_as_handled()
+		_cell_menu.hide()
+		_stop_movement()
 
 
 func _on_menu_selected(option: int) -> void:
-	if option == MENU_MOVE:
-		_move_to(GatherSystem.cell_center(_menu_cell), _menu_append)
-		return
-	var character: CharacterData = player_manager.get_controlled_character(player_id)
-	if character == null:
-		return
-	if option == MENU_DRINK:
-		var drink_sequence: int = simulation.enqueue_command(
-			DrinkCommand.new(player_id, character.id, _menu_cell, _menu_append))
-		print("Команда питья №%d поставлена в очередь обработки" % drink_sequence)
-		return
-	var sequence: int = simulation.enqueue_command(
-		GatherCommand.new(player_id, character.id, _menu_cell, option, _menu_append)
-	)
-	print("Команда сбора №%d поставлена в очередь обработки" % sequence)
+	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
+	_request_action(option, _menu_cell, GatherSystem.cell_center(_menu_cell), append)
 
 
 func _stop_movement() -> void:

@@ -110,9 +110,9 @@ func _input(event: InputEvent) -> void:
 	if renderer == null:
 		return
 
-	if event is InputEventKey:
+	if event is InputEventKey and not PlayerController.keyboard_is_blocked(get_viewport()):
 		if event.pressed and not event.echo:
-			if event.physical_keycode == KEY_F1:
+			if PlayerController.keyboard_position(event) == KEY_F1:
 				show_player_character()
 				get_viewport().set_input_as_handled()
 				return
