@@ -12,14 +12,18 @@ const SPAWN_DIRECTIONS: Array[Vector2i] = [
 var _simulation: SimulationRunner
 var _behavior: ObservedBehavior
 var _movement: ObservedMovement
+var _hero: CharacterData
+var _player_id: int
+var _gather_cell: Vector2i
+var _gather_resource: int = -1
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100"] or (
-		args.size() == 2 and args[1] not in ["1", "2", "5"]
+		args.size() == 2 and args[1] not in ["1", "2", "5", "gather"]
 	):
-		push_error("После -- укажите число NPC (10 или 100) и, при необходимости, скорость (1, 2 или 5)")
+		push_error("После -- укажите число NPC (10 или 100) и, при необходимости, скорость (1, 2, 5) или gather")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
@@ -37,7 +41,12 @@ func _initialize() -> void:
 	var setup_usec: int = Time.get_ticks_usec() - start_usec
 	var speed: int = 1
 	var delta: float = SimulationCore.TICK_INTERVAL
-	if args.size() == 2:
+	var active_gather: bool = args.size() == 2 and args[1] == "gather"
+	if active_gather and not _find_gather_source(resources):
+		push_error("Нет подходящего источника для замера сбора")
+		quit(1)
+		return
+	if args.size() == 2 and not active_gather:
 		speed = args[1].to_int()
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
@@ -53,6 +62,8 @@ func _initialize() -> void:
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
 	for index in range(measured_updates):
+		if active_gather and index % 100 == 0:
+			_simulation.enqueue_command(GatherCommand.new(_player_id, _hero.id, _gather_cell, _gather_resource))
 		start_usec = Time.get_ticks_usec()
 		_simulation.update(delta)
 		samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
@@ -89,13 +100,22 @@ func _initialize() -> void:
 		"pending_at_end": _behavior.eligible_since.size(),
 		"pending_max_seconds": _behavior.longest_pending_wait(),
 	}
-	if args.size() == 1:
+	if args.size() == 1 or active_gather:
 		report["tick_ms"] = _statistics(samples)
 	else:
 		report["speed"] = speed
 		report["updates_per_second"] = UPDATES_PER_SECOND
 		report["update_ms"] = _statistics(samples)
 		report["simulation_ms_per_second"] = report["update_ms"]["mean"] * UPDATES_PER_SECOND
+	if active_gather:
+		var gathered: float = _hero.inventory.get_amount(_gather_resource)
+		if gathered != 12.0:
+			push_error("В сценарии ожидалось 12 успешных циклов сбора")
+			quit(1)
+			return
+		report["gathered"] = gathered
+		report["gather_cell"] = [_gather_cell.x, _gather_cell.y]
+		report["gather_resource"] = _gather_resource
 	print(JSON.stringify(report))
 	quit(0)
 
@@ -114,15 +134,31 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 		generator.generate_character(registry, cell)
 	var players := PlayerManager.new(registry)
 	var player := players.create_player("Главный персонаж бенчмарка")
-	var hero_id: int = registry.get_living_characters()[0].id
-	if not players.assign_character(player.id, hero_id):
+	_hero = registry.get_living_characters()[0]
+	_player_id = player.id
+	if not players.assign_character(_player_id, _hero.id):
 		return false
 	_movement = ObservedMovement.new(world, registry)
-	var commands := CommandProcessor.new(players, _movement)
+	var commands := CommandProcessor.new(players, _movement, resources)
 	var needs := NeedsSystem.new(registry, _movement, SEED)
 	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, SEED, false)
 	_simulation = SimulationRunner.new(commands, needs, _behavior)
 	return true
+
+
+func _find_gather_source(resources: ResourceData) -> bool:
+	var origin: Vector2i = _movement.navigation.position_to_cell(_hero.position)
+	for direction in SPAWN_DIRECTIONS:
+		var cell: Vector2i = origin + direction
+		var center: Vector2 = GatherSystem.cell_center(cell)
+		for resource: int in [ResourceData.ResourceType.WOOD, ResourceData.ResourceType.STONE]:
+			if resources.get_amount(cell.x, cell.y, resource) >= 12.0 and not (
+				_movement.navigation.find_path(_hero.position, center).is_empty()
+			):
+				_gather_resource = resource
+				_gather_cell = cell
+				return true
+	return false
 
 
 # Общая стартовая область. Порядок обхода даёт обоим сценариям одинаковый префикс жителей.

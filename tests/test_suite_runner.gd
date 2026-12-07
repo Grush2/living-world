@@ -18,7 +18,8 @@ static func run() -> bool:
 		ReproducibilityTest.new(),
 		SimulationClockTest.new(),
 		SimulationRunnerTest.new(),
-		InventoryDataTest.new()
+		InventoryDataTest.new(),
+		GatherSystemTest.new()
 	]
 
 	var total_passed: int = 0

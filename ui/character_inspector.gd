@@ -10,6 +10,7 @@ const TRAIT_POSITIVE_COLOR := Color(0.25, 0.95, 0.40)
 var renderer: CharacterRenderer
 var player_manager: PlayerManager
 var behavior_system: NpcBehaviorSystem
+var action_queue: ActionQueueSystem
 
 var player_id: int = -1
 
@@ -204,6 +205,11 @@ func get_activity_text(character: CharacterData) -> String:
 
 	if not character.is_alive:
 		return "Мёртв"
+
+	if action_queue != null:
+		var gather_text: String = action_queue.get_gather_text(character.id)
+		if not gather_text.is_empty():
+			return gather_text
 
 	if behavior_system != null:
 		return behavior_system.get_activity_text(character.id)

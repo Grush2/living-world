@@ -8,6 +8,10 @@ var movement_system: MovementSystem
 var character_renderer: CharacterRenderer
 
 var player_id: int = -1
+var _cell_menu: PopupMenu
+var _menu_cell: Vector2i
+var _menu_append: bool
+const MENU_MOVE: int = 100
 
 
 func setup(
@@ -32,6 +36,9 @@ func setup(
 
 	action_queue.queue_changed.connect(_on_movement_changed)
 	simulation.command_resolved.connect(_on_command_resolved)
+	_cell_menu = PopupMenu.new()
+	add_child(_cell_menu)
+	_cell_menu.id_pressed.connect(_on_menu_selected)
 
 	print("Контроллер игрока подключён")
 
@@ -42,7 +49,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-			_move_to_mouse(event.shift_pressed)
+			if _cell_menu.visible:
+				get_viewport().set_input_as_handled()
+				return
+			var target: Vector2 = make_canvas_position_local(event.position)
+			if event.ctrl_pressed:
+				_open_cell_menu(target, event.position, event.shift_pressed)
+			else:
+				_move_to(target, event.shift_pressed)
 			get_viewport().set_input_as_handled()
 
 	elif event is InputEventKey:
@@ -52,15 +66,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 
-func _move_to_mouse(append_to_queue: bool) -> void:
+func _move_to(target: Vector2, append_to_queue: bool) -> void:
 	var character: CharacterData = player_manager.get_controlled_character(
 		player_id
 	)
 
 	if character == null:
 		return
-
-	var target: Vector2 = get_local_mouse_position()
 
 	var command := MovementCommand.new(
 		player_id,
@@ -72,6 +84,41 @@ func _move_to_mouse(append_to_queue: bool) -> void:
 
 	var sequence: int = simulation.enqueue_command(command)
 	print("Команда №%d поставлена в очередь обработки" % sequence)
+
+
+func _open_cell_menu(target: Vector2, screen_position: Vector2, append: bool) -> void:
+	var gathering: GatherSystem = action_queue.gathering
+	_menu_cell = Vector2i((target / MovementSystem.TILE_SIZE).floor())
+	if gathering == null or not gathering.resources.is_inside(_menu_cell.x, _menu_cell.y):
+		return
+	_menu_append = append
+	_cell_menu.clear()
+	_cell_menu.add_item("Переместиться", MENU_MOVE)
+	var cell_center: Vector2 = GatherSystem.cell_center(_menu_cell)
+	_cell_menu.set_item_disabled(0, not movement_system.is_position_walkable(cell_center))
+	for resource_type: int in GatherSystem.ACTION_NAMES:
+		if not gathering.validate(_menu_cell, resource_type).is_empty():
+			continue
+		var amount: float = gathering.resources.get_amount(_menu_cell.x, _menu_cell.y, resource_type)
+		_cell_menu.add_item("%s · запас %s" % [
+			GatherSystem.ACTION_NAMES[resource_type], String.num_scientific(amount)
+		], resource_type)
+	_cell_menu.reset_size()
+	_cell_menu.position = Vector2i(screen_position)
+	_cell_menu.popup()
+
+
+func _on_menu_selected(option: int) -> void:
+	if option == MENU_MOVE:
+		_move_to(GatherSystem.cell_center(_menu_cell), _menu_append)
+		return
+	var character: CharacterData = player_manager.get_controlled_character(player_id)
+	if character == null:
+		return
+	var sequence: int = simulation.enqueue_command(
+		GatherCommand.new(player_id, character.id, _menu_cell, option, _menu_append)
+	)
+	print("Команда сбора №%d поставлена в очередь обработки" % sequence)
 
 
 func _stop_movement() -> void:
@@ -99,7 +146,7 @@ func _on_command_resolved(
 	if issuer_id != player_id:
 		return
 	if accepted:
-		print("Команда №%d выполнена на тике %d" % [sequence, tick])
+		print("Команда №%d принята на тике %d" % [sequence, tick])
 	else:
 		print("Команда №%d отклонена на тике %d. %s" % [sequence, tick, reason])
 

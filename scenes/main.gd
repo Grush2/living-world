@@ -63,6 +63,7 @@ func _ready() -> void:
 	_create_npc_behavior_system()
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
 	simulation.tick_completed.connect(_on_tick_completed)
+	player_hud.setup(player_manager, local_player.id, command_processor.action_queue, simulation)
 	var time_controls := TimeControls.new()
 	add_child(time_controls)
 	time_controls.setup(simulation)
@@ -73,6 +74,7 @@ func _ready() -> void:
 	print("Управление персонажем:")
 	print("ЛКМ — инспектор")
 	print("ПКМ — перемещение с поиском пути")
+	print("Ctrl + ПКМ — меню клетки и сбор ресурсов")
 	print("Shift + ПКМ — добавить точку в очередь")
 	print("S — остановиться и очистить очередь")
 	print("F1 — информация о главном персонаже")
@@ -241,7 +243,8 @@ func _create_control_systems() -> void:
 
 	command_processor = CommandProcessor.new(
 		player_manager,
-		movement_system
+		movement_system,
+		resources
 	)
 
 	print("Система движения подключена")
@@ -283,11 +286,7 @@ func _create_player_interface() -> void:
 
 	add_child(player_hud)
 
-	player_hud.setup(
-		player_manager,
-		local_player.id
-	)
-
+	character_inspector.action_queue = command_processor.action_queue
 	character_inspector.show_player_character()
 
 

@@ -10,11 +10,15 @@ var last_error: String = ""
 
 func _init(
 	new_player_manager: PlayerManager,
-	new_movement_system: MovementSystem
+	new_movement_system: MovementSystem,
+	resources: ResourceData = null
 ) -> void:
 	player_manager = new_player_manager
 	movement_system = new_movement_system
-	action_queue = ActionQueueSystem.new(movement_system)
+	var gathering: GatherSystem
+	if resources != null:
+		gathering = GatherSystem.new(resources, movement_system)
+	action_queue = ActionQueueSystem.new(movement_system, gathering)
 
 
 func execute(command: SimulationCommand) -> bool:
@@ -43,6 +47,12 @@ func execute(command: SimulationCommand) -> bool:
 
 	if command is MovementCommand:
 		return _execute_movement(command, character)
+
+	if command is GatherCommand:
+		last_error = action_queue.submit_gather(
+			character, command.cell, command.resource_type, command.append_to_queue
+		)
+		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"
 	return false

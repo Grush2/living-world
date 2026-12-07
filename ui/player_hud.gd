@@ -3,6 +3,10 @@ class_name PlayerHUD
 extends CanvasLayer
 
 var player_manager: PlayerManager
+var action_queue: ActionQueueSystem
+var _simulation: SimulationRunner
+var _last_action_error: String = ""
+var _last_failure_tick: int = -1
 
 var player_id: int = -1
 
@@ -38,7 +42,7 @@ func _ready() -> void:
 	_panel.offset_bottom = -12.0
 
 	_panel.mouse_filter = (
-		Control.MOUSE_FILTER_IGNORE
+		Control.MOUSE_FILTER_STOP
 	)
 
 	var margin := MarginContainer.new()
@@ -132,6 +136,7 @@ func _ready() -> void:
 	_hint_label.add_theme_font_size_override(
 		"font_size", 12
 	)
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	_hint_label.mouse_filter = (
 		Control.MOUSE_FILTER_IGNORE
@@ -143,14 +148,36 @@ func _ready() -> void:
 # Подключение игрока
 func setup(
 	new_player_manager: PlayerManager,
-	new_player_id: int
+	new_player_id: int,
+	actions: ActionQueueSystem,
+	simulation: SimulationRunner
 ) -> void:
 
 	player_manager = new_player_manager
 
 	player_id = new_player_id
+	action_queue = actions
+	_simulation = simulation
+	action_queue.action_failed.connect(_on_action_failed)
+	simulation.command_resolved.connect(_on_command_resolved)
 
 	_refresh()
+
+
+func _on_action_failed(character_id: int, reason: String) -> void:
+	var hero := player_manager.get_controlled_character(player_id)
+	if hero != null and hero.id == character_id:
+		_last_action_error = reason
+		_last_failure_tick = _simulation.get_current_tick()
+
+
+func _on_command_resolved(_sequence: int, issuer: int, accepted: bool, reason: String, tick: int) -> void:
+	if issuer != player_id:
+		return
+	if not accepted:
+		_last_action_error = reason
+	elif _last_failure_tick != tick:
+		_last_action_error = ""
 
 
 # Создание индикатора состояния
@@ -265,6 +292,7 @@ func _refresh() -> void:
 		_food_bar.value = 0.0
 		_water_bar.value = 0.0
 		_energy_bar.value = 0.0
+		_hint_label.text = ""
 
 		return
 
@@ -287,4 +315,10 @@ func _refresh() -> void:
 
 	_energy_bar.value = character.needs.get_value(
 		CharacterNeeds.Need.ENERGY
+	)
+	var activity: String = action_queue.get_gather_text(character.id)
+	if activity.is_empty():
+		activity = "Движение" if character.activity == CharacterData.Activity.MOVING else "Ожидание"
+	_hint_label.text = activity if _last_action_error.is_empty() else (
+		activity + " · " + _last_action_error
 	)

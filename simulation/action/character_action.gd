@@ -2,11 +2,18 @@ class_name CharacterAction
 extends RefCounted
 
 enum ActionType {
-	MOVE
+	MOVE,
+	GATHER
 }
+
+enum Phase { WAITING, TRAVEL, GATHER, COMPLETED, CANCELLED, FAILED }
 
 var action_type: int
 var target_position: Vector2
+var phase: Phase = Phase.WAITING
+var source_cell: Vector2i
+var resource_type: int
+var gather_ticks: int = 0
 
 
 func _init(

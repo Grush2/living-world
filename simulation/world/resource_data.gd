@@ -185,7 +185,27 @@ func extract(
 	return extracted
 
 
-# Проверка возможности восстановления
+# Перенос из клетки в инвентарь без промежуточного изменения запаса.
+func collect_into(cell: Vector2i, resource_type: int, maximum: float, inventory: InventoryData) -> float:
+	if inventory == null or not is_inside(cell.x, cell.y) or not is_valid_resource(resource_type):
+		return 0.0
+	if not is_finite(maximum) or maximum <= 0.0:
+		return 0.0
+	var index: int = get_resource_index(cell.x, cell.y, resource_type)
+	var before: float = amounts[index]
+	if not is_finite(before) or before <= 0.0:
+		return 0.0
+
+	# Считаем списание по фактическому Float32, который будет записан в карту.
+	var rounded := PackedFloat32Array([maxf(before - maximum, 0.0)])
+	var after: float = rounded[0]
+	var debit: float = before - after
+	if debit <= 0.0 or debit > maximum or not inventory.add(resource_type, debit):
+		return 0.0
+	amounts[index] = after
+	return debit
+
+
 func is_renewable(resource_type: int) -> bool:
 	return resource_type in RENEWABLE_RESOURCES
 
