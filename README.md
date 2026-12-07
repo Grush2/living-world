@@ -109,3 +109,27 @@ foreach ($population in 10,100,500) {
 - [Правила для ИИ](AGENTS.md)
 - [Геймдизайн](docs/GDD.md) и [технический дизайн](docs/TDD.md)
 - [Дорожная карта](docs/ROADMAP.md), [состояние проекта](docs/PROGRESS.md) и [история этапов](docs/CHANGELOG.md)
+- [Отчёт QA-001 по прототипу 0.0.1](docs/QA_REPORT_v0.0.1.md)
+
+## Повторение сценариев QA-001
+
+После импорта проекта выполните команды ниже в PowerShell, где заданы `$godotExe` и `$projectDir`. Для сравнения контрольных сумм долгий прогон запускается дважды.
+
+```powershell
+foreach ($population in 10,100) {
+    foreach ($repeat in 1,2) {
+        & $godotExe --headless --path $projectDir --script 'res://tests/run_npc_benchmark.gd' -- $population soak
+    }
+}
+& $godotExe --headless --path $projectDir --script 'res://tests/run_npc_benchmark.gd' -- 100 scarce
+& $godotExe --headless --path $projectDir --script 'res://tests/run_npc_benchmark.gd' -- 500 5
+& $godotExe --headless --path $projectDir --script 'res://tests/run_npc_benchmark.gd' -- 1000
+& $godotExe --headless --path $projectDir --script 'res://tests/run_npc_benchmark.gd' -- 10 1 12345
+
+$qaSlot = Join-Path ([IO.Path]::GetTempPath()) ('qa-restart-' + [guid]::NewGuid().ToString('N') + '.json')
+& $godotExe --headless --path $projectDir --script 'res://tests/run_qa_restart.gd' -- write $qaSlot
+& $godotExe --headless --path $projectDir --script 'res://tests/run_qa_restart.gd' -- resume $qaSlot
+& $godotExe --path $projectDir --script 'res://tests/run_qa_gui.gd'
+```
+
+Сценарий `resume` запускает новый процесс и сверяет итог с процессом `write`. Файлы остаются рядом с `$qaSlot` для сравнения. Графический сценарий использует собственный временный слот.

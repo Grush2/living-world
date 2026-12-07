@@ -4,6 +4,8 @@ const SEED: int = 981518787
 const SIZE := Vector2i(128, 128)
 const WARMUP_TICKS: int = 200
 const MEASUREMENT_TICKS: int = 1200
+const SOAK_TICKS: int = 18000
+const AUDIT_INTERVAL: int = 600
 const UPDATES_PER_SECOND: int = 60
 const SPAWN_DIRECTIONS: Array[Vector2i] = [
 	Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
@@ -17,19 +19,29 @@ var _player_id: int
 var _gather_cell: Vector2i
 var _gather_resource: int = -1
 var _save_state: SavedSimulation
+var _audit_initial := PackedFloat64Array()
+var _still_since: Dictionary[int, Array] = {}
+var _audit_memory: Array[int] = []
+var _unauthorized_rejections: int = 0
+var _seed: int = SEED
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100", "500"] or (
-		args.size() == 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save"]
+	if args.is_empty() or args.size() > 3 or args[0] not in ["10", "100", "500", "1000"] or (
+		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce"]
+	) or (
+		args.size() == 3 and not args[2].is_valid_int()
 	):
-		push_error("После -- укажите число NPC (10, 100, 500) и при необходимости 1, 2, 5, gather, legacy или save")
+		push_error("После -- укажите число NPC, при необходимости режим и затем seed")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
+	if args.size() == 3:
+		_seed = args[2].to_int()
+	var mode: String = args[1] if args.size() >= 2 else ""
 	var start_usec: int = Time.get_ticks_usec()
-	var world := WorldGenerator.new().generate(SIZE.x, SIZE.y, SEED)
+	var world := WorldGenerator.new().generate(SIZE.x, SIZE.y, _seed)
 	var world_usec: int = Time.get_ticks_usec() - start_usec
 	start_usec = Time.get_ticks_usec()
 	var resources := ResourceGenerator.new().generate(world)
@@ -40,23 +52,35 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var setup_usec: int = Time.get_ticks_usec() - start_usec
+	var spawn: Vector2i = _hero.get_cell(MovementSystem.TILE_SIZE)
 	var speed: int = 1
 	var delta: float = SimulationCore.TICK_INTERVAL
-	var active_gather: bool = args.size() == 2 and args[1] == "gather"
-	var legacy: bool = args.size() == 2 and args[1] == "legacy"
-	var measure_save: bool = args.size() == 2 and args[1] == "save"
+	var active_gather: bool = mode == "gather"
+	var legacy: bool = mode == "legacy"
+	var measure_save: bool = mode == "save"
+	var soak: bool = mode == "soak"
+	var scarce: bool = mode == "scarce"
+	if scarce:
+		_make_food_scarce(resources)
+	if soak:
+		_audit_initial = _resource_totals()
+		if _audit_initial.is_empty():
+			quit(1)
+			return
+		_simulation.command_resolved.connect(_observe_authority)
 	_behavior.legacy_cadence = legacy
 	if active_gather and not _find_gather_source(resources):
 		push_error("Нет подходящего источника для замера сбора")
 		quit(1)
 		return
-	if args.size() == 2 and not active_gather and not legacy and not measure_save:
-		speed = args[1].to_int()
+	if mode in ["1", "2", "5"]:
+		speed = mode.to_int()
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
 	var ticks_per_update: float = delta * speed / SimulationCore.TICK_INTERVAL
 	var warmup_updates: int = roundi(WARMUP_TICKS / ticks_per_update)
-	var measured_updates: int = roundi(MEASUREMENT_TICKS / ticks_per_update)
+	var measured_ticks: int = SOAK_TICKS if soak else MEASUREMENT_TICKS
+	var measured_updates: int = roundi(measured_ticks / ticks_per_update)
 	for update_index in range(warmup_updates):
 		_behavior.observe_eligibility()
 		_simulation.update(delta)
@@ -66,17 +90,26 @@ func _initialize() -> void:
 	_behavior.collect_samples = true
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
+	var initial_failed_routes: int = _movement.failed_requests
+	var max_debt_ticks: int = 0
 	for index in range(measured_updates):
 		if active_gather and index % 100 == 0:
 			_simulation.enqueue_command(GatherCommand.new(_player_id, _hero.id, _gather_cell, _gather_resource))
+		if soak and index % AUDIT_INTERVAL == 0:
+			_simulation.enqueue_command(MovementCommand.new(_player_id,
+				_behavior.observed_characters[1].id, _hero.position))
 		_behavior.observe_eligibility()
 		start_usec = Time.get_ticks_usec()
 		_simulation.update(delta)
 		samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
+		max_debt_ticks = maxi(max_debt_ticks, _debt_ticks())
+		if soak and (not _watch_tasks() or ((index + 1) % AUDIT_INTERVAL == 0 and not _audit_state())):
+			quit(1)
+			return
 	var decisions: int = _behavior.decisions - initial_decisions
 	var requests: int = _movement.requests - initial_requests
 	_behavior.observe_eligibility()
-	if _simulation.get_current_tick() != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
+	if _simulation.get_current_tick() != WARMUP_TICKS + measured_ticks or decisions <= 0 or requests <= 0:
 		push_error("Нагрузочный сценарий не выполнил необходимое число тиков или не активировал NPC")
 		quit(1)
 		return
@@ -91,18 +124,22 @@ func _initialize() -> void:
 		"physical_memory_bytes": memory_info.get("physical", -1),
 		"godot_static_bytes_end": OS.get_static_memory_usage(),
 		"godot_static_bytes_peak": OS.get_static_memory_peak_usage(),
-		"seed": SEED,
+		"seed": _seed,
 		"size": [SIZE.x, SIZE.y],
+		"spawn_terrain": world.get_terrain(spawn.x, spawn.y),
+		"spawn_biome": world.get_biome(spawn.x, spawn.y),
 		"autonomous_npcs": npc_count,
 		"heroes": 1,
 		"warmup_seconds": WARMUP_TICKS * SimulationCore.TICK_INTERVAL,
-		"measured_seconds": MEASUREMENT_TICKS * SimulationCore.TICK_INTERVAL,
-		"measured_ticks": MEASUREMENT_TICKS,
+		"measured_seconds": measured_ticks * SimulationCore.TICK_INTERVAL,
+		"measured_ticks": measured_ticks,
 		"world_ms": world_usec / 1000.0,
 		"resources_ms": resources_usec / 1000.0,
 		"setup_ms": setup_usec / 1000.0,
 		"decisions": decisions,
 		"route_requests": requests,
+		"failed_route_requests": _movement.failed_requests - initial_failed_routes,
+		"max_debt_ticks": max_debt_ticks,
 		"decision_wait_seconds": _statistics(_behavior.wait_samples),
 		"pending_at_end": _behavior.eligible_since.size(),
 		"pending_max_seconds": _behavior.longest_pending_wait(),
@@ -111,7 +148,7 @@ func _initialize() -> void:
 		"npc_gather_failures": _behavior.gather_failures,
 		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
 	}
-	if args.size() == 1 or active_gather or legacy or measure_save:
+	if mode not in ["1", "2", "5"]:
 		report["tick_ms"] = _statistics(samples)
 	else:
 		report["speed"] = speed
@@ -133,8 +170,102 @@ func _initialize() -> void:
 			quit(1)
 			return
 		report["save"] = save_result
+	if soak:
+		var codec := SimulationSnapshot.new()
+		var snapshot: Dictionary = codec.capture(_save_state)
+		var canonical: String = JSON.stringify(snapshot, "", true, true)
+		if _unauthorized_rejections != measured_updates / AUDIT_INTERVAL or codec.restore(JSON.parse_string(canonical)) == null:
+			push_error("Не прошла проверка полномочий или итогового снимка: " + codec.error)
+			quit(1)
+			return
+		report["soak_sha256"] = canonical.sha256_text()
+		report["checkpoints"] = _audit_memory.size()
+		report["checkpoint_memory_first"] = _audit_memory[0]
+		report["checkpoint_memory_last"] = _audit_memory[-1]
+		report["checkpoint_memory_max"] = _audit_memory.max()
+		report["unauthorized_rejected"] = _unauthorized_rejections
+		report["food_consumed"] = _behavior.food_consumed
 	print(JSON.stringify(report))
 	quit(0)
+
+
+func _make_food_scarce(resources: ResourceData) -> void:
+	for y in range(resources.height):
+		for x in range(resources.width):
+			var amount: float = minf(resources.get_amount(x, y, NpcBehaviorSystem.FOOD), 0.125) if (x + 3 * y) % 17 == 0 else 0.0
+			resources.set_initial_amount(x, y, NpcBehaviorSystem.FOOD, amount)
+
+
+func _debt_ticks() -> int:
+	return floori((_simulation._clock._accumulator + SimulationCore.TICK_ROUNDING_TOLERANCE) / SimulationCore.TICK_INTERVAL)
+
+
+func _observe_authority(_sequence: int, _player: int, accepted: bool, _reason: String, _tick: int) -> void:
+	if not accepted:
+		_unauthorized_rejections += 1
+
+
+func _resource_totals() -> PackedFloat64Array:
+	var totals := PackedFloat64Array()
+	totals.resize(ResourceData.RESOURCE_COUNT)
+	var resources: ResourceData = _save_state.resources
+	for index in range(resources.amounts.size()):
+		var amount: float = resources.amounts[index]
+		if not is_finite(amount) or amount < 0.0 or amount > resources.capacities[index]:
+			push_error("Некорректный запас клетки")
+			return PackedFloat64Array()
+		totals[index % ResourceData.RESOURCE_COUNT] += amount
+	for character in _save_state.registry.get_all_characters():
+		var stock: Dictionary[int, float] = character.inventory.get_contents()
+		for id in stock:
+			if not ResourceData.is_valid_resource(id) or not is_finite(stock[id]) or stock[id] <= 0.0:
+				push_error("Некорректный запас персонажа")
+				return PackedFloat64Array()
+			totals[id] += stock[id]
+	return totals
+
+
+func _audit_state() -> bool:
+	var totals: PackedFloat64Array = _resource_totals()
+	if totals.is_empty():
+		return false
+	totals[NpcBehaviorSystem.FOOD] += _behavior.food_consumed
+	for index in range(totals.size()):
+		if absf(totals[index] - _audit_initial[index]) > 0.000001:
+			push_error("Баланс ресурса не сошёлся: %d" % index)
+			return false
+	var ids: Dictionary[int, bool] = {}
+	for character in _save_state.registry.get_all_characters():
+		if character.id <= 0 or ids.has(character.id) or _save_state.registry.get_character(character.id) != character:
+			push_error("Повреждён идентификатор персонажа")
+			return false
+		ids[character.id] = true
+		for value in character.needs.values:
+			if not is_finite(value) or value < 0.0 or value > 100.0:
+				push_error("Некорректная потребность")
+				return false
+	if _hero != _save_state.players.get_controlled_character(_player_id) or _behavior._jobs.has(_hero.id):
+		push_error("Нарушена принадлежность героя")
+		return false
+	_audit_memory.append(OS.get_static_memory_usage())
+	return true
+
+
+func _watch_tasks() -> bool:
+	for character in _behavior.observed_characters:
+		var job: NpcBehaviorSystem.ActiveJob = _behavior._jobs.get(character.id)
+		if job == null:
+			_still_since.erase(character.id)
+			continue
+		var signature: Array = [job.get_instance_id(), character.position, job.remaining,
+			_save_state.commands.action_queue.get_gather_text(character.id)]
+		var previous: Array = _still_since.get(character.id, [])
+		if previous.is_empty() or previous[0] != signature:
+			_still_since[character.id] = [signature, _simulation.get_current_tick()]
+		elif _simulation.get_current_tick() - int(previous[1]) > 150:
+			push_error("Действие без прогресса более 15 игровых секунд: NPC #%d" % character.id)
+			return false
+	return true
 
 
 func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
@@ -146,7 +277,7 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	if cells.size() != npc_count + 1:
 		return false
 	var registry := CharacterRegistry.new()
-	var generator := CharacterGenerator.new(SEED ^ 86420)
+	var generator := CharacterGenerator.new(_seed ^ 86420)
 	for cell in cells:
 		generator.generate_character(registry, cell)
 	var players := PlayerManager.new(registry)
@@ -157,8 +288,8 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 		return false
 	_movement = ObservedMovement.new(world, registry)
 	var commands := CommandProcessor.new(players, _movement, resources)
-	var needs := NeedsSystem.new(registry, _movement, SEED)
-	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, commands.action_queue, SEED)
+	var needs := NeedsSystem.new(registry, _movement, _seed)
+	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, commands.action_queue, _seed)
 	_behavior.observed_characters = registry.get_living_characters()
 	_simulation = SimulationRunner.new(commands, needs, _behavior)
 	_save_state = SavedSimulation.new()
@@ -255,10 +386,14 @@ func _statistics(samples: PackedFloat64Array) -> Dictionary:
 
 class ObservedMovement extends PathMovementSystem:
 	var requests: int = 0
+	var failed_requests: int = 0
 
 	func set_target(character_id: int, target: Vector2) -> bool:
 		requests += 1
-		return super.set_target(character_id, target)
+		var accepted: bool = super.set_target(character_id, target)
+		if not accepted:
+			failed_requests += 1
+		return accepted
 
 
 class ObservedBehavior extends NpcBehaviorSystem:
@@ -271,8 +406,14 @@ class ObservedBehavior extends NpcBehaviorSystem:
 	var gather_durations := PackedFloat64Array()
 	var gather_successes: int = 0
 	var gather_failures: int = 0
+	var food_consumed: float = 0.0
 	var _scan: int = 0
 	var _gather_started: Dictionary[int, int] = {}
+
+	func _eat(character: CharacterData) -> void:
+		var before: float = character.inventory.get_amount(FOOD)
+		super._eat(character)
+		food_consumed += before - character.inventory.get_amount(FOOD)
 
 	func _schedule_decisions() -> void:
 		_scan += 1
