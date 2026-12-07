@@ -234,7 +234,9 @@ class Fixture:
 		var commands := CommandProcessor.new(players, movement, resources)
 		actions = commands.action_queue
 		var needs := NeedsSystem.new(registry, movement, world.world_seed)
-		var behavior := NpcBehaviorSystem.new(world, resources, registry, players, movement, world.world_seed)
+		var behavior := NpcBehaviorSystem.new(
+			world, resources, registry, players, movement, actions, world.world_seed
+		)
 		runner = SimulationRunner.new(commands, needs, behavior)
 		runner.command_resolved.connect(_on_result)
 		actions.action_failed.connect(_on_error)

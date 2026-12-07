@@ -14,6 +14,12 @@ func run() -> bool:
 
 	_test_utility_ai()
 	_test_behavior_system()
+	_test_food_inventory_and_routes()
+	_test_reserve_and_competition()
+	_test_task_cancellation()
+	_test_scheduler_and_time()
+	_test_meal_in_needs_inspector()
+	_test_meal_on_needs_update_tick()
 
 	print("")
 	print("Пройдено: ", passed)
@@ -188,12 +194,14 @@ func _test_behavior_system() -> void:
 		registry
 	)
 
+	var commands := CommandProcessor.new(manager, movement, resources)
 	var ai := NpcBehaviorSystem.new(
 		world,
 		resources,
 		registry,
 		manager,
 		movement,
+		commands.action_queue,
 		12345
 	)
 
@@ -231,7 +239,7 @@ func _test_behavior_system() -> void:
 		2.0
 	)
 
-	ai.update(1.0)
+	_advance(ai, commands, 1)
 
 	# Тест 10. AI не управляет героем.
 	_check(
@@ -243,8 +251,8 @@ func _test_behavior_system() -> void:
 	# Тест 11. NPC выбирает пищу.
 	_check(
 		ai.get_current_action(hungry_npc.id) == NpcUtilityAI.Action.FORAGE
-		and hungry_npc.activity == CharacterData.Activity.EATING,
-		"Начало приёма пищи"
+		and commands.action_queue.get_gather_text(hungry_npc.id) == "Сбор растений — 0%",
+		"Начало сбора перед приёмом пищи"
 	)
 
 	# Тест 12. Усталый NPC начинает отдых.
@@ -254,79 +262,41 @@ func _test_behavior_system() -> void:
 		"Начало отдыха"
 	)
 
-	ai.update(1.0)
-
-	# Тест 13. Пища не расходуется
-	# до завершения действия.
+	# Тест 13. До завершения сбора запасы карты и сытость прежние.
+	_advance(ai, commands, GatherSystem.CYCLE_TICKS - 1)
 	_check(
-		_close(
-			resources.get_amount(
-				food_cell.x,
-				food_cell.y,
-				ResourceData.ResourceType.WILD_FOOD
-			),
-			2.0
-		)
-		and _close(
-			hungry_npc.needs.get_value(satiety),
-			10.0
-		),
-		"Длительность приёма пищи"
+		resources.get_amount(food_cell.x, food_cell.y, NpcBehaviorSystem.FOOD) == 2.0
+		and hungry_npc.inventory.is_empty()
+		and _close(hungry_npc.needs.get_value(satiety), 10.0),
+		"Сбор выдерживает длительность действия"
 	)
 
 	# Тест 14. Отдых восстанавливает бодрость.
 	_check(
-		_close(
-			tired_npc.needs.get_value(energy),
-			10.0 + NpcBehaviorSystem.REST_RECOVERY_RATE
-		),
+		_close(tired_npc.needs.get_value(energy), 10.0 + NpcBehaviorSystem.REST_RECOVERY_RATE),
 		"Восстановление бодрости"
 	)
 
-	ai.update(1.0)
-
-	# Тест 15. Пища реально расходуется.
+	# Тест 15. Пища из отдельной порции сначала попадает в инвентарь.
+	_advance(ai, commands, 1)
+	var gathered: bool = hungry_npc.inventory.get_amount(NpcBehaviorSystem.FOOD) == 1.0
+	_advance(ai, commands, 20)
 	_check(
-		_close(
-			resources.get_amount(
-				food_cell.x,
-				food_cell.y,
-				ResourceData.ResourceType.WILD_FOOD
-			),
-			1.0
-		)
-		and _close(
-			hungry_npc.needs.get_value(satiety),
-			10.0 + NpcBehaviorSystem.FOOD_SATIETY
-		),
-		"Потребление реального ресурса"
+		gathered and hungry_npc.inventory.is_empty()
+		and resources.get_amount(food_cell.x, food_cell.y, NpcBehaviorSystem.FOOD) == 1.0
+		and _close(hungry_npc.needs.get_value(satiety), 10.0 + NpcBehaviorSystem.FOOD_SATIETY),
+		"Потребление реального ресурса из инвентаря"
 	)
 
-	# Тест 16. Если пища исчезла до завершения
-	# действия, сытость не восстанавливается.
-	resources.extract(
-		food_cell.x,
-		food_cell.y,
-		ResourceData.ResourceType.WILD_FOOD,
-		100.0
-	)
-
-	var before: float = hungry_npc.needs.get_value(
-		satiety
-	)
-
-	ai.update(2.0)
-
+	# Тест 16. Убираем ресурс из уже начатого приёма пищи.
+	_advance(ai, commands, GatherSystem.CYCLE_TICKS + 1)
+	var eating: bool = hungry_npc.activity == CharacterData.Activity.EATING
+	hungry_npc.inventory.remove(NpcBehaviorSystem.FOOD, 1.0)
+	var before: float = hungry_npc.needs.get_value(satiety)
+	_advance(ai, commands, 20)
 	_check(
-		_close(
-			hungry_npc.needs.get_value(satiety),
-			before
-		)
-		and resources.get_amount(
-			food_cell.x,
-			food_cell.y,
-			ResourceData.ResourceType.WILD_FOOD
-		) == 0.0,
+		eating and _close(hungry_npc.needs.get_value(satiety), before)
+		and resources.get_amount(food_cell.x, food_cell.y, NpcBehaviorSystem.FOOD) == 0.0,
 		"Защита от получения несуществующей пищи"
 	)
 
@@ -341,12 +311,288 @@ func _test_behavior_system() -> void:
 	# Тест 18. Мёртвые NPC не принимают решения.
 	tired_npc.die()
 
-	ai.update(1.0)
+	_advance(ai, commands, 1)
 
 	_check(
 		ai.get_current_action(tired_npc.id) == NpcUtilityAI.Action.IDLE,
 		"Удаление действия после смерти"
 	)
+
+
+func _advance(ai: NpcBehaviorSystem, commands: CommandProcessor, ticks: int) -> void:
+	for tick in range(ticks):
+		ai.update(SimulationCore.TICK_INTERVAL)
+		commands.movement_system.update(SimulationCore.TICK_INTERVAL)
+		commands.update()
+
+
+func _test_food_inventory_and_routes() -> void:
+	var game := FoodFixture.new()
+	var npc: CharacterData = game.npcs[0]
+	npc.inventory.add(NpcBehaviorSystem.FOOD, 0.375)
+	game.stock(game.home, 2.0)
+	game.step()
+	_check(npc.activity == CharacterData.Activity.EATING and not game.movement.is_moving(npc.id)
+		and game.food(game.home) == 2.0, "NPC использует личный запас до поиска источника")
+	game.step(19)
+	var before: float = npc.needs.get_value(CharacterNeeds.Need.SATIETY)
+	game.step()
+	_check(npc.inventory.is_empty() and _close(npc.needs.get_value(CharacterNeeds.Need.SATIETY) - before,
+		0.375 * NpcBehaviorSystem.FOOD_SATIETY) and game.food(game.home) == 2.0,
+		"Дробная порция списывается из инвентаря и пропорционально восстанавливает сытость")
+
+	game = FoodFixture.new()
+	npc = game.npcs[0]
+	var blocked := Vector2i(5, 4)
+	var reachable := Vector2i(0, 4)
+	game.stock(blocked, 4.0)
+	game.stock(reachable, 1.0)
+	game.step()
+	_check(game.movement.get_target(npc.id) == GatherSystem.cell_center(reachable)
+		and game.ai.get_activity_text(npc.id) == "Движение к источнику",
+		"Ближайшая изолированная клетка не блокирует достижимую альтернативу")
+	game.step(45)
+	_check(game.food(reachable) == 0.0 and game.food(blocked) == 4.0
+		and npc.inventory.get_amount(NpcBehaviorSystem.FOOD) == 1.0
+		and npc.activity == CharacterData.Activity.EATING, "После маршрута и сбора NPC начинает есть без повторного решения")
+
+	game = FoodFixture.new()
+	npc = game.npcs[0]
+	for y in range(1, 8):
+		game.stock(Vector2i(5, y), 1.0)
+	game.stock(reachable, 1.0)
+	_check(not game.ai._try_gather_food(npc, 1.0)
+		and game.ai._food_search[npc.id].unreachable.size() == NpcBehaviorSystem.MAX_FOOD_ROUTE_ATTEMPTS,
+		"Поиск останавливается после ограниченного числа недостижимых кандидатов")
+	_check(game.ai._try_gather_food(npc, 1.0)
+		and game.movement.get_target(npc.id) == GatherSystem.cell_center(reachable),
+		"Следующий поиск пропускает известные недостижимые цели из той же клетки")
+
+
+func _test_reserve_and_competition() -> void:
+	var game := FoodFixture.new()
+	var npc: CharacterData = game.npcs[0]
+	npc.needs.set_value(CharacterNeeds.Need.SATIETY, 100.0)
+	npc.personality.set_value(CharacterPersonality.Trait.CURIOSITY, -100.0)
+	npc.inventory.add(NpcBehaviorSystem.FOOD, 1.7)
+	game.stock(game.home, 6.31)
+	game.step(21)
+	var reserve: float = npc.inventory.get_amount(NpcBehaviorSystem.FOOD)
+	_check(reserve <= NpcBehaviorSystem.FOOD_RESERVE_TARGET and _close(reserve, 2.0)
+		and npc.inventory.get_contents().size() == 1,
+		"Сбор про запас ограничивает дробную порцию и хранит только пищу")
+	game.step(30)
+	_check(_close(npc.inventory.get_amount(NpcBehaviorSystem.FOOD), reserve),
+		"Заполненный запас не ведёт к постоянному сбору")
+
+	game = FoodFixture.new(2)
+	game.hero.position = GatherSystem.cell_center(game.home)
+	game.stock(game.home, 2.25)
+	game.runner.enqueue_command(GatherCommand.new(game.player.id, game.hero.id, game.home, NpcBehaviorSystem.FOOD))
+	game.step(21)
+	var total: float = game.hero.inventory.get_amount(NpcBehaviorSystem.FOOD)
+	for contestant in game.npcs:
+		total += contestant.inventory.get_amount(NpcBehaviorSystem.FOOD)
+	_check(game.food(game.home) == 0.0 and total == 2.25 and game.hero.inventory.get_amount(NpcBehaviorSystem.FOOD) == 1.0
+		and game.npcs[1].inventory.get_amount(NpcBehaviorSystem.FOOD) == 0.25,
+		"Герой и два NPC делят остаток через одну очередь без дублирования")
+
+	game = FoodFixture.new(2)
+	game.stock(game.home, 1.0)
+	game.step(21)
+	_check(game.npcs[1].inventory.is_empty() and game.food(game.home) == 0.0
+		and game.ai.get_activity_text(game.npcs[1].id).contains("Источник исчерпан"),
+		"NPC получает причину отказа, когда соперник забирает последнюю порцию")
+
+
+func _test_task_cancellation() -> void:
+	var game := FoodFixture.new()
+	var npc: CharacterData = game.npcs[0]
+	game.stock(game.home, 1.0)
+	game.step(4)
+	_check(game.queue.get_action_count(npc.id) == 1 and npc.activity != CharacterData.Activity.EATING
+		and not game.movement.is_moving(npc.id), "Сбор не запускает параллельное питание или исследование")
+	game.players.assign_character(game.player.id, npc.id)
+	game.step(25)
+	_check(game.queue.get_action_count(npc.id) == 0 and npc.inventory.is_empty()
+		and game.ai.get_current_action(npc.id) == NpcUtilityAI.Action.IDLE and game.food(game.home) == 1.0,
+		"Назначение NPC героем отменяет сбор и отключает автономное управление")
+
+	game = FoodFixture.new()
+	npc = game.npcs[0]
+	npc.inventory.add(NpcBehaviorSystem.FOOD, 1.0)
+	game.step(3)
+	var before: float = npc.needs.get_value(CharacterNeeds.Need.SATIETY)
+	npc.die()
+	game.step(25)
+	_check(npc.inventory.get_amount(NpcBehaviorSystem.FOOD) == 1.0
+		and npc.needs.get_value(CharacterNeeds.Need.SATIETY) == before,
+		"Смерть отменяет начатый приём пищи")
+
+	game = FoodFixture.new()
+	npc = game.npcs[0]
+	game.stock(game.home, 1.0)
+	game.step(4)
+	npc.die()
+	game.step(GatherSystem.CYCLE_TICKS)
+	_check(npc.inventory.is_empty() and game.food(game.home) == 1.0 and game.queue.get_action_count(npc.id) == 0,
+		"Смерть NPC отменяет незавершённый сбор без списания")
+
+
+func _test_scheduler_and_time() -> void:
+	var game := FoodFixture.new(100)
+	for npc in game.npcs:
+		npc.needs.set_value(CharacterNeeds.Need.ENERGY, 5.0)
+	game.step(ceili(100.0 / NpcBehaviorSystem.DECISIONS_PER_TICK))
+	var resting: int = 0
+	for npc in game.npcs:
+		resting += int(npc.activity == CharacterData.Activity.SLEEPING)
+	_check(resting == 100, "Круговой бюджет обслуживает всех 100 готовых NPC за один обход")
+
+	var normal := FoodFixture.new(2)
+	var fast := FoodFixture.new(2)
+	for fixture: FoodFixture in [normal, fast]:
+		fixture.stock(fixture.home, 2.25)
+		fixture.step(8)
+		fixture.runner.set_paused(true)
+		fixture.step(60)
+	_check(fast.runner.get_current_tick() == 8 and fast.food(fast.home) == 2.25
+		and fast.ai.get_activity_text(fast.npcs[0].id) == "Сбор растений — 35%",
+		"Пауза сохраняет прогресс автономного сбора")
+	normal.runner.set_paused(false)
+	normal.step(50)
+	fast.runner.set_paused(false)
+	fast.runner.set_speed(5.0)
+	fast.step(10)
+	_check(normal.snapshot() == fast.snapshot(), "Сбор, еда и потребности воспроизводятся при ускорении")
+
+
+func _test_meal_in_needs_inspector() -> void:
+	const SATIETY: int = CharacterNeeds.Need.SATIETY
+	const FOOD: int = NpcBehaviorSystem.FOOD
+	for speed: int in [1, 2, 5]:
+		var game := FoodFixture.new()
+		var npc: CharacterData = game.npcs[0]
+		var amount: float = 0.375 if speed == 2 else 1.0
+		game.stock(game.home, amount)
+		var renderer := CharacterRenderer.new()
+		var character_inspector := CharacterInspector.new()
+		character_inspector._create_interface()
+		character_inspector.setup(renderer, game.players, game.player.id)
+		character_inspector.set_behavior_system(game.ai)
+		character_inspector.show_player_character()
+		var inspector := NeedsInspector.new()
+		inspector.setup(game.needs_system, game.registry, game.players, game.player.id, null, character_inspector)
+		inspector._toggle_panel()
+		var npc_index: int = inspector._character_ids.find(npc.id)
+		inspector._character_selector.select(npc_index)
+		inspector._character_selector.item_selected.emit(npc_index)
+		inspector._toggle_panel()
+		inspector._toggle_panel()
+		var selection_kept: bool = inspector._character_ids[inspector._character_selector.selected] == npc.id
+		_check(selection_kept, "F4 повторно открывает выбранного NPC на ×%d" % speed)
+
+		game.runner.set_speed(speed)
+		var meal: Array[float] = []
+		var last: Array[float] = [npc.inventory.get_amount(FOOD), npc.needs.get_value(SATIETY)]
+		game.runner.tick_completed.connect(func(_tick: int) -> void:
+			var food: float = npc.inventory.get_amount(FOOD)
+			var satiety: float = npc.needs.get_value(SATIETY)
+			if food < last[0] and meal.is_empty():
+				meal.assign([last[0], food, last[1], satiety])
+			last.assign([food, satiety])
+		)
+		game.step(ceili(25.0 / speed))
+		inspector._process(NeedsInspector.REFRESH_INTERVAL)
+		_check(game.food(game.home) == 0.0 and npc.inventory.get_amount(FOOD) == amount
+			and inspector._activity_label.text == "Действие: Приём пищи",
+			"Сбор зачислен перед приёмом пищи и виден в F4 на ×%d" % speed)
+		if speed == 5:
+			npc.needs.set_value(SATIETY, 95.0)
+		game.step(ceili(20.0 / speed))
+		inspector._process(NeedsInspector.REFRESH_INTERVAL)
+		_check(meal.size() == 4 and meal[0] == amount and meal[1] == 0.0
+			and _close(meal[3], minf(100.0, meal[2] + amount * 35.0)),
+			"Реальный тик списывает пищу и восстанавливает сытость на ×%d" % speed)
+		var visible_satiety: float = inspector._bars[SATIETY].value
+		_check(absf(visible_satiety - npc.needs.get_value(SATIETY)) <= 0.1
+			and absf(visible_satiety - game.hero.needs.get_value(SATIETY)) > 1.0,
+			"После еды F4 показывает сытость наблюдаемого NPC на ×%d" % speed)
+		inspector.free()
+		character_inspector.free()
+		renderer.free()
+
+
+func _test_meal_on_needs_update_tick() -> void:
+	const SATIETY: int = CharacterNeeds.Need.SATIETY
+	var game := FoodFixture.new()
+	var npc: CharacterData = game.npcs[0]
+	var owner := game.players.create_player()
+	game.players.assign_character(owner.id, npc.id)
+	game.stock(game.home, 1.0)
+	game.step(9)
+	game.players.release_character(owner.id)
+	game.step(40)
+	var before: float = npc.needs.get_value(SATIETY)
+	game.step()
+	_check(game.runner.get_current_tick() == 50 and npc.inventory.is_empty()
+		and _close(npc.needs.get_value(SATIETY), before - CharacterNeeds.HUNGER_RATE + 35.0),
+		"На общем тике расход потребности и восстановление от еды применяются вместе")
+
+
+class FoodFixture:
+	var world := WorldData.new(12, 12, 42)
+	var resources := ResourceData.new(12, 12)
+	var registry := CharacterRegistry.new()
+	var players := PlayerManager.new(registry)
+	var player: PlayerData
+	var hero: CharacterData
+	var npcs: Array[CharacterData] = []
+	var home := Vector2i(3, 4)
+	var movement: PathMovementSystem
+	var queue: ActionQueueSystem
+	var ai: NpcBehaviorSystem
+	var runner: SimulationRunner
+	var needs_system: NeedsSystem
+
+	func _init(count: int = 1) -> void:
+		world.terrain.fill(WorldData.Terrain.PLAINS)
+		for y in range(world.height):
+			world.terrain[world.get_index(4, y)] = WorldData.Terrain.DEEP_WATER
+		hero = registry.create_character()
+		hero.position = GatherSystem.cell_center(Vector2i(10, 4))
+		player = players.create_player()
+		players.assign_character(player.id, hero.id)
+		for index in range(count):
+			var npc := registry.create_character()
+			npc.position = GatherSystem.cell_center(home)
+			npcs.append(npc)
+		movement = PathMovementSystem.new(world, registry)
+		var commands := CommandProcessor.new(players, movement, resources)
+		queue = commands.action_queue
+		needs_system = NeedsSystem.new(registry, movement, world.world_seed)
+		for npc in npcs:
+			npc.needs.set_value(CharacterNeeds.Need.ENERGY, 100.0)
+			npc.needs.set_value(CharacterNeeds.Need.SATIETY, 10.0)
+		ai = NpcBehaviorSystem.new(world, resources, registry, players, movement, queue, 42)
+		runner = SimulationRunner.new(commands, needs_system, ai)
+
+	func step(ticks: int = 1) -> void:
+		for tick in range(ticks):
+			runner.update(SimulationCore.TICK_INTERVAL)
+
+	func stock(cell: Vector2i, amount: float) -> void:
+		resources.set_initial_amount(cell.x, cell.y, NpcBehaviorSystem.FOOD, amount)
+
+	func food(cell: Vector2i) -> float:
+		return resources.get_amount(cell.x, cell.y, NpcBehaviorSystem.FOOD)
+
+	func snapshot() -> Array:
+		var states: Array[Array] = []
+		for npc in npcs:
+			states.append([npc.position, npc.activity, npc.inventory.get_contents(),
+				npc.needs.get_value(CharacterNeeds.Need.SATIETY), ai.get_activity_text(npc.id)])
+		return [runner.get_current_tick(), resources.amounts, states]
 
 
 func _close(a: float, b: float) -> bool:

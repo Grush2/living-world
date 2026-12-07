@@ -149,6 +149,7 @@ func _test_rejections() -> void:
 	game = Fixture.new()
 	var previous_owner: int = game.runner.enqueue_command(game.move(FIRST_TARGET))
 	game.players.assign_character(game.player.id, game.replacement.id)
+	game.players.assign_character(game.players.get_character_owner(game.other.id), game.hero.id)
 	game.runner.update(STEP)
 	_check(game.results.has([previous_owner, false, "Игрок не управляет этим персонажем", 1])
 		and game.targets().is_empty(), "Смена героя учитывается после приёма команды")
@@ -272,7 +273,7 @@ class Fixture:
 		commands = TracedCommands.new(players, movement)
 		needs = TracedNeeds.new(_registry, movement, world.world_seed)
 		var behavior := TracedBehavior.new(
-			world, _resources, _registry, players, movement, world.world_seed
+			world, _resources, _registry, players, movement, commands.action_queue, world.world_seed
 		)
 		movement.trace = trace
 		commands.trace = trace

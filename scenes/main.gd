@@ -349,6 +349,7 @@ func _create_npc_behavior_system() -> void:
 		character_registry,
 		player_manager,
 		movement_system,
+		command_processor.action_queue,
 		world.world_seed,
 		OS.is_debug_build()
 	)

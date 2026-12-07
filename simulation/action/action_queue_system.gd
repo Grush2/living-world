@@ -3,8 +3,10 @@ extends RefCounted
 
 signal queue_changed(character_id: int)
 signal action_failed(character_id: int, reason: String)
+signal gather_finished(character_id: int, reason: String)
 
 const MAX_ACTIONS: int = 32
+const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 
 var movement_system: MovementSystem
 var gathering: GatherSystem
@@ -50,23 +52,29 @@ func append_target(character: CharacterData, target: Vector2) -> bool:
 	return true
 
 
-func submit_gather(character: CharacterData, cell: Vector2i, resource_type: int, append: bool) -> String:
+func submit_gather(
+	character: CharacterData, cell: Vector2i, resource_type: int, append: bool,
+	limit: float = GatherSystem.MAX_AMOUNT
+) -> String:
 	if character == null or not character.is_alive:
 		return "Персонаж мёртв"
 	if gathering == null:
 		return "Сбор ресурсов недоступен"
+	if not is_finite(limit) or limit <= 0.0:
+		return "Недопустимый объём сбора"
 	var error: String = gathering.validate(cell, resource_type)
 	if not error.is_empty():
 		return error
 	var action := CharacterAction.new(CharacterAction.ActionType.GATHER, GatherSystem.cell_center(cell))
 	action.source_cell = cell
 	action.resource_type = resource_type
+	action.gather_limit = minf(limit, GatherSystem.MAX_AMOUNT)
 
 	if append and get_action_count(character.id) > 0:
 		if get_action_count(character.id) >= MAX_ACTIONS:
 			return "Очередь действий переполнена"
 		if not _can_plan(character, action.target_position):
-			return "Нет маршрута к источнику"
+			return NO_GATHER_ROUTE
 		_append(character, action)
 		return ""
 
@@ -105,7 +113,7 @@ func _start_gather(pending: PendingQueue, action: CharacterAction) -> String:
 	var character: CharacterData = pending.character
 	if character.position.distance_to(action.target_position) > GatherSystem.ARRIVAL_DISTANCE:
 		if not movement_system.set_target(character.id, action.target_position):
-			return "Нет маршрута к источнику"
+			return NO_GATHER_ROUTE
 	else:
 		movement_system.stop_character(character.id)
 	pending.gather_action = action
@@ -184,13 +192,14 @@ func update() -> void:
 			continue
 		if pending.gather_action != null:
 			var error: String = gathering.advance(pending.character, pending.gather_action)
-			if not error.is_empty():
-				pending.gather_action = null
-				action_failed.emit(character_id, error)
-			elif pending.gather_action.phase != CharacterAction.Phase.COMPLETED:
+			if error.is_empty() and pending.gather_action.phase != CharacterAction.Phase.COMPLETED:
 				continue
-			else:
-				pending.gather_action = null
+			pending.gather_action = null
+			_advance_queue(character_id, pending)
+			if not error.is_empty():
+				action_failed.emit(character_id, error)
+			gather_finished.emit(character_id, error)
+			continue
 		elif movement_system.is_moving(character_id):
 			continue
 		elif pending.character.position.distance_to(pending.expected_target) > GatherSystem.ARRIVAL_DISTANCE:
@@ -224,7 +233,10 @@ func _advance_queue(character_id: int, pending: PendingQueue) -> void:
 
 func _on_movement_blocked(character_id: int) -> void:
 	var pending: PendingQueue = _pending.get(character_id)
-	if pending != null and pending.gather_action != null:
-		action_failed.emit(character_id, "Маршрут к источнику заблокирован")
+	var was_gathering: bool = pending != null and pending.gather_action != null
 	_discard(character_id)
+	if was_gathering:
+		var error: String = "Маршрут к источнику заблокирован"
+		action_failed.emit(character_id, error)
+		gather_finished.emit(character_id, error)
 	queue_changed.emit(character_id)

@@ -199,6 +199,11 @@ func collect_into(cell: Vector2i, resource_type: int, maximum: float, inventory:
 	# Считаем списание по фактическому Float32, который будет записан в карту.
 	var rounded := PackedFloat32Array([maxf(before - maximum, 0.0)])
 	var after: float = rounded[0]
+	if before - after > maximum:
+		# Округление вниз могло списать больше лимита. Берём следующее значение Float32.
+		var bits := rounded.to_byte_array()
+		bits.encode_u32(0, bits.decode_u32(0) + 1)
+		after = bits.decode_float(0)
 	var debit: float = before - after
 	if debit <= 0.0 or debit > maximum or not inventory.add(resource_type, debit):
 		return 0.0

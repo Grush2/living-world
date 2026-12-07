@@ -2,6 +2,8 @@
 class_name PlayerManager
 extends RefCounted
 
+signal character_owner_changed(character_id: int)
+
 # Реестр жителей мира
 var registry: CharacterRegistry
 
@@ -94,6 +96,10 @@ func assign_character(
 
 		return false
 
+	var previous_id: int = player.controlled_character_id
+	if previous_id == character_id:
+		return true
+
 	# Убираем предыдущую привязку
 	if player.has_character():
 
@@ -105,6 +111,9 @@ func assign_character(
 	player.controlled_character_id = character_id
 
 	_character_owners[character_id] = player_id
+	if previous_id != -1:
+		character_owner_changed.emit(previous_id)
+	character_owner_changed.emit(character_id)
 
 	return true
 
@@ -197,10 +206,10 @@ func release_character(
 
 		return false
 
-	_character_owners.erase(
-		player.controlled_character_id
-	)
+	var previous_id: int = player.controlled_character_id
+	_character_owners.erase(previous_id)
 
 	player.controlled_character_id = -1
+	character_owner_changed.emit(previous_id)
 
 	return true

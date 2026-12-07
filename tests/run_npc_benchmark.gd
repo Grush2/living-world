@@ -20,10 +20,10 @@ var _gather_resource: int = -1
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100"] or (
-		args.size() == 2 and args[1] not in ["1", "2", "5", "gather"]
+	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100", "500"] or (
+		args.size() == 2 and args[1] not in ["1", "2", "5", "gather", "legacy"]
 	):
-		push_error("После -- укажите число NPC (10 или 100) и, при необходимости, скорость (1, 2, 5) или gather")
+		push_error("После -- укажите число NPC (10, 100, 500) и при необходимости 1, 2, 5, gather или legacy")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
@@ -42,11 +42,13 @@ func _initialize() -> void:
 	var speed: int = 1
 	var delta: float = SimulationCore.TICK_INTERVAL
 	var active_gather: bool = args.size() == 2 and args[1] == "gather"
+	var legacy: bool = args.size() == 2 and args[1] == "legacy"
+	_behavior.legacy_cadence = legacy
 	if active_gather and not _find_gather_source(resources):
 		push_error("Нет подходящего источника для замера сбора")
 		quit(1)
 		return
-	if args.size() == 2 and not active_gather:
+	if args.size() == 2 and not active_gather and not legacy:
 		speed = args[1].to_int()
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
@@ -54,6 +56,7 @@ func _initialize() -> void:
 	var warmup_updates: int = roundi(WARMUP_TICKS / ticks_per_update)
 	var measured_updates: int = roundi(MEASUREMENT_TICKS / ticks_per_update)
 	for update_index in range(warmup_updates):
+		_behavior.observe_eligibility()
 		_simulation.update(delta)
 
 	var samples := PackedFloat64Array()
@@ -64,11 +67,13 @@ func _initialize() -> void:
 	for index in range(measured_updates):
 		if active_gather and index % 100 == 0:
 			_simulation.enqueue_command(GatherCommand.new(_player_id, _hero.id, _gather_cell, _gather_resource))
+		_behavior.observe_eligibility()
 		start_usec = Time.get_ticks_usec()
 		_simulation.update(delta)
 		samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
 	var decisions: int = _behavior.decisions - initial_decisions
 	var requests: int = _movement.requests - initial_requests
+	_behavior.observe_eligibility()
 	if _simulation.get_current_tick() != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
 		push_error("Нагрузочный сценарий не выполнил необходимое число тиков или не активировал NPC")
 		quit(1)
@@ -99,8 +104,12 @@ func _initialize() -> void:
 		"decision_wait_seconds": _statistics(_behavior.wait_samples),
 		"pending_at_end": _behavior.eligible_since.size(),
 		"pending_max_seconds": _behavior.longest_pending_wait(),
+		"scheduler": "legacy" if legacy else "per_tick",
+		"npc_gather_successes": _behavior.gather_successes,
+		"npc_gather_failures": _behavior.gather_failures,
+		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
 	}
-	if args.size() == 1 or active_gather:
+	if args.size() == 1 or active_gather or legacy:
 		report["tick_ms"] = _statistics(samples)
 	else:
 		report["speed"] = speed
@@ -141,7 +150,8 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	_movement = ObservedMovement.new(world, registry)
 	var commands := CommandProcessor.new(players, _movement, resources)
 	var needs := NeedsSystem.new(registry, _movement, SEED)
-	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, SEED, false)
+	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, commands.action_queue, SEED)
+	_behavior.observed_characters = registry.get_living_characters()
 	_simulation = SimulationRunner.new(commands, needs, _behavior)
 	return true
 
@@ -208,30 +218,58 @@ class ObservedMovement extends PathMovementSystem:
 class ObservedBehavior extends NpcBehaviorSystem:
 	var decisions: int = 0
 	var collect_samples: bool = false
+	var legacy_cadence: bool = false
+	var observed_characters: Array[CharacterData] = []
 	var eligible_since: Dictionary[int, int] = {}
 	var wait_samples := PackedFloat64Array()
+	var gather_durations := PackedFloat64Array()
+	var gather_successes: int = 0
+	var gather_failures: int = 0
 	var _scan: int = 0
+	var _gather_started: Dictionary[int, int] = {}
 
 	func _schedule_decisions() -> void:
 		_scan += 1
-		for character in character_registry.get_living_characters():
+		if not legacy_cadence:
+			super._schedule_decisions()
+		elif _scan % 10 == 0:
+			_run_decisions(4, observed_characters.size())
+
+	func observe_eligibility() -> void:
+		for character in observed_characters:
 			var id: int = character.id
-			if _can_control_npc(character) and not _jobs.has(id) and not movement_system.is_moving(id):
+			if can_schedule(character):
 				if not eligible_since.has(id):
-					eligible_since[id] = _scan
+					eligible_since[id] = _scan + 1
 			else:
 				eligible_since.erase(id)
-		super._schedule_decisions()
 
 	func _decide(character: CharacterData) -> void:
 		decisions += 1
 		if collect_samples:
-			wait_samples.append((_scan - eligible_since[character.id]) * UPDATE_INTERVAL)
+			wait_samples.append((_scan - eligible_since.get(character.id, _scan)) * SimulationCore.TICK_INTERVAL)
 		eligible_since.erase(character.id)
 		super._decide(character)
+
+	func _try_gather_food(character: CharacterData, amount: float) -> bool:
+		if not super._try_gather_food(character, amount):
+			return false
+		_gather_started[character.id] = _scan
+		return true
+
+	func _on_gather_finished(character_id: int, reason: String) -> void:
+		if _gather_started.has(character_id):
+			if collect_samples:
+				if reason.is_empty():
+					gather_successes += 1
+				else:
+					gather_failures += 1
+				gather_durations.append((_scan - _gather_started[character_id]) * SimulationCore.TICK_INTERVAL)
+			_gather_started.erase(character_id)
+		super._on_gather_finished(character_id, reason)
 
 	func longest_pending_wait() -> float:
 		var longest: int = 0
 		for first_scan in eligible_since.values():
 			longest = maxi(longest, _scan - first_scan)
-		return longest * UPDATE_INTERVAL
+		return longest * SimulationCore.TICK_INTERVAL

@@ -345,7 +345,13 @@ func _add_character(
 	_character_ids.append(character_id)
 
 
-func _on_character_selected(_index: int) -> void:
+func _on_character_selected(index: int) -> void:
+	# Обе панели наблюдают одного персонажа. Иначе при следующем F4
+	# список восстановит прежний выбор с карты вместо выбранного здесь NPC.
+	if character_inspector != null and index >= 0 and index < _character_ids.size():
+		var character := character_registry.get_character(_character_ids[index])
+		if character != null and character.is_alive:
+			character_inspector.select_character(character)
 	_refresh_panel()
 
 

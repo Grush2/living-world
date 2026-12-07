@@ -1,552 +1,365 @@
 class_name NpcBehaviorSystem
 extends RefCounted
 
-const UPDATE_INTERVAL: float = 1.0
-const MAX_DECISIONS_PER_UPDATE: int = 4
-
+const DECISIONS_PER_TICK: int = 2
+const EXTRA_DECISION_INTERVAL: int = 2
+const MAX_CANDIDATES_PER_TICK: int = 64
 const SEARCH_RADIUS: int = 4
+const MAX_FOOD_ROUTE_ATTEMPTS: int = 4
+const FOOD_RETRY_DELAY: float = 2.0
 const EXPLORE_ATTEMPTS: int = 8
 
+# Временная величина запаса для прототипа.
+const FOOD_RESERVE_TARGET: float = 2.0
+const FOOD_RESERVE_EPSILON: float = 0.0001
 const REST_DURATION: float = 5.0
 const REST_RECOVERY_RATE: float = 8.0
-
 const EATING_DURATION: float = 2.0
 const FOOD_AMOUNT: float = 1.0
 const FOOD_SATIETY: float = 35.0
-
+const FOOD: int = ResourceData.ResourceType.WILD_FOOD
 const INVALID_CELL := Vector2i(-1, -1)
 
-enum Phase {
-	TRAVEL,
-	EATING,
-	RESTING
-}
+enum Phase { EXPLORE, GATHER, EATING, RESTING }
+
+static var _food_offsets: Array[Vector2i] = _make_food_offsets()
 
 var world: WorldData
 var resources: ResourceData
-
 var character_registry: CharacterRegistry
 var player_manager: PlayerManager
 var movement_system: MovementSystem
-
-var trace_actions: bool = false
+var action_queue: ActionQueueSystem
+var trace_actions: bool
 
 var _rng := RandomNumberGenerator.new()
-
-var _elapsed: float = 0.0
+var _time: float = 0.0
 var _decision_cursor: int = 0
-
-var _jobs: Dictionary = {}
+var _decision_tick: int = 0
+var _roster: Array[CharacterData] = []
+var _jobs: Dictionary[int, ActiveJob] = {}
+var _food_retry_at: Dictionary[int, float] = {}
+var _food_search: Dictionary[int, FoodSearch] = {}
+var _gather_errors: Dictionary[int, String] = {}
 
 
 class ActiveJob:
-	var action: int
-	var phase: int
-	var target: Vector2
+	var character: CharacterData
+	var phase: Phase
 	var remaining: float = 0.0
+	var rest_elapsed: float = 0.0
+
+	func _init(actor: CharacterData, next_phase: Phase, duration: float = 0.0) -> void:
+		character = actor
+		phase = next_phase
+		remaining = duration
+
+
+class FoodSearch:
+	var origin: Vector2i
+	var unreachable: Dictionary[Vector2i, bool] = {}
+
+	func _init(cell: Vector2i) -> void:
+		origin = cell
 
 
 func _init(
 	new_world: WorldData,
 	new_resources: ResourceData,
-	new_registry: CharacterRegistry,
+	new_character_registry: CharacterRegistry,
 	new_player_manager: PlayerManager,
 	new_movement_system: MovementSystem,
-	new_seed: int,
+	new_action_queue: ActionQueueSystem,
+	seed: int,
 	enable_trace: bool = false
 ) -> void:
 	world = new_world
 	resources = new_resources
-	character_registry = new_registry
+	character_registry = new_character_registry
 	player_manager = new_player_manager
 	movement_system = new_movement_system
-
-	_rng.seed = new_seed ^ 913724
+	action_queue = new_action_queue
+	_rng.seed = seed ^ 913724
 	trace_actions = enable_trace
+	action_queue.gather_finished.connect(_on_gather_finished)
+	player_manager.character_owner_changed.connect(_on_owner_changed)
 
 
 func update(delta: float) -> void:
 	if not is_finite(delta) or delta <= 0.0:
 		return
-
-	_elapsed += delta
-
-	if _elapsed + 0.000001 < UPDATE_INTERVAL:
-		return
-
-	var intervals: float = floorf(
-		(_elapsed + 0.000001) / UPDATE_INTERVAL
-	)
-
-	var elapsed_seconds: float = (
-		intervals * UPDATE_INTERVAL
-	)
-
-	_elapsed = maxf(
-		0.0,
-		_elapsed - elapsed_seconds
-	)
-
-	_update_active_jobs(elapsed_seconds)
+	_time += delta
+	_update_active_jobs(delta)
 	_schedule_decisions()
 
 
-# Исключаем персонажей, управляемых игроками.
 func _can_control_npc(character: CharacterData) -> bool:
-	if character == null:
-		return false
-
-	if not character.is_alive:
-		return false
-
-	return player_manager.get_character_owner(character.id) == -1
+	return character != null and character.is_alive and player_manager.get_character_owner(character.id) == -1
 
 
-func _update_active_jobs(delta: float) -> void:
-	for key in _jobs.keys():
-		var character_id: int = int(key)
-
-		var character: CharacterData = (
-			character_registry.get_character(character_id)
-		)
-
-		if not _can_control_npc(character):
-			_jobs.erase(character_id)
-			continue
-
-		var job: ActiveJob = _jobs[character_id]
-
-		match job.phase:
-			Phase.TRAVEL:
-				_update_travel(character, job)
-
-			Phase.EATING:
-				_update_eating(character, job, delta)
-
-			Phase.RESTING:
-				_update_rest(character, job, delta)
+func can_schedule(character: CharacterData) -> bool:
+	return _can_control_npc(character) and not _jobs.has(character.id) and action_queue.get_action_count(character.id) == 0
 
 
-# Распределяем вычисление решений между NPC.
 func _schedule_decisions() -> void:
-	var characters := character_registry.get_living_characters()
-	var count: int = characters.size()
+	_decision_tick = (_decision_tick + 1) % EXTRA_DECISION_INTERVAL
+	var budget: int = DECISIONS_PER_TICK + int(_decision_tick == 0)
+	_run_decisions(budget, MAX_CANDIDATES_PER_TICK)
 
-	if count == 0:
-		_decision_cursor = 0
+
+func _run_decisions(budget: int, scan_limit: int) -> void:
+	if _roster.size() != character_registry.get_count():
+		_roster = character_registry.get_all_characters()
+	if _roster.is_empty():
 		return
 
+	# Круговой порядок даёт каждому доступному NPC шанс в пределах одного обхода.
+	# Проверяем ограниченное число участников, даже если большинство заняты.
 	var decisions: int = 0
-	var checked: int = 0
-
-	while checked < count:
-		if decisions >= MAX_DECISIONS_PER_UPDATE:
-			break
-
-		_decision_cursor %= count
-
-		var character: CharacterData = characters[_decision_cursor]
-
-		_decision_cursor = (_decision_cursor + 1) % count
-		checked += 1
-
-		if not _can_control_npc(character):
+	for scanned in range(mini(_roster.size(), scan_limit)):
+		var character: CharacterData = _roster[_decision_cursor]
+		_decision_cursor = (_decision_cursor + 1) % _roster.size()
+		if not can_schedule(character):
 			continue
-
-		if _jobs.has(character.id):
-			continue
-
-		if movement_system.is_moving(character.id):
-			continue
-
 		_decide(character)
 		decisions += 1
+		if decisions >= budget:
+			break
 
 
-# Выбираем действие в зависимости от потребностей.
 func _decide(character: CharacterData) -> void:
-	var food_cell: Vector2i = INVALID_CELL
-
-	var hunger: float = character.needs.get_deficit(
-		CharacterNeeds.Need.SATIETY
-	)
-
-	if hunger >= 20.0:
-		food_cell = _find_food_cell(character.position)
-
-	var explore_cell: Vector2i = _find_explore_cell(
-		character.position
-	)
-
-	var curiosity: float = character.personality.get_value(
-		CharacterPersonality.Trait.CURIOSITY
-	)
-
+	var food: float = character.inventory.get_amount(FOOD)
+	var hungry: bool = _is_hungry(character)
+	var can_search: bool = _time + 0.000001 >= _food_retry_at.get(character.id, 0.0)
+	if can_search:
+		_gather_errors.erase(character.id)
+	var explore_cell: Vector2i = _find_explore_cell(character.position)
+	var curiosity: float = character.personality.get_value(CharacterPersonality.Trait.CURIOSITY)
 	var action: int = NpcUtilityAI.choose_action(
-		character.needs,
-		curiosity,
-		explore_cell != INVALID_CELL,
-		food_cell != INVALID_CELL
+		character.needs, curiosity, explore_cell != INVALID_CELL,
+		food > 0.0 or can_search, can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
 	)
+	if action == NpcUtilityAI.Action.FORAGE:
+		if hungry and food > 0.0:
+			_start_eating(character)
+			return
+		var amount: float = FOOD_AMOUNT if hungry else minf(FOOD_AMOUNT, FOOD_RESERVE_TARGET - food)
+		if _try_gather_food(character, amount):
+			return
+		_food_retry_at[character.id] = _time + FOOD_RETRY_DELAY
+		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL, false)
 
 	match action:
 		NpcUtilityAI.Action.REST:
-			_start_rest(character)
-
-		NpcUtilityAI.Action.FORAGE:
-			if not _start_travel(
-				character,
-				food_cell,
-				NpcUtilityAI.Action.FORAGE
-			):
-				_try_explore(character, explore_cell)
-
+			_jobs[character.id] = ActiveJob.new(character, Phase.RESTING, REST_DURATION)
+			character.activity = CharacterData.Activity.SLEEPING
+			_log(character, "Отдых")
 		NpcUtilityAI.Action.EXPLORE:
-			_try_explore(character, explore_cell)
-
+			if action_queue.replace_target(character, GatherSystem.cell_center(explore_cell)):
+				_jobs[character.id] = ActiveJob.new(character, Phase.EXPLORE)
+				_log(character, "Исследование")
 		_:
 			character.activity = CharacterData.Activity.IDLE
 
 
-func _try_explore(
-	character: CharacterData,
-	cell: Vector2i
-) -> void:
-	if cell != INVALID_CELL:
-		if _start_travel(
-			character,
-			cell,
-			NpcUtilityAI.Action.EXPLORE
-		):
-			return
-
-	character.activity = CharacterData.Activity.IDLE
-
-
-# Начинаем движение к цели.
-func _start_travel(
-	character: CharacterData,
-	cell: Vector2i,
-	action: int
-) -> bool:
-	if cell == INVALID_CELL:
-		return false
-
-	var target: Vector2 = _cell_center(cell)
-
-	var job := ActiveJob.new()
-
-	job.action = action
-	job.phase = Phase.TRAVEL
-	job.target = target
-
-	if action == NpcUtilityAI.Action.FORAGE:
-		if _position_to_cell(character.position) == cell:
-			_jobs[character.id] = job
-			_start_eating(character, job)
+func _try_gather_food(character: CharacterData, amount: float) -> bool:
+	var origin: Vector2i = _position_to_cell(character.position)
+	var search: FoodSearch = _food_search.get(character.id)
+	if search != null and search.origin != origin:
+		_food_search.erase(character.id)
+		search = null
+	var route_attempts: int = 0
+	for offset in _food_offsets:
+		var cell: Vector2i = origin + offset
+		if search != null and search.unreachable.has(cell):
+			continue
+		if resources.get_amount(cell.x, cell.y, FOOD) <= 0.0:
+			continue
+		if not movement_system.is_position_walkable(GatherSystem.cell_center(cell)):
+			continue
+		var error: String = action_queue.submit_gather(character, cell, FOOD, false, amount)
+		if error.is_empty():
+			_food_retry_at.erase(character.id)
+			_jobs[character.id] = ActiveJob.new(character, Phase.GATHER)
+			_log(character, "Нашёл источник пищи")
 			return true
-
-	if not movement_system.set_target(character.id, target):
-		return false
-
-	_jobs[character.id] = job
-
-	_log(
-		character,
-		NpcUtilityAI.get_action_name(action)
-	)
-
-	return true
+		if error == ActionQueueSystem.NO_GATHER_ROUTE:
+			if search == null:
+				search = FoodSearch.new(origin)
+				_food_search[character.id] = search
+			search.unreachable[cell] = true
+		route_attempts += 1
+		if route_attempts >= MAX_FOOD_ROUTE_ATTEMPTS:
+			return false
+	return false
 
 
-func _update_travel(
-	character: CharacterData,
-	job: ActiveJob
-) -> void:
-	if movement_system.is_moving(character.id):
+func _update_active_jobs(delta: float) -> void:
+	if _jobs.is_empty():
 		return
+	for character_id in _jobs.keys():
+		var job: ActiveJob = _jobs[character_id]
+		if not _can_control_npc(job.character):
+			_cancel_job(character_id)
+			continue
+		match job.phase:
+			Phase.EXPLORE:
+				if not movement_system.is_moving(character_id):
+					_finish_job(job.character)
+			Phase.EATING:
+				job.remaining -= delta
+				if job.remaining <= 0.000001:
+					_eat(job.character)
+			Phase.RESTING:
+				_update_rest(job, delta)
 
-	if character.position.distance_to(job.target) > 0.1:
+
+func _on_gather_finished(character_id: int, reason: String) -> void:
+	var job: ActiveJob = _jobs.get(character_id)
+	if job == null or job.phase != Phase.GATHER:
+		return
+	var character: CharacterData = job.character
+	if not _can_control_npc(character):
 		_finish_job(character)
 		return
-
-	if job.action == NpcUtilityAI.Action.FORAGE:
-		_start_eating(character, job)
-	else:
-		_finish_job(character)
-
-
-# Начинаем приём пищи.
-func _start_eating(
-	character: CharacterData,
-	job: ActiveJob
-) -> void:
-	job.phase = Phase.EATING
-	job.remaining = EATING_DURATION
-
-	character.activity = CharacterData.Activity.EATING
-
-	_log(character, "Приём пищи")
-
-
-# Завершаем приём пищи и восстанавливаем сытость.
-func _update_eating(
-	character: CharacterData,
-	job: ActiveJob,
-	delta: float
-) -> void:
-	job.remaining -= delta
-
-	if job.remaining > 0.0:
+	if not reason.is_empty():
+		_gather_errors[character_id] = reason
+		_food_retry_at[character_id] = _time + FOOD_RETRY_DELAY
+		_log(character, reason)
+	elif _is_hungry(character) and character.inventory.get_amount(FOOD) > 0.0:
+		_start_eating(character)
 		return
-
-	var cell: Vector2i = _position_to_cell(job.target)
-
-	if _position_to_cell(character.position) != cell:
-		_finish_job(character)
-		return
-
-	var consumed: float = resources.extract(
-		cell.x,
-		cell.y,
-		ResourceData.ResourceType.WILD_FOOD,
-		FOOD_AMOUNT
-	)
-
-	if consumed > 0.0:
-		var before: float = character.needs.get_value(
-			CharacterNeeds.Need.SATIETY
-		)
-
-		character.needs.satisfy(
-			CharacterNeeds.Need.SATIETY,
-			consumed * FOOD_SATIETY
-		)
-
-		var after: float = character.needs.get_value(
-			CharacterNeeds.Need.SATIETY
-		)
-
-		_log(
-			character,
-			"Съел растений: %.2f | Сытость: %.1f -> %.1f" % [
-				consumed,
-				before,
-				after
-			]
-		)
-
 	_finish_job(character)
 
 
-# Начинаем отдых.
-func _start_rest(character: CharacterData) -> void:
-	var job := ActiveJob.new()
-
-	job.action = NpcUtilityAI.Action.REST
-	job.phase = Phase.RESTING
-	job.target = character.position
-	job.remaining = REST_DURATION
-
-	_jobs[character.id] = job
-
-	character.activity = CharacterData.Activity.SLEEPING
-
-	_log(character, "Отдых")
+func _start_eating(character: CharacterData) -> void:
+	_jobs[character.id] = ActiveJob.new(character, Phase.EATING, EATING_DURATION)
+	character.activity = CharacterData.Activity.EATING
+	_log(character, "Приём пищи")
 
 
-# Постепенное восстановление бодрости.
-func _update_rest(
-	character: CharacterData,
-	job: ActiveJob,
-	delta: float
-) -> void:
-	var recovery_time: float = minf(delta, job.remaining)
+func _eat(character: CharacterData) -> void:
+	var before: float = character.inventory.get_amount(FOOD)
+	var portion: float = minf(before, FOOD_AMOUNT)
+	if portion > 0.0 and character.inventory.remove(FOOD, portion):
+		var consumed: float = before - character.inventory.get_amount(FOOD)
+		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * FOOD_SATIETY)
+		if trace_actions:
+			_log(character, "Съел растений: %.2f" % consumed)
+	_finish_job(character)
 
-	var before: float = character.needs.get_value(
-		CharacterNeeds.Need.ENERGY
-	)
 
-	character.needs.satisfy(
-		CharacterNeeds.Need.ENERGY,
-		recovery_time * REST_RECOVERY_RATE
-	)
-
-	var after: float = character.needs.get_value(
-		CharacterNeeds.Need.ENERGY
-	)
-
-	_log(
-		character,
-		"Отдых: бодрость %.1f -> %.1f" % [
-			before,
-			after
-		]
-	)
-
+func _update_rest(job: ActiveJob, delta: float) -> void:
+	job.rest_elapsed += delta
+	# Сохраняем восстановление порциями за игровую секунду.
+	var seconds: float = floorf(job.rest_elapsed + 0.000001)
+	if seconds < 1.0:
+		return
+	job.rest_elapsed = maxf(0.0, job.rest_elapsed - seconds)
+	var recovery_time: float = minf(seconds, job.remaining)
+	job.character.needs.satisfy(CharacterNeeds.Need.ENERGY, recovery_time * REST_RECOVERY_RATE)
 	job.remaining -= recovery_time
+	if job.remaining <= 0.0 or job.character.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0:
+		_finish_job(job.character)
 
-	if job.remaining <= 0.0:
-		_finish_job(character)
 
-	elif after >= 100.0:
-		_finish_job(character)
+func _on_owner_changed(character_id: int) -> void:
+	if _jobs.has(character_id):
+		_cancel_job(character_id)
+	elif action_queue.get_action_count(character_id) > 0:
+		action_queue.cancel(character_id)
+	_food_retry_at.erase(character_id)
+	_food_search.erase(character_id)
+	_gather_errors.erase(character_id)
+
+
+func _cancel_job(character_id: int) -> void:
+	var job: ActiveJob = _jobs.get(character_id)
+	if job != null:
+		_finish_job(job.character)
+		action_queue.cancel(character_id)
 
 
 func _finish_job(character: CharacterData) -> void:
 	_jobs.erase(character.id)
-
 	if character.is_alive:
 		character.activity = CharacterData.Activity.IDLE
 
 
-# Ищем ближайший доступный источник пищи.
-func _find_food_cell(position: Vector2) -> Vector2i:
-	var origin: Vector2i = _position_to_cell(position)
-
-	var best_cell: Vector2i = INVALID_CELL
-	var best_distance: float = INF
-
-	for y in range(
-		origin.y - SEARCH_RADIUS,
-		origin.y + SEARCH_RADIUS + 1
-	):
-		for x in range(
-			origin.x - SEARCH_RADIUS,
-			origin.x + SEARCH_RADIUS + 1
-		):
-			var cell := Vector2i(x, y)
-
-			if not _is_inside(cell):
-				continue
-
-			var amount: float = resources.get_amount(
-				x,
-				y,
-				ResourceData.ResourceType.WILD_FOOD
-			)
-
-			if amount <= 0.0:
-				continue
-
-			if not movement_system.is_position_walkable(
-				_cell_center(cell)
-			):
-				continue
-
-			var distance: float = Vector2(
-				cell - origin
-			).length_squared()
-
-			if distance < best_distance:
-				best_distance = distance
-				best_cell = cell
-
-	return best_cell
+func get_current_action(character_id: int) -> int:
+	var job: ActiveJob = _jobs.get(character_id)
+	if job == null:
+		return NpcUtilityAI.Action.IDLE
+	match job.phase:
+		Phase.EXPLORE:
+			return NpcUtilityAI.Action.EXPLORE
+		Phase.RESTING:
+			return NpcUtilityAI.Action.REST
+		_:
+			return NpcUtilityAI.Action.FORAGE
 
 
-# Выбираем территорию для исследования.
+func get_activity_text(character_id: int) -> String:
+	var character := character_registry.get_character(character_id)
+	if character == null:
+		return "Нет данных"
+	if not character.is_alive:
+		return "Мёртв"
+	var job: ActiveJob = _jobs.get(character_id)
+	if job != null:
+		match job.phase:
+			Phase.GATHER:
+				return action_queue.get_gather_text(character_id)
+			Phase.EATING:
+				return "Приём пищи"
+			Phase.RESTING:
+				return "Отдых"
+			Phase.EXPLORE:
+				if _gather_errors.has(character_id):
+					return "Исследование · " + _gather_errors[character_id]
+				if _is_hungry(character) and _food_retry_at.has(character_id):
+					return "Поиск пищи · исследование местности"
+				return "Исследование местности"
+	if movement_system.is_moving(character_id):
+		return "Перемещается"
+	if _gather_errors.has(character_id):
+		return "Поиск пищи · " + _gather_errors[character_id]
+	if _can_control_npc(character) and _is_hungry(character) and _food_retry_at.has(character_id):
+		return "Поиск пищи"
+	return "Ожидание"
+
+
 func _find_explore_cell(position: Vector2) -> Vector2i:
 	var origin: Vector2i = _position_to_cell(position)
-
 	for attempt in range(EXPLORE_ATTEMPTS):
-		var cell := origin + Vector2i(
-			_rng.randi_range(-SEARCH_RADIUS, SEARCH_RADIUS),
-			_rng.randi_range(-SEARCH_RADIUS, SEARCH_RADIUS)
-		)
-
-		if cell == origin:
-			continue
-
-		if not _is_inside(cell):
-			continue
-
-		if movement_system.is_position_walkable(
-			_cell_center(cell)
-		):
+		var cell := origin + Vector2i(_rng.randi_range(-SEARCH_RADIUS, SEARCH_RADIUS),
+			_rng.randi_range(-SEARCH_RADIUS, SEARCH_RADIUS))
+		if cell != origin and movement_system.is_position_walkable(GatherSystem.cell_center(cell)):
 			return cell
-
 	return INVALID_CELL
 
 
-func get_current_action(character_id: int) -> int:
-	if not _jobs.has(character_id):
-		return NpcUtilityAI.Action.IDLE
-
-	var job: ActiveJob = _jobs[character_id]
-
-	return job.action
-
-
-# Текущее действие для отображения в инспекторе.
-func get_activity_text(character_id: int) -> String:
-	var character: CharacterData = character_registry.get_character(
-		character_id
+static func _make_food_offsets() -> Array[Vector2i]:
+	var offsets: Array[Vector2i] = []
+	for y in range(-SEARCH_RADIUS, SEARCH_RADIUS + 1):
+		for x in range(-SEARCH_RADIUS, SEARCH_RADIUS + 1):
+			offsets.append(Vector2i(x, y))
+	offsets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.length_squared() != b.length_squared():
+			return a.length_squared() < b.length_squared()
+		return a.y < b.y or (a.y == b.y and a.x < b.x)
 	)
-
-	if character == null:
-		return "Нет данных"
-
-	if not character.is_alive:
-		return "Мёртв"
-
-	if _jobs.has(character_id) and _can_control_npc(character):
-		var job: ActiveJob = _jobs[character_id]
-
-		match job.phase:
-			Phase.EATING:
-				return "Ест"
-
-			Phase.RESTING:
-				return "Отдыхает"
-
-			Phase.TRAVEL:
-				if job.action == NpcUtilityAI.Action.FORAGE:
-					return "Ищет пищу"
-
-				if job.action == NpcUtilityAI.Action.EXPLORE:
-					return "Исследует местность"
-
-	if movement_system.is_moving(character_id):
-		return "Перемещается"
-
-	return "Бездействует"
+	return offsets
 
 
 func _position_to_cell(position: Vector2) -> Vector2i:
-	return Vector2i(
-		floori(position.x / MovementSystem.TILE_SIZE),
-		floori(position.y / MovementSystem.TILE_SIZE)
-	)
+	return Vector2i((position / MovementSystem.TILE_SIZE).floor())
 
 
-func _cell_center(cell: Vector2i) -> Vector2:
-	return (
-		Vector2(cell) + Vector2(0.5, 0.5)
-	) * MovementSystem.TILE_SIZE
+func _is_hungry(character: CharacterData) -> bool:
+	return character.needs.get_deficit(CharacterNeeds.Need.SATIETY) >= NpcUtilityAI.HUNGER_THRESHOLD
 
 
-func _is_inside(cell: Vector2i) -> bool:
-	return (
-		cell.x >= 0
-		and cell.y >= 0
-		and cell.x < world.width
-		and cell.y < world.height
-	)
-
-
-func _log(
-	character: CharacterData,
-	message: String
-) -> void:
-	if not trace_actions:
-		return
-
-	print(
-		"[NPC #",
-		character.id,
-		"] ",
-		character.get_full_name(),
-		": ",
-		message
-	)
+func _log(character: CharacterData, message: String) -> void:
+	if trace_actions:
+		print("[NPC #", character.id, "] ", character.get_full_name(), ": ", message)
