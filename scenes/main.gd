@@ -36,6 +36,9 @@ var needs_system: NeedsSystem
 var needs_inspector: NeedsInspector
 
 var npc_behavior_system: NpcBehaviorSystem
+var time_controls: TimeControls
+var save_controls: SaveControls
+var save_slot := SaveSlot.new()
 
 
 func _ready() -> void:
@@ -58,17 +61,17 @@ func _ready() -> void:
 		return
 
 	_create_control_systems()
-	_create_player_interface()
-	_create_needs_system()
-	_create_npc_behavior_system()
+	needs_system = NeedsSystem.new(character_registry, movement_system, world.world_seed)
+	npc_behavior_system = NpcBehaviorSystem.new(
+		world, resources, character_registry, player_manager, movement_system,
+		command_processor.action_queue, world.world_seed, OS.is_debug_build()
+	)
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
-	simulation.tick_completed.connect(_on_tick_completed)
-	player_hud.setup(player_manager, local_player.id, command_processor.action_queue, simulation)
-	var time_controls := TimeControls.new()
-	add_child(time_controls)
-	time_controls.setup(simulation)
-	_create_player_controller()
-	_create_camera()
+	_attach_game_view()
+	save_controls = SaveControls.new()
+	add_child(save_controls)
+	save_controls.save_requested.connect(_save_game, CONNECT_DEFERRED)
+	save_controls.load_requested.connect(_load_game, CONNECT_DEFERRED)
 
 	print("")
 	print("Управление персонажем:")
@@ -108,39 +111,6 @@ func _generate_world() -> void:
 
 	resources = resource_generator.generate(world)
 
-	world_renderer = WorldRenderer.new()
-
-	add_child(world_renderer)
-
-	world_renderer.set_world(world)
-
-	var viewport_size: Vector2 = get_viewport_rect().size
-
-	var map_size := Vector2(
-		WORLD_WIDTH * WorldRenderer.TILE_SIZE,
-		WORLD_HEIGHT * WorldRenderer.TILE_SIZE
-	)
-
-	var fit_scale: float = minf(
-		viewport_size.x / map_size.x,
-		viewport_size.y / map_size.y
-	)
-
-	world_renderer.scale = Vector2.ONE * fit_scale
-
-	world_renderer.position = (
-		viewport_size - map_size * fit_scale
-	) / 2.0
-
-	resource_inspector = ResourceInspector.new()
-
-	add_child(resource_inspector)
-
-	resource_inspector.setup(
-		world,
-		resources,
-		world_renderer
-	)
 
 	print("")
 	print("Мир успешно создан")
@@ -174,13 +144,6 @@ func _generate_population() -> bool:
 		push_error("Не удалось создать стартовую группу")
 		return false
 
-	character_renderer = CharacterRenderer.new()
-
-	world_renderer.add_child(character_renderer)
-
-	character_renderer.z_index = 1
-
-	character_renderer.setup(character_registry)
 
 	print("")
 	print("Стартовое население создано")
@@ -222,10 +185,6 @@ func _create_player() -> bool:
 	):
 		push_error("Не удалось назначить главного персонажа")
 		return false
-
-	character_renderer.set_player_character(
-		selected_character.id
-	)
 
 	print("")
 	print("Локальный игрок создан")
@@ -311,14 +270,8 @@ func _create_camera() -> void:
 	)
 
 
-# Подключение системы потребностей.
-func _create_needs_system() -> void:
-	needs_system = NeedsSystem.new(
-		character_registry,
-		movement_system,
-		world.world_seed
-	)
-
+# Подключение инспектора потребностей.
+func _create_needs_inspector() -> void:
 	needs_inspector = NeedsInspector.new()
 
 	add_child(needs_inspector)
@@ -341,26 +294,106 @@ func _create_needs_system() -> void:
 	)
 
 
-# Подключение автономного поведения NPC.
-func _create_npc_behavior_system() -> void:
-	npc_behavior_system = NpcBehaviorSystem.new(
+func _attach_game_view() -> void:
+	_create_world_view()
+	character_renderer = CharacterRenderer.new()
+
+	world_renderer.add_child(character_renderer)
+
+	character_renderer.z_index = 1
+
+	character_renderer.setup(character_registry)
+
+	character_renderer.set_player_character(local_player.controlled_character_id)
+	_create_player_interface()
+	_create_needs_inspector()
+	character_inspector.set_behavior_system(npc_behavior_system)
+	print("Автономное поведение NPC активировано")
+	simulation.tick_completed.connect(_on_tick_completed)
+	player_hud.setup(player_manager, local_player.id, command_processor.action_queue, simulation)
+	time_controls = TimeControls.new()
+	add_child(time_controls)
+	time_controls.setup(simulation)
+	_create_player_controller()
+	_create_camera()
+
+
+func _create_world_view() -> void:
+	world_renderer = WorldRenderer.new()
+
+	add_child(world_renderer)
+
+	world_renderer.set_world(world)
+
+	var viewport_size: Vector2 = get_viewport_rect().size
+
+	var map_size := Vector2(
+		world.width * WorldRenderer.TILE_SIZE,
+		world.height * WorldRenderer.TILE_SIZE
+	)
+
+	var fit_scale: float = minf(
+		viewport_size.x / map_size.x,
+		viewport_size.y / map_size.y
+	)
+
+	world_renderer.scale = Vector2.ONE * fit_scale
+
+	world_renderer.position = (
+		viewport_size - map_size * fit_scale
+	) / 2.0
+
+	resource_inspector = ResourceInspector.new()
+
+	add_child(resource_inspector)
+
+	resource_inspector.setup(
 		world,
 		resources,
-		character_registry,
-		player_manager,
-		movement_system,
-		command_processor.action_queue,
-		world.world_seed,
-		OS.is_debug_build()
+		world_renderer
 	)
 
-	# Инспектор получает информацию о действиях NPC.
-	character_inspector.set_behavior_system(
-		npc_behavior_system
-	)
 
-	print("Система Utility AI подключена")
-	print("Автономное поведение NPC активировано")
+func _save_game() -> void:
+	var game := SavedSimulation.new()
+	game.world = world
+	game.resources = resources
+	game.registry = character_registry
+	game.character_generator = character_generator
+	game.players = player_manager
+	game.local_player = local_player
+	game.movement = movement_system
+	game.commands = command_processor
+	game.needs = needs_system
+	game.behavior = npc_behavior_system
+	game.runner = simulation
+	var saved: bool = save_slot.save(game)
+	save_controls.show_result("Мир сохранён" if saved else save_slot.error, saved)
+
+
+func _load_game() -> void:
+	var game: SavedSimulation = save_slot.load_game()
+	if game == null:
+		save_controls.show_result(save_slot.error, false)
+		return
+
+	for node: Node in [needs_inspector, character_inspector, resource_inspector,
+		player_hud, camera_controller, time_controls, world_renderer]:
+		node.free()
+	world = game.world
+	resources = game.resources
+	character_registry = game.registry
+	character_generator = game.character_generator
+	player_manager = game.players
+	local_player = game.local_player
+	movement_system = game.movement
+	command_processor = game.commands
+	needs_system = game.needs
+	npc_behavior_system = game.behavior
+	npc_behavior_system.trace_actions = OS.is_debug_build()
+	simulation = game.runner
+	_attach_game_view()
+	save_controls.show_result("Сохранение загружено", true)
 
 
 # Статистика природных ресурсов.

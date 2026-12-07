@@ -1,0 +1,242 @@
+class_name SimulationSnapshot
+extends SnapshotReader
+
+const SCHEMA_VERSION: int = 1
+const GAME_VERSION: String = "0.0.1"
+const GENERATOR_VERSION: int = 1
+const MAX_SIDE: int = 512
+const MAX_CHARACTERS: int = 10000
+const MAX_PLAYERS: int = 10000
+
+
+func capture(game: SavedSimulation) -> Dictionary:
+	error = ""
+	if game == null or game.runner._updating:
+		error = "Снимок доступен между обновлениями симуляции"
+		return {}
+	var people: Array[Dictionary] = []
+	for person in game.registry.get_all_characters():
+		people.append(_save_character(person))
+	var players: Array[Dictionary] = []
+	for player: PlayerData in game.players._players.values():
+		players.append({
+			"id": str(player.id), "name": player.player_name, "controlled": str(player.controlled_character_id),
+			"automation": player.unlocked_automation.duplicate(true),
+		})
+	var runtime := SnapshotRuntime.new()
+	var runtime_data: Dictionary = runtime.capture(game)
+	if not runtime.error.is_empty():
+		error = runtime.error
+		return {}
+	return {
+		"schema_version": SCHEMA_VERSION, "game_version": GAME_VERSION, "generator_version": GENERATOR_VERSION,
+		"world": {
+			"seed": str(game.world.world_seed), "width": game.world.width, "height": game.world.height,
+			"elevation": Array(game.world.elevation), "temperature": Array(game.world.temperature),
+			"moisture": Array(game.world.moisture), "terrain": Array(game.world.terrain), "biome": Array(game.world.biome),
+		},
+		"resources": {
+			"amounts": Array(game.resources.amounts), "capacities": Array(game.resources.capacities),
+			"fertility": Array(game.resources.fertility),
+		},
+		"characters": people, "next_character_id": str(game.registry._next_id),
+		"players": players, "next_player_id": str(game.players._next_player_id), "local_player": str(game.local_player.id),
+		"character_rng": str(game.character_generator._rng.state),
+		"runtime": runtime_data,
+	}
+
+
+func restore(raw: Variant) -> SavedSimulation:
+	error = ""
+	var data: Dictionary = object(raw, "снимок")
+	if not error.is_empty():
+		return null
+	if small_int(data.get("schema_version"), "schema_version", 1, 100000) != SCHEMA_VERSION or not error.is_empty():
+		error = "Неподдерживаемая версия формата сохранения"
+		return null
+	if data.get("game_version") != GAME_VERSION or data.get("generator_version") != GENERATOR_VERSION:
+		error = "Сохранение создано несовместимой версией игры или генератора"
+		return null
+	var game := SavedSimulation.new()
+	_restore_world(game, data)
+	if not error.is_empty():
+		return null
+	_restore_people(game, data)
+	if not error.is_empty():
+		return null
+	_restore_players(game, data)
+	var rng_state: int = integer_text(data.get("character_rng"), "character_rng")
+	if not error.is_empty():
+		return null
+
+	game.character_generator = CharacterGenerator.new(game.world.world_seed ^ 86420)
+	game.character_generator._rng.state = rng_state
+	game.movement = PathMovementSystem.new(game.world, game.registry)
+	game.commands = CommandProcessor.new(game.players, game.movement, game.resources)
+	game.needs = NeedsSystem.new(game.registry, game.movement, game.world.world_seed, false)
+	game.behavior = NpcBehaviorSystem.new(
+		game.world, game.resources, game.registry, game.players, game.movement,
+		game.commands.action_queue, game.world.world_seed
+	)
+	game.runner = SimulationRunner.new(game.commands, game.needs, game.behavior)
+
+	var runtime := SnapshotRuntime.new()
+	runtime.restore(game, data.get("runtime"))
+	error = runtime.error
+	return game if error.is_empty() else null
+
+
+func _restore_world(game: SavedSimulation, data: Dictionary) -> void:
+	var map: Dictionary = object(data.get("world"), "world")
+	var resources: Dictionary = object(data.get("resources"), "resources")
+	var width: int = small_int(map.get("width"), "world.width", 1, MAX_SIDE)
+	var height: int = small_int(map.get("height"), "world.height", 1, MAX_SIDE)
+	var seed: int = integer_text(map.get("seed"), "world.seed")
+	if not error.is_empty():
+		return
+	var count: int = width * height
+	var resource_count: int = count * ResourceData.RESOURCE_COUNT
+	game.world = WorldData.new(width, height, seed)
+	game.resources = ResourceData.new(width, height)
+	game.world.elevation = floats(map.get("elevation"), "world.elevation", count, 0.0, 1.0)
+	game.world.temperature = floats(map.get("temperature"), "world.temperature", count, 0.0, 1.0)
+	game.world.moisture = floats(map.get("moisture"), "world.moisture", count, 0.0, 1.0)
+	game.world.terrain = bytes(map.get("terrain"), "world.terrain", count, WorldData.Terrain.HIGH_MOUNTAINS)
+	game.world.biome = bytes(map.get("biome"), "world.biome", count, WorldData.Biome.TROPICAL_FOREST)
+	game.resources.amounts = floats(resources.get("amounts"), "resources.amounts", resource_count, 0.0, FLOAT32_MAX)
+	game.resources.capacities = floats(resources.get("capacities"), "resources.capacities", resource_count, 0.0, FLOAT32_MAX)
+	game.resources.fertility = floats(resources.get("fertility"), "resources.fertility", count, 0.0, 1.0)
+	if not error.is_empty():
+		return
+	for i in range(resource_count):
+		if game.resources.amounts[i] > game.resources.capacities[i]:
+			reject("resources: остаток превышает вместимость")
+			return
+
+
+func _save_character(person: CharacterData) -> Dictionary:
+	var children: Array[String] = []
+	for child in person.children_ids:
+		children.append(str(child))
+	return {
+		"id": str(person.id), "first_name": person.first_name, "last_name": person.last_name,
+		"race": String(person.race_id), "sex": person.sex, "age": person.age,
+		"mother": str(person.mother_id), "father": str(person.father_id), "partner": str(person.partner_id),
+		"children": children, "settlement": str(person.settlement_id), "faction": str(person.faction_id),
+		"culture": String(person.culture_id), "religion": String(person.religion_id),
+		"position": pair(person.position), "alive": person.is_alive, "activity": person.activity,
+		"health": person.health, "mental_health": person.mental_health, "mood": person.mood,
+		"attributes": Array(person.attributes.values), "needs": Array(person.needs.values),
+		"traits": Array(person.personality.values), "skills": person.skills.duplicate(true),
+		"knowledge": person.knowledge.duplicate(true), "inventory": person.inventory.get_contents(),
+	}
+
+
+func _restore_people(game: SavedSimulation, data: Dictionary) -> void:
+	game.registry = CharacterRegistry.new()
+	var highest: int = 0
+	for entry in items(data.get("characters"), "characters", MAX_CHARACTERS):
+		var raw: Dictionary = object(entry, "characters[]")
+		var id: int = identifier(raw.get("id"), "character.id")
+		if game.registry.has_character(id):
+			reject("character.id: повтор")
+			return
+		var person := CharacterData.new(id)
+		person.first_name = string(raw.get("first_name"), "first_name")
+		person.last_name = string(raw.get("last_name"), "last_name")
+		person.race_id = StringName(string(raw.get("race"), "race"))
+		person.sex = small_int(raw.get("sex"), "sex", CharacterData.Sex.MALE, CharacterData.Sex.FEMALE)
+		person.age = number(raw.get("age"), "age")
+		person.mother_id = identifier(raw.get("mother"), "mother", true)
+		person.father_id = identifier(raw.get("father"), "father", true)
+		person.partner_id = identifier(raw.get("partner"), "partner", true)
+		for child in items(raw.get("children"), "children", MAX_CHARACTERS):
+			var child_id: int = identifier(child, "child")
+			if person.children_ids.has(child_id):
+				reject("children: повтор")
+				return
+			person.children_ids.append(child_id)
+		person.settlement_id = identifier(raw.get("settlement"), "settlement", true)
+		person.faction_id = identifier(raw.get("faction"), "faction", true)
+		person.culture_id = StringName(string(raw.get("culture"), "culture"))
+		person.religion_id = StringName(string(raw.get("religion"), "religion"))
+		person.position = position(raw.get("position"), "character.position", game.world)
+		person.is_alive = flag(raw.get("alive"), "alive")
+		person.activity = small_int(raw.get("activity"), "activity", CharacterData.Activity.IDLE, CharacterData.Activity.DEAD)
+		if person.is_alive == (person.activity == CharacterData.Activity.DEAD):
+			reject("alive/activity")
+		person.health = number(raw.get("health"), "health", 0.0, 100.0)
+		person.mental_health = number(raw.get("mental_health"), "mental_health", 0.0, 100.0)
+		person.mood = number(raw.get("mood"), "mood", 0.0, 100.0)
+		person.attributes.values = floats(raw.get("attributes"), "attributes", CharacterAttributes.ATTRIBUTE_COUNT, 1.0, 100.0)
+		person.needs.values = floats(raw.get("needs"), "needs", CharacterNeeds.NEED_COUNT, 0.0, 100.0)
+		person.personality.values = floats(raw.get("traits"), "traits", CharacterPersonality.TRAIT_COUNT, -100.0, 100.0)
+		person.skills = _profile_values(raw.get("skills"), "skills", false)
+		person.knowledge = _profile_values(raw.get("knowledge"), "knowledge", false)
+		var inventory: Dictionary = object(raw.get("inventory"), "inventory")
+		if inventory.size() > ResourceData.RESOURCE_COUNT:
+			reject("inventory")
+			return
+		for key in inventory:
+			var resource_id: int = integer_text(str(key), "inventory.resource")
+			var amount: float = number(inventory[key], "inventory.amount")
+			if not person.inventory.add(resource_id, amount):
+				reject("inventory")
+				return
+		if not error.is_empty():
+			return
+		game.registry._characters[id] = person
+		highest = maxi(highest, id)
+	game.registry._next_id = identifier(data.get("next_character_id"), "next_character_id")
+	if game.registry._next_id <= highest:
+		reject("next_character_id")
+	for person in game.registry.get_all_characters():
+		var links := PackedInt64Array([person.mother_id, person.father_id, person.partner_id])
+		links.append_array(person.children_ids)
+		for id in links:
+			if id != -1 and (id == person.id or not game.registry.has_character(id)):
+				reject("character: ссылка на родственника")
+				return
+
+
+func _restore_players(game: SavedSimulation, data: Dictionary) -> void:
+	game.players = PlayerManager.new(game.registry)
+	var highest: int = 0
+	for entry in items(data.get("players"), "players", MAX_PLAYERS):
+		var raw: Dictionary = object(entry, "players[]")
+		var id: int = identifier(raw.get("id"), "player.id")
+		var controlled: int = identifier(raw.get("controlled"), "player.controlled", true)
+		if game.players.get_player(id) != null or (controlled != -1 and (
+			not game.registry.has_character(controlled) or game.players._character_owners.has(controlled)
+		)):
+			reject("player: повтор или некорректное владение")
+			return
+		var player := PlayerData.new(id, string(raw.get("name"), "player.name"))
+		player.unlocked_automation = _profile_values(raw.get("automation"), "automation", true)
+		player.controlled_character_id = controlled
+		game.players._players[id] = player
+		if controlled != -1:
+			game.players._character_owners[controlled] = id
+		highest = maxi(highest, id)
+	game.players._next_player_id = identifier(data.get("next_player_id"), "next_player_id")
+	game.local_player = game.players.get_player(identifier(data.get("local_player"), "local_player"))
+	if game.players._next_player_id <= highest or game.local_player == null:
+		reject("next_player_id/local_player")
+
+
+func _profile_values(value: Variant, field: String, boolean_values: bool) -> Dictionary:
+	var raw: Dictionary = object(value, field)
+	var result: Dictionary = {}
+	if raw.size() > 1024:
+		reject(field)
+		return result
+	for key in raw:
+		var name: String = string(String(key), field)
+		if name.is_empty():
+			reject(field)
+			break
+		if boolean_values:
+			result[StringName(name)] = flag(raw[key], field)
+		else:
+			result[StringName(name)] = number(raw[key], field, 0.0, 100.0)
+	return result

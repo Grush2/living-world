@@ -16,14 +16,15 @@ var _hero: CharacterData
 var _player_id: int
 var _gather_cell: Vector2i
 var _gather_resource: int = -1
+var _save_state: SavedSimulation
 
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100", "500"] or (
-		args.size() == 2 and args[1] not in ["1", "2", "5", "gather", "legacy"]
+		args.size() == 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save"]
 	):
-		push_error("После -- укажите число NPC (10, 100, 500) и при необходимости 1, 2, 5, gather или legacy")
+		push_error("После -- укажите число NPC (10, 100, 500) и при необходимости 1, 2, 5, gather, legacy или save")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
@@ -43,12 +44,13 @@ func _initialize() -> void:
 	var delta: float = SimulationCore.TICK_INTERVAL
 	var active_gather: bool = args.size() == 2 and args[1] == "gather"
 	var legacy: bool = args.size() == 2 and args[1] == "legacy"
+	var measure_save: bool = args.size() == 2 and args[1] == "save"
 	_behavior.legacy_cadence = legacy
 	if active_gather and not _find_gather_source(resources):
 		push_error("Нет подходящего источника для замера сбора")
 		quit(1)
 		return
-	if args.size() == 2 and not active_gather and not legacy:
+	if args.size() == 2 and not active_gather and not legacy and not measure_save:
 		speed = args[1].to_int()
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
@@ -109,7 +111,7 @@ func _initialize() -> void:
 		"npc_gather_failures": _behavior.gather_failures,
 		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
 	}
-	if args.size() == 1 or active_gather or legacy:
+	if args.size() == 1 or active_gather or legacy or measure_save:
 		report["tick_ms"] = _statistics(samples)
 	else:
 		report["speed"] = speed
@@ -125,6 +127,12 @@ func _initialize() -> void:
 		report["gathered"] = gathered
 		report["gather_cell"] = [_gather_cell.x, _gather_cell.y]
 		report["gather_resource"] = _gather_resource
+	if measure_save:
+		var save_result: Dictionary = _measure_save()
+		if save_result.is_empty():
+			quit(1)
+			return
+		report["save"] = save_result
 	print(JSON.stringify(report))
 	quit(0)
 
@@ -153,7 +161,45 @@ func _setup(world: WorldData, resources: ResourceData, npc_count: int) -> bool:
 	_behavior = ObservedBehavior.new(world, resources, registry, players, _movement, commands.action_queue, SEED)
 	_behavior.observed_characters = registry.get_living_characters()
 	_simulation = SimulationRunner.new(commands, needs, _behavior)
+	_save_state = SavedSimulation.new()
+	_save_state.world = world
+	_save_state.resources = resources
+	_save_state.registry = registry
+	_save_state.character_generator = generator
+	_save_state.players = players
+	_save_state.local_player = player
+	_save_state.movement = _movement
+	_save_state.commands = commands
+	_save_state.needs = needs
+	_save_state.behavior = _behavior
+	_save_state.runner = _simulation
 	return true
+
+
+func _measure_save() -> Dictionary:
+	var directory: String = OS.get_environment("TEMP")
+	if directory.is_empty():
+		directory = OS.get_environment("TMPDIR")
+	if directory.is_empty():
+		directory = "user://"
+	var path: String = directory.path_join("living-world-save-benchmark-%d.json" % OS.get_process_id())
+	var slot := SaveSlot.new(path)
+	var started: int = Time.get_ticks_usec()
+	if not slot.save(_save_state):
+		push_error(slot.error)
+		return {}
+	var report: Dictionary = slot.timings.duplicate()
+	report["save_total_usec"] = Time.get_ticks_usec() - started
+	var loaded: SavedSimulation = slot.load_game()
+	report["load_usec"] = slot.timings["load_usec"]
+	report["peak_bytes"] = OS.get_static_memory_peak_usage()
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp"]:
+		if FileAccess.file_exists(path + suffix):
+			DirAccess.remove_absolute(path + suffix)
+	if loaded == null or loaded.runner.get_current_tick() != _simulation.get_current_tick():
+		push_error("Ошибка замера загрузки: " + slot.error)
+		return {}
+	return report
 
 
 func _find_gather_source(resources: ResourceData) -> bool:

@@ -1,0 +1,299 @@
+class_name SnapshotRuntime
+extends SnapshotReader
+
+const MAX_COMMANDS: int = 100000
+
+
+func capture(game: SavedSimulation) -> Dictionary:
+	var clock: SimulationCore = game.runner._clock
+	var commands: Array[Dictionary] = []
+	for queued in game.runner._pending:
+		var command: SimulationCommand = queued.command
+		var record: Dictionary = {
+			"sequence": str(queued.sequence), "player": str(command.player_id), "actor": str(command.character_id),
+		}
+		if command is MovementCommand:
+			record.merge({"type": "movement", "kind": command.command_type,
+				"target": pair(command.target_position), "append": command.append_to_queue})
+		elif command is GatherCommand:
+			record.merge({"type": "gather", "cell": cell_pair(command.cell),
+				"resource": command.resource_type, "append": command.append_to_queue})
+		else:
+			reject("commands: неизвестный тип")
+			return {}
+		commands.append(record)
+
+	var routes: Array[Dictionary] = []
+	for id in game.movement._routes:
+		var route: PathMovementSystem.ActiveRoute = game.movement._routes[id]
+		var points: Array[Array] = []
+		for point in route.points:
+			points.append(pair(point))
+		routes.append({"actor": str(id), "target": pair(route.target), "points": points, "index": route.next_index})
+	var segments: Array[Dictionary] = []
+	for id in game.movement._segment_movement._targets:
+		segments.append({"actor": str(id), "target": pair(game.movement._segment_movement._targets[id])})
+
+	var queues: Array[Dictionary] = []
+	var actions: ActionQueueSystem = game.commands.action_queue
+	for id in actions._pending:
+		var pending: ActionQueueSystem.PendingQueue = actions._pending[id]
+		var waiting: Array[Dictionary] = []
+		for action in pending.actions:
+			waiting.append(_save_action(action))
+		queues.append({"actor": str(id), "target": pair(pending.expected_target), "waiting": waiting,
+			"gather": null if pending.gather_action == null else _save_action(pending.gather_action)})
+
+	var npc: NpcBehaviorSystem = game.behavior
+	var jobs: Array[Dictionary] = []
+	for id in npc._jobs:
+		var job: NpcBehaviorSystem.ActiveJob = npc._jobs[id]
+		jobs.append({"actor": str(id), "phase": job.phase, "remaining": job.remaining, "rest_elapsed": job.rest_elapsed})
+	var search: Array[Dictionary] = []
+	for id in npc._food_search:
+		var state: NpcBehaviorSystem.FoodSearch = npc._food_search[id]
+		var unreachable: Array[Array] = []
+		for coordinate in state.unreachable:
+			unreachable.append(cell_pair(coordinate))
+		search.append({"actor": str(id), "origin": cell_pair(state.origin), "unreachable": unreachable})
+	var retry: Dictionary = {}
+	for id in npc._food_retry_at:
+		retry[str(id)] = npc._food_retry_at[id]
+	var errors: Dictionary = {}
+	for id in npc._gather_errors:
+		errors[str(id)] = npc._gather_errors[id]
+
+	return {
+		"clock": {"tick": str(clock.current_tick), "accumulator": clock._accumulator,
+			"paused": clock.is_paused, "speed": clock.simulation_speed},
+		"needs_elapsed": game.needs._elapsed, "next_sequence": str(game.runner._next_sequence),
+		"commands": commands, "routes": routes, "segments": segments, "queues": queues,
+		"npc": {"rng": str(npc._rng.state), "time": npc._time, "cursor": npc._decision_cursor,
+			"decision_tick": npc._decision_tick, "jobs": jobs, "search": search, "retry": retry, "errors": errors},
+	}
+
+
+func restore(game: SavedSimulation, raw: Variant) -> void:
+	var data: Dictionary = object(raw, "runtime")
+	var clock: Dictionary = object(data.get("clock"), "clock")
+	var tick: int = integer_text(clock.get("tick"), "clock.tick")
+	if tick < 0 or tick > MAX_ID:
+		reject("clock.tick")
+	game.runner._clock.current_tick = tick
+	game.runner._clock._accumulator = number(clock.get("accumulator"), "clock.accumulator")
+	game.runner._clock.is_paused = flag(clock.get("paused"), "clock.paused")
+	game.runner._clock.simulation_speed = number(clock.get("speed"), "clock.speed", 0.1, 50.0)
+	game.needs._elapsed = number(data.get("needs_elapsed"), "needs_elapsed", 0.0, NeedsSystem.UPDATE_INTERVAL)
+	if not error.is_empty():
+		return
+	_restore_routes(game, data)
+	if not error.is_empty():
+		return
+	_restore_queues(game, data.get("queues"))
+	if not error.is_empty():
+		return
+	_restore_npc(game, data.get("npc"))
+	if not error.is_empty():
+		return
+	_restore_commands(game, data)
+
+
+func _restore_routes(game: SavedSimulation, data: Dictionary) -> void:
+	var limit: int = game.registry.get_count()
+	for entry in items(data.get("routes"), "routes", limit):
+		var raw: Dictionary = object(entry, "route")
+		var id: int = _actor(raw.get("actor"), game)
+		var route := PathMovementSystem.ActiveRoute.new()
+		route.target = position(raw.get("target"), "route.target", game.world)
+		for point in items(raw.get("points"), "route.points", game.world.width * game.world.height + 2):
+			var coordinate: Vector2 = position(point, "route.point", game.world)
+			if not game.movement.is_position_walkable(coordinate):
+				reject("route.point: непроходимая позиция")
+				return
+			route.points.append(coordinate)
+		if route.points.is_empty() or route.points[-1] != route.target or game.movement._routes.has(id):
+			reject("route: пустой, повторный или некорректный маршрут")
+			return
+		route.next_index = small_int(raw.get("index"), "route.index", 0, route.points.size() - 1)
+		game.movement._routes[id] = route
+	for entry in items(data.get("segments"), "segments", limit):
+		var raw: Dictionary = object(entry, "segment")
+		var id: int = _actor(raw.get("actor"), game)
+		var target: Vector2 = position(raw.get("target"), "segment.target", game.world)
+		var route: PathMovementSystem.ActiveRoute = game.movement._routes.get(id)
+		if route == null or target != route.points[route.next_index] or game.movement._segment_movement._targets.has(id):
+			reject("segment: не соответствует маршруту")
+			return
+		game.movement._segment_movement._targets[id] = target
+	if game.movement._routes.size() != game.movement._segment_movement._targets.size():
+		reject("segments: отсутствует текущий участок")
+
+
+func _save_action(action: CharacterAction) -> Dictionary:
+	return {
+		"type": action.action_type, "target": pair(action.target_position), "phase": action.phase,
+		"cell": cell_pair(action.source_cell), "resource": action.resource_type,
+		"limit": action.gather_limit, "progress": action.gather_ticks,
+	}
+
+
+func _restore_action(value: Variant, game: SavedSimulation, active: bool) -> CharacterAction:
+	var raw: Dictionary = object(value, "action")
+	var kind: int = small_int(raw.get("type"), "action.type", CharacterAction.ActionType.MOVE, CharacterAction.ActionType.GATHER)
+	var target: Vector2 = position(raw.get("target"), "action.target", game.world)
+	var action := CharacterAction.new(kind, target)
+	action.phase = small_int(raw.get("phase"), "action.phase", CharacterAction.Phase.WAITING, CharacterAction.Phase.GATHER)
+	action.source_cell = cell(raw.get("cell"), "action.cell", game.world)
+	action.resource_type = small_int(raw.get("resource"), "action.resource", 0, ResourceData.RESOURCE_COUNT - 1)
+	action.gather_limit = number(raw.get("limit"), "action.limit", 0.0, GatherSystem.MAX_AMOUNT)
+	action.gather_ticks = small_int(raw.get("progress"), "action.progress", 0, GatherSystem.CYCLE_TICKS - 1)
+	if not game.movement.is_position_walkable(target):
+		reject("action.target: непроходимая позиция")
+	if (not active and action.phase != CharacterAction.Phase.WAITING) or (
+		active and (kind != CharacterAction.ActionType.GATHER or action.phase == CharacterAction.Phase.WAITING)
+	):
+		reject("action.phase")
+	if action.phase != CharacterAction.Phase.GATHER and action.gather_ticks != 0:
+		reject("action.progress")
+	if kind == CharacterAction.ActionType.GATHER and (
+		not GatherSystem.ACTION_NAMES.has(action.resource_type) or action.gather_limit <= 0.0
+		or target != GatherSystem.cell_center(action.source_cell)
+	):
+		reject("action: источник или объём сбора")
+	return action
+
+
+func _restore_queues(game: SavedSimulation, value: Variant) -> void:
+	var queue: ActionQueueSystem = game.commands.action_queue
+	for entry in items(value, "queues", game.registry.get_count()):
+		var raw: Dictionary = object(entry, "queue")
+		var id: int = _actor(raw.get("actor"), game)
+		if queue._pending.has(id) or not error.is_empty():
+			reject("queue.actor")
+			return
+		var expected: Vector2 = position(raw.get("target"), "queue.target", game.world)
+		var pending := ActionQueueSystem.PendingQueue.new(game.registry.get_character(id), expected)
+		for item in items(raw.get("waiting"), "queue.waiting", ActionQueueSystem.MAX_ACTIONS - 1):
+			pending.actions.append(_restore_action(item, game, false))
+		if not raw.has("gather"):
+			reject("queue.gather")
+		if raw.get("gather") != null:
+			pending.gather_action = _restore_action(raw.get("gather"), game, true)
+			if pending.gather_action.target_position != expected or (
+				pending.gather_action.phase == CharacterAction.Phase.GATHER
+				and (game.movement.is_moving(id) or pending.character.position.distance_to(expected) > GatherSystem.ARRIVAL_DISTANCE)
+			):
+				reject("queue: состояние сбора не согласуется с движением")
+		elif pending.actions.is_empty():
+			reject("queue: пустая очередь без текущего сбора")
+		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
+			reject("queue.target: не совпадает с текущим маршрутом")
+		if not error.is_empty():
+			return
+		queue._pending[id] = pending
+
+
+func _restore_npc(game: SavedSimulation, value: Variant) -> void:
+	var raw: Dictionary = object(value, "npc")
+	var npc: NpcBehaviorSystem = game.behavior
+	var count: int = game.registry.get_count()
+	npc._rng.state = integer_text(raw.get("rng"), "npc.rng")
+	npc._time = number(raw.get("time"), "npc.time")
+	npc._decision_cursor = small_int(raw.get("cursor"), "npc.cursor", 0, maxi(0, count - 1))
+	npc._decision_tick = small_int(raw.get("decision_tick"), "npc.decision_tick", 0, NpcBehaviorSystem.EXTRA_DECISION_INTERVAL - 1)
+	for entry in items(raw.get("jobs"), "npc.jobs", count):
+		var record: Dictionary = object(entry, "npc.job")
+		var id: int = _actor(record.get("actor"), game)
+		var phase: int = small_int(record.get("phase"), "npc.job.phase", NpcBehaviorSystem.Phase.EXPLORE, NpcBehaviorSystem.Phase.RESTING)
+		if npc._jobs.has(id) or game.players.get_character_owner(id) != -1 or not error.is_empty():
+			reject("npc.job: владелец или повтор")
+			return
+		var job := NpcBehaviorSystem.ActiveJob.new(game.registry.get_character(id), phase)
+		var maximum: float = 0.0
+		if phase == NpcBehaviorSystem.Phase.EATING:
+			maximum = NpcBehaviorSystem.EATING_DURATION
+		elif phase == NpcBehaviorSystem.Phase.RESTING:
+			maximum = NpcBehaviorSystem.REST_DURATION
+		job.remaining = number(record.get("remaining"), "npc.job.remaining", 0.0, maximum)
+		job.rest_elapsed = number(record.get("rest_elapsed"), "npc.job.rest_elapsed", 0.0,
+			1.0 if phase == NpcBehaviorSystem.Phase.RESTING else 0.0)
+		var pending: ActionQueueSystem.PendingQueue = game.commands.action_queue._pending.get(id)
+		if phase == NpcBehaviorSystem.Phase.GATHER:
+			if pending == null or pending.gather_action == null or not pending.actions.is_empty():
+				reject("npc.job: потеряно действие сбора")
+		elif pending != null or (phase != NpcBehaviorSystem.Phase.EXPLORE and game.movement.is_moving(id)):
+			reject("npc.job: конфликт действий")
+		if maximum > 0.0 and job.remaining <= 0.0:
+			reject("npc.job: завершённый таймер")
+		npc._jobs[id] = job
+	for id in game.commands.action_queue._pending:
+		if game.players.get_character_owner(id) == -1 and not npc._jobs.has(id):
+			reject("queue: нет владельца или задачи NPC")
+			return
+	for entry in items(raw.get("search"), "npc.search", count):
+		var record: Dictionary = object(entry, "npc.search[]")
+		var id: int = _actor(record.get("actor"), game, false)
+		var search := NpcBehaviorSystem.FoodSearch.new(cell(record.get("origin"), "npc.search.origin", game.world))
+		var limit: int = (2 * NpcBehaviorSystem.SEARCH_RADIUS + 1) ** 2
+		for point in items(record.get("unreachable"), "npc.search.unreachable", limit):
+			var coord: Vector2i = cell(point, "npc.search.cell", game.world)
+			if search.unreachable.has(coord):
+				reject("npc.search: повтор клетки")
+			search.unreachable[coord] = true
+		if npc._food_search.has(id):
+			reject("npc.search: повтор персонажа")
+		npc._food_search[id] = search
+	var retry: Dictionary = object(raw.get("retry"), "npc.retry")
+	var errors: Dictionary = object(raw.get("errors"), "npc.errors")
+	for key in retry:
+		npc._food_retry_at[_actor(key, game, false)] = number(retry[key], "npc.retry")
+	for key in errors:
+		npc._gather_errors[_actor(key, game, false)] = string(errors[key], "npc.error")
+
+
+func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
+	game.runner._next_sequence = identifier(data.get("next_sequence"), "next_sequence")
+	var previous: int = 0
+	for entry in items(data.get("commands"), "commands", MAX_COMMANDS):
+		var raw: Dictionary = object(entry, "command")
+		var sequence: int = identifier(raw.get("sequence"), "command.sequence")
+		var player: int = identifier(raw.get("player"), "command.player")
+		var actor: int = _actor(raw.get("actor"), game, false)
+		if sequence <= previous or sequence >= game.runner._next_sequence or game.players.get_player(player) == null:
+			reject("command: порядок или ссылки")
+			return
+		var append: bool = flag(raw.get("append"), "command.append")
+		var command: SimulationCommand
+		match raw.get("type"):
+			"movement":
+				var kind: int = small_int(raw.get("kind"), "command.kind", MovementCommand.CommandType.MOVE, MovementCommand.CommandType.STOP)
+				# Команда ещё не проверена игровыми правилами и может указывать за карту.
+				var target_data: Array = items(raw.get("target"), "command.target", 2, 2)
+				if target_data.is_empty():
+					return
+				var target := Vector2(number(target_data[0], "command.x", -FLOAT32_MAX, FLOAT32_MAX),
+					number(target_data[1], "command.y", -FLOAT32_MAX, FLOAT32_MAX))
+				command = MovementCommand.new(player, actor, target, kind, append)
+			"gather":
+				var coords: Array = items(raw.get("cell"), "command.cell", 2, 2)
+				if coords.is_empty():
+					return
+				var point := Vector2i(small_int(coords[0], "command.cell.x", -2147483648, 2147483647),
+					small_int(coords[1], "command.cell.y", -2147483648, 2147483647))
+				var resource_id: int = small_int(raw.get("resource"), "command.resource", 0, ResourceData.RESOURCE_COUNT - 1)
+				command = GatherCommand.new(player, actor, point, resource_id, append)
+			_:
+				reject("command.type")
+				return
+		if not error.is_empty():
+			return
+		game.runner._pending.append(SimulationRunner.PendingCommand.new(sequence, command))
+		previous = sequence
+
+
+func _actor(raw: Variant, game: SavedSimulation, alive: bool = true) -> int:
+	var id: int = identifier(raw, "actor")
+	var person := game.registry.get_character(id)
+	if person == null or (alive and not person.is_alive):
+		reject("actor: персонаж недоступен")
+	return id

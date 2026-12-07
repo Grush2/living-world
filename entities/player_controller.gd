@@ -251,7 +251,7 @@ func _draw() -> void:
 	# Их путь пока не рассчитывается.
 	for index in range(1, targets.size()):
 		draw_dashed_line(
-			targets[index - 1],
+ 			targets[index - 1],
 			targets[index],
 			pending_color,
 			line_width,
