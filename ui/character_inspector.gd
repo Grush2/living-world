@@ -16,6 +16,9 @@ var player_id: int = -1
 var _panel: PanelContainer
 var _label: RichTextLabel
 var _scroll: ScrollContainer
+var _inventory_label: Label
+var _shown_inventory: InventoryData
+var _shown_inventory_revision: int = -1
 
 var _selected_character: CharacterData
 
@@ -75,6 +78,18 @@ func _create_interface() -> void:
 
 	margin.add_child(_scroll)
 
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(content)
+
+	var inventory_title := Label.new()
+	inventory_title.text = "Инвентарь"
+	content.add_child(inventory_title)
+
+	_inventory_label = Label.new()
+	_inventory_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_inventory_label)
+
 	_label = RichTextLabel.new()
 
 	_label.bbcode_enabled = false
@@ -85,7 +100,7 @@ func _create_interface() -> void:
 
 	_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	_scroll.add_child(_label)
+	content.add_child(_label)
 
 	_panel.hide()
 
@@ -222,6 +237,7 @@ func _process(delta: float) -> void:
 
 
 func _show_character(character: CharacterData) -> void:
+	_show_inventory(character.inventory)
 	var lines: Array[String] = []
 
 	lines.append("ИНФОРМАЦИЯ О ПЕРСОНАЖЕ")
@@ -359,6 +375,27 @@ func _show_character(character: CharacterData) -> void:
 	_label.add_text("\n".join(lines))
 
 	_panel.show()
+
+
+func _show_inventory(inventory: InventoryData) -> void:
+	var revision: int = inventory.get_revision()
+	if inventory == _shown_inventory and revision == _shown_inventory_revision:
+		return
+	_shown_inventory = inventory
+	_shown_inventory_revision = revision
+	if inventory.is_empty():
+		_inventory_label.text = "Инвентарь пуст"
+		return
+
+	var contents: Dictionary[int, float] = inventory.get_contents()
+	var resource_ids: Array[int] = contents.keys()
+	resource_ids.sort()
+	var lines := PackedStringArray()
+	for resource_type in resource_ids:
+		var amount: float = contents[resource_type]
+		var display_amount: String = String.num_scientific(amount) if amount < 0.000001 else str(amount)
+		lines.append("%s: %s" % [ResourceData.RESOURCE_NAMES[resource_type], display_amount])
+	_inventory_label.text = "\n".join(lines)
 
 
 func _get_trait_color(value: float) -> Color:

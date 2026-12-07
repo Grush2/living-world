@@ -2,19 +2,19 @@
 class_name ResourceData
 extends RefCounted
 
-# Типы природных ресурсов
+# Стабильные идентификаторы природных ресурсов. Существующие номера сохраняются.
 enum ResourceType {
-	WOOD,
-	STONE,
-	CLAY,
-	SAND,
-	IRON_ORE,
-	COPPER_ORE,
-	TIN_ORE,
-	GOLD_ORE,
-	COAL,
-	WILD_FOOD,
-	FISH
+	WOOD = 0,
+	STONE = 1,
+	CLAY = 2,
+	SAND = 3,
+	IRON_ORE = 4,
+	COPPER_ORE = 5,
+	TIN_ORE = 6,
+	GOLD_ORE = 7,
+	COAL = 8,
+	WILD_FOOD = 9,
+	FISH = 10
 }
 
 const RESOURCE_COUNT: int = 11
@@ -92,7 +92,7 @@ func get_resource_index(
 
 
 # Проверка типа ресурса
-func is_valid_resource(resource_type: int) -> bool:
+static func is_valid_resource(resource_type: int) -> bool:
 	return (
 		resource_type >= 0
 		and resource_type < RESOURCE_COUNT

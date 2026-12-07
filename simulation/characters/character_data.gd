@@ -66,6 +66,7 @@ var mood: float = 100.0
 var attributes: CharacterAttributes = CharacterAttributes.new()
 var needs: CharacterNeeds = CharacterNeeds.new()
 var personality: CharacterPersonality = CharacterPersonality.new()
+var inventory := InventoryData.new()
 
 # Приобретённые навыки и знания
 var skills: Dictionary = {}
