@@ -54,7 +54,7 @@ func _create_interface() -> void:
 
 	_panel.offset_left = -360.0
 	_panel.offset_right = -12.0
-	_panel.offset_top = 12.0
+	_panel.offset_top = TimeControls.HEADER_BOTTOM
 
 	var margin := MarginContainer.new()
 
@@ -101,7 +101,9 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
-	if event is InputEventMouseButton:
+
+func _unhandled_input(event: InputEvent) -> void:
+	if renderer != null and event is InputEventMouseButton:
 		if not event.pressed:
 			return
 

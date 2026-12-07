@@ -4,6 +4,7 @@ const SEED: int = 981518787
 const SIZE := Vector2i(128, 128)
 const WARMUP_TICKS: int = 200
 const MEASUREMENT_TICKS: int = 1200
+const UPDATES_PER_SECOND: int = 60
 const SPAWN_DIRECTIONS: Array[Vector2i] = [
 	Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 ]
@@ -15,8 +16,10 @@ var _movement: ObservedMovement
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 1 or args[0] not in ["10", "100"]:
-		push_error("Укажите число автономных NPC после --: 10 или 100")
+	if args.is_empty() or args.size() > 2 or args[0] not in ["10", "100"] or (
+		args.size() == 2 and args[1] not in ["1", "2", "5"]
+	):
+		push_error("После -- укажите число NPC (10 или 100) и, при необходимости, скорость (1, 2 или 5)")
 		quit(2)
 		return
 	var npc_count: int = args[0].to_int()
@@ -32,18 +35,27 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var setup_usec: int = Time.get_ticks_usec() - start_usec
-	for tick in range(WARMUP_TICKS):
-		_simulation.update(SimulationCore.TICK_INTERVAL)
+	var speed: int = 1
+	var delta: float = SimulationCore.TICK_INTERVAL
+	if args.size() == 2:
+		speed = args[1].to_int()
+		delta = 1.0 / UPDATES_PER_SECOND
+	_simulation.set_speed(speed)
+	var ticks_per_update: float = delta * speed / SimulationCore.TICK_INTERVAL
+	var warmup_updates: int = roundi(WARMUP_TICKS / ticks_per_update)
+	var measured_updates: int = roundi(MEASUREMENT_TICKS / ticks_per_update)
+	for update_index in range(warmup_updates):
+		_simulation.update(delta)
 
-	var tick_samples := PackedFloat64Array()
-	tick_samples.resize(MEASUREMENT_TICKS)
+	var samples := PackedFloat64Array()
+	samples.resize(measured_updates)
 	_behavior.collect_samples = true
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
-	for index in range(MEASUREMENT_TICKS):
+	for index in range(measured_updates):
 		start_usec = Time.get_ticks_usec()
-		_simulation.update(SimulationCore.TICK_INTERVAL)
-		tick_samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
+		_simulation.update(delta)
+		samples[index] = (Time.get_ticks_usec() - start_usec) / 1000.0
 	var decisions: int = _behavior.decisions - initial_decisions
 	var requests: int = _movement.requests - initial_requests
 	if _simulation.get_current_tick() != WARMUP_TICKS + MEASUREMENT_TICKS or decisions <= 0 or requests <= 0:
@@ -71,13 +83,19 @@ func _initialize() -> void:
 		"world_ms": world_usec / 1000.0,
 		"resources_ms": resources_usec / 1000.0,
 		"setup_ms": setup_usec / 1000.0,
-		"tick_ms": _statistics(tick_samples),
 		"decisions": decisions,
 		"route_requests": requests,
 		"decision_wait_seconds": _statistics(_behavior.wait_samples),
 		"pending_at_end": _behavior.eligible_since.size(),
 		"pending_max_seconds": _behavior.longest_pending_wait(),
 	}
+	if args.size() == 1:
+		report["tick_ms"] = _statistics(samples)
+	else:
+		report["speed"] = speed
+		report["updates_per_second"] = UPDATES_PER_SECOND
+		report["update_ms"] = _statistics(samples)
+		report["simulation_ms_per_second"] = report["update_ms"]["mean"] * UPDATES_PER_SECOND
 	print(JSON.stringify(report))
 	quit(0)
 

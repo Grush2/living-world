@@ -38,7 +38,7 @@ const BIOME_NAMES: Array[String] = [
 func _ready() -> void:
 
 	_panel = PanelContainer.new()
-	_panel.position = Vector2(12, 12)
+	_panel.position = Vector2(12, TimeControls.HEADER_BOTTOM)
 	_panel.custom_minimum_size = Vector2(260, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 

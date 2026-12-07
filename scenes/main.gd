@@ -63,6 +63,9 @@ func _ready() -> void:
 	_create_npc_behavior_system()
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
 	simulation.tick_completed.connect(_on_tick_completed)
+	var time_controls := TimeControls.new()
+	add_child(time_controls)
+	time_controls.setup(simulation)
 	_create_player_controller()
 	_create_camera()
 

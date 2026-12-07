@@ -17,7 +17,86 @@ func run() -> bool:
 	_test_pause_and_snapshot()
 	_test_commands_during_tick()
 	_test_reproducibility()
+	_test_time_controls()
+	_test_speed_reproducibility()
+	_test_overload()
 	return failed == 0
+
+
+func _test_time_controls() -> void:
+	var game := Fixture.new()
+	_check(not game.runner.is_paused() and game.runner.get_speed() == 1.0,
+		"Симуляция стартует на ×1 без паузы")
+	for speed: float in [1.0, 2.0, 5.0]:
+		game = Fixture.new()
+		game.runner.set_speed(speed)
+		game.runner.update(0.2)
+		_check(game.runner.get_current_tick() == roundi(2.0 * speed),
+			"Число тиков соответствует скорости ×%s" % str(speed))
+
+	game = Fixture.new()
+	game.runner.enqueue_command(game.move(FIRST_TARGET))
+	game.runner.update(STEP * 0.4)
+	game.runner.set_paused(true)
+	game.runner.enqueue_command(game.move(SECOND_TARGET, true))
+	var snapshot: Array = game.snapshot()
+	game.runner.set_speed(5.0)
+	game.runner.update(99.0)
+	_check(game.runner.is_paused() and game.runner.get_speed() == 5.0 and game.snapshot() == snapshot
+		and game.trace.is_empty(), "На паузе не обновляются потребности, ИИ, движение и команды")
+	game.runner.set_paused(false)
+	game.runner.update(STEP * 0.12)
+	_check(game.runner.get_current_tick() == 1 and game.runner.get_speed() == 5.0
+		and is_equal_approx(game.runner.get_simulation_time(), STEP),
+		"Возобновление использует ×5 и сохранённый остаток без времени паузы")
+	_check(game.targets() == PackedVector2Array([FIRST_TARGET, SECOND_TARGET])
+		and game.results == [[1, true, "", 1], [2, true, "", 1]],
+		"Команды до паузы и во время паузы применены на первом тике")
+
+
+func _test_speed_reproducibility() -> void:
+	var baseline := Fixture.new()
+	baseline.runner.enqueue_command(baseline.move(FIRST_TARGET))
+	baseline.runner.update(1.0)
+	baseline.runner.enqueue_command(baseline.move(SECOND_TARGET, true))
+	baseline.runner.update(1.0)
+	for speed: float in [2.0, 5.0]:
+		var game := Fixture.new()
+		game.runner.set_speed(speed)
+		game.runner.enqueue_command(game.move(FIRST_TARGET))
+		game.runner.update(1.0 / speed)
+		game.runner.enqueue_command(game.move(SECOND_TARGET, true))
+		game.runner.update(1.0 / speed)
+		_check(game.snapshot() == baseline.snapshot(),
+			"На ×%s одинаковые тики и команды дают то же состояние" % str(speed))
+
+	var game := Fixture.new()
+	game.runner.update(STEP * 0.6)
+	game.runner.set_speed(2.0)
+	game.runner.update(STEP * 0.2)
+	_check(game.runner.get_current_tick() == 1,
+		"Переключение скорости сохраняет ранее накопленное время")
+
+
+func _test_overload() -> void:
+	var game := Fixture.new()
+	game.runner.set_speed(5.0)
+	var limit: int = SimulationCore.MAX_TICKS_PER_UPDATE
+	game.runner.update(1.0)
+	_check(game.runner.get_current_tick() == limit and not game.runner.is_falling_behind(),
+		"Разовый длинный кадр ограничен лимитом без предупреждения")
+	game.runner.update(0.5)
+	_check(game.runner.get_current_tick() == 2 * limit and game.runner.is_falling_behind(),
+		"При устойчивом остатке появляется предупреждение")
+	game.runner.set_paused(true)
+	game.runner.update(5.0)
+	_check(not game.runner.is_falling_behind() and game.runner.get_current_tick() == 2 * limit,
+		"Пауза скрывает предупреждение и сохраняет накопленные тики")
+	game.runner.set_paused(false)
+	for update_index in range(2):
+		game.runner.update(0.0)
+	_check(game.runner.get_current_tick() == 75 and not game.runner.is_falling_behind(),
+		"После догоняющих обновлений исполнены все 75 накопленных тиков")
 
 
 func _test_order_and_actions() -> void:

@@ -57,6 +57,26 @@ func set_paused(paused: bool) -> void:
 	_clock.set_paused(paused)
 
 
+func is_paused() -> bool:
+	return _clock.is_paused
+
+
+func set_speed(speed: float) -> void:
+	_clock.set_speed(speed)
+
+
+func get_speed() -> float:
+	return _clock.simulation_speed
+
+
+func get_simulation_time() -> float:
+	return _clock.get_simulation_time()
+
+
+func is_falling_behind() -> bool:
+	return _clock.is_falling_behind()
+
+
 func get_current_tick() -> int:
 	return _clock.current_tick
 
