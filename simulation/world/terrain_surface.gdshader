@@ -16,6 +16,15 @@ uniform float noise_scale : hint_range(4.0, 64.0) = 22.0;
 uniform float boundary_amplitude : hint_range(0.0, 6.0) = 2.4;
 uniform float blend_sharpness : hint_range(0.5, 4.0) = 1.4;
 uniform float corner_rounding : hint_range(6.4, 12.8) = 11.2;
+uniform bool water_animation_enabled = true;
+uniform float wave_speed : hint_range(0.0, 0.6) = 0.16;
+uniform float wave_amplitude : hint_range(0.0, 2.0) = 0.75;
+uniform float wave_scale : hint_range(16.0, 160.0) = 61.0;
+uniform float glint_strength : hint_range(0.0, 0.06) = 0.018;
+uniform float shallow_intensity : hint_range(0.0, 1.0) = 0.55;
+uniform float deep_intensity : hint_range(0.0, 1.0) = 0.85;
+uniform float shore_fade : hint_range(0.0, 1.0) = 0.8;
+uniform float water_time_override = -1.0;
 varying vec4 tint;
 
 void vertex() {
@@ -26,19 +35,8 @@ int surface_id(vec4 cell) {
 	return int(round(cell.a * 255.0));
 }
 
-vec3 sample_surface(int id, vec3 base, vec2 tile_uv, vec2 dx, vec2 dy) {
-	vec3 detail = base;
-	switch (id) {
-		case 1: detail = textureGrad(grass, tile_uv, dx, dy).rgb; break;
-		case 2: detail = textureGrad(forest_floor, tile_uv, dx, dy).rgb; break;
-		case 3: detail = textureGrad(dry_ground, tile_uv, dx, dy).rgb; break;
-		case 4: detail = textureGrad(sand, tile_uv, dx, dy).rgb; break;
-		case 5: detail = textureGrad(rock, tile_uv, dx, dy).rgb; break;
-		case 6: detail = textureGrad(snow, tile_uv, dx, dy).rgb; break;
-		case 7: detail = textureGrad(water_shallow, tile_uv, dx, dy).rgb; break;
-		case 8: detail = textureGrad(water_deep, tile_uv, dx, dy).rgb; break;
-	}
-	return mix(base, detail, 0.82);
+bool is_water(int id) {
+	return id == 7 || id == 8;
 }
 
 float hash_cell(vec2 p) {
@@ -55,8 +53,51 @@ float spatial_noise(vec2 p) {
 		mix(hash_cell(grid + vec2(0.0, 1.0)), hash_cell(grid + vec2(1.0, 1.0)), w.x), w.y);
 }
 
-bool is_water(int id) {
-	return id == 7 || id == 8;
+vec3 sample_surface(int id, vec3 base, vec2 tile_uv, vec2 dx, vec2 dy, float wetness) {
+	vec3 detail = base;
+	vec3 shimmer = vec3(0.0);
+	if (water_animation_enabled && is_water(id)) {
+		float footprint = max(length(dx), length(dy)) * 256.0;
+		float detail_fade = 1.0 - smoothstep(2.0, 9.0, footprint);
+		float relief = detail_fade * mix(1.0, smoothstep(0.42, 0.99, wetness), shore_fade);
+		if (relief > 0.001) {
+			// Целое число циклов на стандартный период TIME Godot (3600 с).
+			float clock = water_time_override >= 0.0 ? water_time_override : TIME;
+			float phase = clock * (TAU * round(wave_speed * 3600.0) / 3600.0);
+			vec2 world = tile_uv * 256.0 / max(wave_scale, 1.0);
+			if (id == 7) {
+				float intensity = relief * shallow_intensity;
+				float broad = sin(TAU * dot(world, vec2(0.84, 0.37)) - phase);
+				float ripple = sin(TAU * dot(world, vec2(-0.49, 1.62)) + 2.0 * phase + broad * 0.45);
+				vec2 flow = vec2(ripple, broad * 0.42 + ripple * 0.46);
+				tile_uv += flow * (intensity * wave_amplitude / 256.0);
+				shimmer = vec3(0.66, 0.88, 0.92) * (ripple * 0.36 * intensity * glint_strength);
+			} else {
+				float intensity = relief * deep_intensity;
+				// Локальные гребни без общей оси. Траектория шума замыкается за цикл TIME.
+				vec2 orbit = vec2(cos(phase), sin(phase));
+				float broad = spatial_noise(world + 0.34 * orbit);
+				mat2 rotation = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+				float fine = spatial_noise(rotation * world * 2.3 + vec2(11.0, 37.0) - 0.19 * orbit.yx);
+				vec2 flow = (vec2(broad, fine) - 0.5) * 2.0;
+				tile_uv += flow * (intensity * wave_amplitude / 256.0);
+				float glint_fade = 1.0 - smoothstep(1.5, 6.0, footprint);
+				float glint = (mix(broad, fine, 0.38) - 0.5) * 1.7 * glint_fade;
+				shimmer = vec3(0.66, 0.88, 0.92) * (glint * intensity * glint_strength);
+			}
+		}
+	}
+	switch (id) {
+		case 1: detail = textureGrad(grass, tile_uv, dx, dy).rgb; break;
+		case 2: detail = textureGrad(forest_floor, tile_uv, dx, dy).rgb; break;
+		case 3: detail = textureGrad(dry_ground, tile_uv, dx, dy).rgb; break;
+		case 4: detail = textureGrad(sand, tile_uv, dx, dy).rgb; break;
+		case 5: detail = textureGrad(rock, tile_uv, dx, dy).rgb; break;
+		case 6: detail = textureGrad(snow, tile_uv, dx, dy).rgb; break;
+		case 7: detail = textureGrad(water_shallow, tile_uv, dx, dy).rgb; break;
+		case 8: detail = textureGrad(water_deep, tile_uv, dx, dy).rgb; break;
+	}
+	return mix(base, detail, 0.82) + shimmer;
 }
 
 void fragment() {
@@ -66,7 +107,8 @@ void fragment() {
 	vec2 dx = dFdx(tile_uv);
 	vec2 dy = dFdy(tile_uv);
 	int center_id = surface_id(base);
-	vec3 surface = sample_surface(center_id, base.rgb, tile_uv, dx, dy);
+	vec3 surface = vec3(0.0);
+	bool blended = false;
 	vec2 local = mod(world, 32.0);
 	vec2 inward = min(local, 32.0 - local);
 	float radius = clamp(corner_rounding, 6.4, 12.8);
@@ -114,19 +156,31 @@ void fragment() {
 			}
 			float foreign_limit = ambiguous_shore ? 0.42 : 1.0;
 			float attenuation = min(1.0, foreign_limit / max(foreign, 0.001));
-			vec3 mixed = surface * foreign * (1.0 - attenuation);
+			float center_weight = foreign * (1.0 - attenuation);
+			float wetness = is_water(center_id) ? 1.0 - foreign * attenuation : foreign * attenuation;
+			vec3 mixed = vec3(0.0);
 			for (int i = 0; i < 4; i++) {
 				float weight = weights[i];
 				if (weight > 0.0) {
 					if (is_water(ids[i]) != is_water(center_id)) {
 						weight *= attenuation;
 					}
-					vec3 color = ids[i] == center_id ? surface : sample_surface(ids[i], cells[i].rgb, tile_uv, dx, dy);
-					mixed += color * weight;
+					if (ids[i] == center_id) {
+						center_weight += weight;
+					} else {
+						mixed += sample_surface(ids[i], cells[i].rgb, tile_uv, dx, dy, wetness) * weight;
+					}
 				}
 			}
+			if (center_weight > 0.0) {
+				mixed += sample_surface(center_id, base.rgb, tile_uv, dx, dy, wetness) * center_weight;
+			}
 			surface = mixed;
+			blended = true;
 		}
+	}
+	if (!blended) {
+		surface = sample_surface(center_id, base.rgb, tile_uv, dx, dy, 1.0);
 	}
 	COLOR = vec4(surface, 1.0) * tint;
 }

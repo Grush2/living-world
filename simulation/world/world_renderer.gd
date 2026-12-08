@@ -15,6 +15,18 @@ var full_terrain_enabled: bool = true
 @export_range(4.0, 64.0) var noise_scale: float = 22.0
 @export_range(0.0, 3.0) var boundary_amplitude: float = 2.4
 @export_range(0.5, 4.0) var blend_sharpness: float = 1.4
+@export_group("Water animation")
+@export var water_animation_enabled: bool = true:
+	set(value):
+		water_animation_enabled = value
+		_apply_water_animation_setting(material as ShaderMaterial)
+@export_range(0.0, 0.6) var wave_speed: float = 0.16
+@export_range(0.0, 2.0) var wave_amplitude: float = 0.75
+@export_range(16.0, 160.0) var wave_scale: float = 61.0
+@export_range(0.0, 0.06) var glint_strength: float = 0.018
+@export_range(0.0, 1.0) var shallow_intensity: float = 0.55
+@export_range(0.0, 1.0) var deep_intensity: float = 0.85
+@export_range(0.0, 1.0) var shore_fade: float = 0.8
 const TERRAIN_SHADER = preload("res://simulation/world/terrain_surface.gdshader")
 
 enum Surface { COLOR, GRASS, FOREST_FLOOR, DRY_GROUND, SAND, ROCK, SNOW, WATER_SHALLOW, WATER_DEEP }
@@ -91,10 +103,24 @@ func set_world(new_world: WorldData) -> void:
 		surface.set_shader_parameter("noise_scale", noise_scale)
 		surface.set_shader_parameter("boundary_amplitude", boundary_amplitude)
 		surface.set_shader_parameter("blend_sharpness", blend_sharpness)
+		_apply_water_animation_setting(surface)
+		surface.set_shader_parameter("wave_speed", wave_speed)
+		surface.set_shader_parameter("wave_amplitude", wave_amplitude)
+		surface.set_shader_parameter("wave_scale", wave_scale)
+		surface.set_shader_parameter("glint_strength", glint_strength)
+		surface.set_shader_parameter("shallow_intensity", shallow_intensity)
+		surface.set_shader_parameter("deep_intensity", deep_intensity)
+		surface.set_shader_parameter("shore_fade", shore_fade)
+		surface.set_shader_parameter("water_time_override", -1.0)
 		material = surface
 	else:
 		material = null
 	queue_redraw()
+
+
+func _apply_water_animation_setting(surface: ShaderMaterial) -> void:
+	if surface != null:
+		surface.set_shader_parameter(&"water_animation_enabled", water_animation_enabled and full_terrain_enabled)
 
 
 # Создание текстуры карты

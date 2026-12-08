@@ -33,6 +33,7 @@ func _run() -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(_viewport)
 	_renderer = WorldRenderer.new()
+	_renderer.water_animation_enabled = false
 	_viewport.add_child(_renderer)
 
 	var fixture: WorldData = _fixture()

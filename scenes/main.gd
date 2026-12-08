@@ -337,6 +337,7 @@ func _attach_game_view() -> void:
 
 func _create_world_view() -> void:
 	world_renderer = WorldRenderer.new()
+	world_renderer.name = "WorldRenderer"
 
 	add_child(world_renderer)
 

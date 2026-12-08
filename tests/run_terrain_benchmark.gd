@@ -7,8 +7,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth"]:
-		printerr("Укажите сторону карты и режим: 0, 256, 512, 1024, full или smooth.")
+	if args.size() < 2 or args.size() > 3 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth", "water", "legacy", "legacy_water"] or (args[1] in ["legacy", "legacy_water"] and args.size() != 3):
+		printerr("Укажите сторону карты и режим: 0, 256, 512, 1024, full, smooth, water, legacy или legacy_water. Для legacy и legacy_water укажите файл шейдера.")
 		quit(2)
 		return
 	var side: int = args[0].to_int()
@@ -17,8 +17,9 @@ func _run() -> void:
 	Engine.max_fps = 0
 	var renderer := WorldRenderer.new()
 	renderer.grass_enabled = args[1] != "0"
-	renderer.full_terrain_enabled = args[1] in ["full", "smooth"]
-	renderer.transitions_enabled = args[1] == "smooth"
+	renderer.full_terrain_enabled = args[1] in ["full", "smooth", "water", "legacy", "legacy_water"]
+	renderer.transitions_enabled = args[1] in ["smooth", "water", "legacy", "legacy_water"]
+	renderer.water_animation_enabled = args[1] in ["water", "legacy_water"]
 	if renderer.grass_enabled:
 		var resolution: int = 512 if renderer.full_terrain_enabled else args[1].to_int()
 		renderer.grass_texture = load("res://assets/terrain/grass_01_%s.png" % resolution)
@@ -34,6 +35,20 @@ func _run() -> void:
 	root.add_child(renderer)
 	var world: WorldData = WorldGenerator.new().generate(side, side, 981518787)
 	renderer.set_world(world)
+	if args[1] in ["legacy", "legacy_water"]:
+		var code: String = FileAccess.get_file_as_string(args[2])
+		if code.is_empty():
+			quit(2)
+			return
+		var current: ShaderMaterial = renderer.material
+		var legacy := ShaderMaterial.new()
+		var shader := Shader.new()
+		shader.code = code
+		legacy.shader = shader
+		for uniform: Dictionary in shader.get_shader_uniform_list():
+			var key: StringName = uniform["name"]
+			legacy.set_shader_parameter(key, current.get_shader_parameter(key))
+		renderer.material = legacy
 	var resources: ResourceData = ResourceGenerator.new().generate(world)
 	var registry := CharacterRegistry.new()
 	var group: Array[CharacterData] = CharacterGenerator.new(world.world_seed ^ 86420).generate_starting_group(registry, world, resources, 8)
@@ -52,10 +67,16 @@ func _run() -> void:
 	var zooms: Array[float] = [648.0 / (side * WorldRenderer.TILE_SIZE), 0.6, 2.0]
 	if renderer.full_terrain_enabled:
 		zooms.remove_at(1)
-	for zoom in zooms:
+	var water_suite: bool = renderer.transitions_enabled
+	if water_suite:
+		zooms.append(2.0)
+	for scenario in range(zooms.size()):
+		var zoom: float = zooms[scenario]
 		var anchor: Vector2 = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
-		if zoom != zooms[0]:
+		if scenario > 0:
 			anchor = GatherSystem.cell_center(grass_cell)
+		if water_suite and scenario == 2:
+			anchor = GatherSystem.cell_center(_find_water_focus(world))
 		var frames := PackedFloat64Array()
 		var render_cpu := PackedFloat64Array()
 		var render_gpu := PackedFloat64Array()
@@ -83,7 +104,7 @@ func _run() -> void:
 		render_cpu.sort()
 		render_gpu.sort()
 		ticks.sort()
-		print(JSON.stringify({"map": side, "texture": args[1], "zoom": zoom,
+		print(JSON.stringify({"map": side, "texture": args[1], "zoom": zoom, "scenario": scenario,
 			"fps": 1000000.0 * frames.size() / elapsed, "tick_p95_ms": ticks[199],
 			"frame_p50_ms": frames[105], "frame_p95_ms": frames[199], "vsync_mode": DisplayServer.window_get_vsync_mode(),
 			"render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
@@ -125,3 +146,20 @@ func _find_grass(world: WorldData) -> Vector2i:
 			if world.get_biome(x, y) == WorldData.Biome.GRASSLAND and world.get_terrain(x, y) == WorldData.Terrain.PLAINS:
 				return Vector2i(x, y)
 	return Vector2i(world.width, world.height) / 2
+
+
+func _find_water_focus(world: WorldData) -> Vector2i:
+	var best := Vector2i(world.width, world.height) / 2
+	var most_water: int = -1
+	for y in range(10, world.height - 10, 4):
+		for x in range(10, world.width - 10, 4):
+			var water: int = 0
+			for dy in range(-5, 6):
+				for dx in range(-9, 10):
+					water += int(world.is_water(x + dx, y + dy))
+			if water > most_water:
+				best = Vector2i(x, y)
+				most_water = water
+			if water == 209:
+				return best
+	return best
