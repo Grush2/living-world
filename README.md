@@ -75,6 +75,24 @@ Living World — коммерческая 2D фэнтезийная RPG-стра
    Remove-Item -LiteralPath $marker
    ```
 
+## Текстуры ландшафта
+
+Луговые равнины и холмы используют текстуру травы 512 × 512. Чтобы повторить обработку локального исходника, выполните команды ниже. При первом запуске после подготовки текстур дождитесь их импорта в редакторе. [Происхождение](assets/licenses/terrain_grass_01.md)
+
+```powershell
+$godotExe = 'G:\GameDev\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
+$projectDir = 'G:\GameDev\Projects\living-world'
+& $godotExe --headless --path $projectDir --script res://tools/process_terrain_texture.gd -- res://art_sources/terrain/grass_01.png.png res://assets/terrain/grass_01
+& $godotExe --headless --path $projectDir --editor --import
+foreach ($side in 128,256) {
+    foreach ($resolution in 0,256,512,1024) {
+        & $godotExe --path $projectDir --script res://tests/run_terrain_benchmark.gd -- $side $resolution
+    }
+}
+```
+
+Вариант `0` использует однотонную отрисовку. Остальные варианты проверяют размеры, mipmaps и контраст на границах повтора, затем измеряют затраты на отрисовку. Для визуальной приёмки повторяйте PNG в сетке 3 × 3. [Результаты](docs/PROGRESS.md#проверка-gfx-0011)
+
 ## Сохранение и загрузка
 
 Кнопки **Сохранить** и **Загрузить** находятся вверху слева. Загрузка требует подтверждения и возвращает мир, героя, очереди, активные задачи, скорость и паузу к моменту сохранения. Если слот отсутствует или файл повреждён, текущая игра продолжится, а рядом с кнопками появится сообщение.

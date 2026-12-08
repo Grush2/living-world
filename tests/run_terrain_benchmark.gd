@@ -1,0 +1,114 @@
+extends SceneTree
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024"]:
+		printerr("Укажите сторону карты и разрешение текстуры. 0 — однотонная карта.")
+		quit(2)
+		return
+	var side: int = args[0].to_int()
+	root.size = Vector2i(1152, 648)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var renderer := WorldRenderer.new()
+	renderer.grass_enabled = args[1] != "0"
+	if renderer.grass_enabled:
+		renderer.grass_texture = load("res://assets/terrain/grass_01_%s.png" % args[1])
+		if not _validate_texture(renderer.grass_texture, args[1].to_int()):
+			quit(1)
+			return
+	root.add_child(renderer)
+	var world: WorldData = WorldGenerator.new().generate(side, side, 981518787)
+	renderer.set_world(world)
+	var resources: ResourceData = ResourceGenerator.new().generate(world)
+	var registry := CharacterRegistry.new()
+	var group: Array[CharacterData] = CharacterGenerator.new(world.world_seed ^ 86420).generate_starting_group(registry, world, resources, 8)
+	if group.size() != 8:
+		quit(1)
+		return
+	var players := PlayerManager.new(registry)
+	players.assign_character(players.create_player("Проверка графики").id, group[0].id)
+	var movement := PathMovementSystem.new(world, registry)
+	var commands := CommandProcessor.new(players, movement, resources)
+	var needs := NeedsSystem.new(registry, movement, world.world_seed)
+	var behavior := NpcBehaviorSystem.new(world, resources, registry, players, movement, commands.action_queue, world.world_seed)
+	var runner := SimulationRunner.new(commands, needs, behavior)
+	var grass_cell: Vector2i = _find_grass(world)
+	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+	var zooms: Array[float] = [648.0 / (side * WorldRenderer.TILE_SIZE), 0.6, 2.0]
+	for zoom in zooms:
+		var anchor: Vector2 = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
+		if zoom != zooms[0]:
+			anchor = GatherSystem.cell_center(grass_cell)
+		var frames := PackedFloat64Array()
+		var render_cpu := PackedFloat64Array()
+		var render_gpu := PackedFloat64Array()
+		var ticks := PackedFloat64Array()
+		var elapsed: int = 0
+		var calls: int = 0
+		var previous: int = Time.get_ticks_usec()
+		for frame in range(260):
+			renderer.scale = Vector2.ONE * zoom
+			renderer.position = root.get_visible_rect().get_center() - (anchor + Vector2(frame % 40, 0)) * zoom
+			var tick_start: int = Time.get_ticks_usec()
+			runner.update(SimulationCore.TICK_INTERVAL)
+			var tick_ms: float = (Time.get_ticks_usec() - tick_start) / 1000.0
+			await process_frame
+			var now: int = Time.get_ticks_usec()
+			if frame >= 50:
+				frames.append((now - previous) / 1000.0)
+				elapsed += now - previous
+				ticks.append(tick_ms)
+				render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()))
+				render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
+				calls = maxi(calls, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+			previous = now
+		frames.sort()
+		render_cpu.sort()
+		render_gpu.sort()
+		ticks.sort()
+		print(JSON.stringify({"map": side, "texture": args[1], "zoom": zoom,
+			"fps": 1000000.0 * frames.size() / elapsed, "tick_p95_ms": ticks[199],
+			"frame_p95_ms": frames[199], "render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
+			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
+			"static_bytes": OS.get_static_memory_usage()}))
+	quit(0)
+
+
+func _validate_texture(texture: Texture2D, expected: int) -> bool:
+	var pixels: Image = texture.get_image()
+	if pixels.get_size() != Vector2i(expected, expected) or not pixels.has_mipmaps():
+		push_error("Некорректный размер или отсутствуют mipmaps")
+		return false
+	for vertical: bool in [false, true]:
+		var wrap: float = _edge_difference(pixels, expected - 1, 0, vertical)
+		var interior: float = 0.0
+		for step in range(1, 9):
+			var edge: int = step * expected / 10
+			interior += _edge_difference(pixels, edge - 1, edge, vertical) / 8.0
+		print("Edge check ", expected, " vertical=", vertical, " wrap=", wrap, " interior=", interior)
+		if wrap > interior * 2.0 + 0.005:
+			push_error("Скачок границы превышает обычный контраст текстуры")
+			return false
+	return true
+
+
+func _edge_difference(pixels: Image, left: int, right: int, vertical: bool) -> float:
+	var total: float = 0.0
+	for i in range(pixels.get_width()):
+		var a: Color = pixels.get_pixel(i, left) if vertical else pixels.get_pixel(left, i)
+		var b: Color = pixels.get_pixel(i, right) if vertical else pixels.get_pixel(right, i)
+		total += (absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b)) / 3.0
+	return total / pixels.get_width()
+
+
+func _find_grass(world: WorldData) -> Vector2i:
+	for y in range(world.height):
+		for x in range(world.width):
+			if world.get_biome(x, y) == WorldData.Biome.GRASSLAND and world.get_terrain(x, y) == WorldData.Terrain.PLAINS:
+				return Vector2i(x, y)
+	return Vector2i(world.width, world.height) / 2

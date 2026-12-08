@@ -6,6 +6,9 @@ const TILE_SIZE: int = 32
 
 var world: WorldData
 var _map_texture: ImageTexture
+var grass_texture: Texture2D
+var grass_enabled: bool = true
+const TERRAIN_SHADER = preload("res://simulation/world/terrain_surface.gdshader")
 
 # Цвета типов местности
 const TERRAIN_COLORS: Dictionary = {
@@ -35,8 +38,18 @@ const BIOME_COLORS: Dictionary = {
 # Подключение данных мира
 func set_world(new_world: WorldData) -> void:
 	world = new_world
+	if grass_enabled and grass_texture == null:
+		grass_texture = load("res://assets/terrain/grass_01_512.png")
 
 	_generate_texture()
+	if grass_enabled and grass_texture != null:
+		var surface := ShaderMaterial.new()
+		surface.shader = TERRAIN_SHADER
+		surface.set_shader_parameter("grass", grass_texture)
+		surface.set_shader_parameter("map_pixels", Vector2(world.width, world.height) * TILE_SIZE)
+		material = surface
+	else:
+		material = null
 	queue_redraw()
 
 
@@ -47,7 +60,7 @@ func _generate_texture() -> void:
 		world.width,
 		world.height,
 		false,
-		Image.FORMAT_RGB8
+		Image.FORMAT_RGBA8 if grass_enabled and grass_texture != null else Image.FORMAT_RGB8
 	)
 
 	for y in range(world.height):
@@ -63,6 +76,8 @@ func _generate_texture() -> void:
 				elevation
 			)
 
+			if grass_enabled and grass_texture != null:
+				color.a = float(biome_type == WorldData.Biome.GRASSLAND and terrain_type in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS])
 			image.set_pixel(x, y, color)
 
 	_map_texture = ImageTexture.create_from_image(image)

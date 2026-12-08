@@ -1,3 +1,5 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+/art_sources/*
+!/art_sources/.gdignore
