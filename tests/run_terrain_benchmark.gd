@@ -7,7 +7,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() < 2 or args.size() > 3 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth", "water", "legacy", "legacy_water"] or (args[1] in ["legacy", "legacy_water"] and args.size() != 3):
+	if args.size() < 2 or args.size() > 4 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth", "water", "legacy", "legacy_water"] or (args[1] in ["legacy", "legacy_water"] and args.size() != 3):
 		printerr("Укажите сторону карты и режим: 0, 256, 512, 1024, full, smooth, water, legacy или legacy_water. Для legacy и legacy_water укажите файл шейдера.")
 		quit(2)
 		return
@@ -64,23 +64,29 @@ func _run() -> void:
 	var runner := SimulationRunner.new(commands, needs, behavior)
 	var characters: CharacterRenderer
 	var tree_count: int = 0
-	if args[1] == "water" and args.size() == 3:
+	var diverse: bool = args.size() == 4 and args[3] == "diverse"
+	if args[1] == "water" and args.size() >= 3:
 		tree_count = args[2].to_int()
-		if args[2] not in ["0", "100", "1000", "10000"]:
-			printerr("Количество дубов для режима water: 0, 100, 1000 или 10000.")
+		if args[2] not in ["0", "100", "1000", "10000", "natural"]:
+			printerr("Количество деревьев для режима water: 0, 100, 1000, 10000 или natural.")
 			quit(2)
 			return
 		characters = CharacterRenderer.new()
 		renderer.add_child(characters)
 		characters.setup(registry)
 		characters.set_player_character(group[0].id)
-		if tree_count > 0:
+		if tree_count > 0 or args[2] == "natural":
 			var nature := CharacterRenderer.NatureSprites.new()
+			if diverse:
+				nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new()
 			# Нечётный шаг даёт уникальные ячейки на обеих квадратных картах.
 			for index in range(tree_count):
 				var cell_index: int = (index * 10007 + 533) % (side * side)
 				@warning_ignore("integer_division")
-				nature.add_cell(Vector2i(cell_index % side, cell_index / side))
+				nature.add_cell(Vector2i(cell_index % side, cell_index / side), index % 9)
+			if args[2] == "natural":
+				nature.setup(world, resources)
+				tree_count = nature.total
 			characters.set_nature(nature)
 	var grass_cell: Vector2i = _find_grass(world)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
@@ -136,7 +142,7 @@ func _run() -> void:
 			"frame_p50_ms": frames[105], "frame_p95_ms": frames[199], "vsync_mode": DisplayServer.window_get_vsync_mode(),
 			"render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
-			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count,
+			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count, "diverse": diverse,
 			"trees_visible_min": visible_min, "trees_visible_max": visible_max}))
 	quit(0)
 

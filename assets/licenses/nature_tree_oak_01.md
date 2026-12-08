@@ -1,6 +1,6 @@
 # Дуб 01
 
-Исходник создан разработчиком локально в ComfyUI с моделью **FLUX.2 Klein 4B Base**. Фактический путь — `art_sources/nautre/tree_oak_01.png`. Расширение одинарное. SHA-256 исходника — `48f2fe80c0091edfbdc6d219d9053f96c41c0e60d772db1808ce11b0975c01c5`.
+Исходник создан разработчиком локально в ComfyUI с моделью **FLUX.2 Klein 4B Base**. Путь — `art_sources/nature/tree_oak_01.png`. Расширение одинарное. SHA-256 исходника — `48f2fe80c0091edfbdc6d219d9053f96c41c0e60d772db1808ce11b0975c01c5`.
 
 Веса модели распространяются по Apache 2.0. Black Forest Labs указывает возможность коммерческого использования модели 4B Base. Workflow, параметры генерации и отдельная лицензия на распространение PNG как самостоятельного ассета не предоставлялись. [Модель FLUX.2 Klein](https://bfl.ai/models/flux-2-klein)
 
@@ -9,7 +9,7 @@
 Команда из корня проекта после импорта ресурсов:
 
 ```powershell
-& $godotExe --headless --path . --script res://tools/process_nature_sprite.gd -- art_sources/nautre/tree_oak_01.png assets/nature/tree_oak_01.png 256
+& $godotExe --headless --path . --script res://tools/process_nature_sprite.gd -- art_sources/nature/tree_oak_01.png assets/nature/tree_oak_01.png 256
 ```
 
 Для сравнения в существующей папке снимков сохраните варианты как `oak-256.png`, `oak-512.png` и `oak-1024.png`, меняя последний аргумент и путь результата. Затем запустите `--script res://tests/run_oak_gui.gd -- "<папка снимков>"`. Тест сохраняет кадры A/B/C, три разрешения в игре и сравнение на трёх фонах.

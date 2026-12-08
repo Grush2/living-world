@@ -127,11 +127,11 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 	var tree_index: int = 0
 	for character: CharacterData in characters:
 		while tree_index < trees.size() and trees[tree_index].y <= character.position.y:
-			draw_texture_rect(nature.texture, nature.sprite_rect(trees[tree_index]), false)
+			nature.draw_tree(self, trees[tree_index])
 			tree_index += 1
 		_draw_character(character, radius, outline_width)
 	while tree_index < trees.size():
-		draw_texture_rect(nature.texture, nature.sprite_rect(trees[tree_index]), false)
+		nature.draw_tree(self, trees[tree_index])
 		tree_index += 1
 
 

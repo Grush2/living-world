@@ -6,7 +6,7 @@ const PADDING := 3
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() < 3 or args[2].to_int() < 16:
-		printerr("Usage: <source.png> <output.png> <long side> [normalized trunk x]")
+		printerr("Usage: <source.png> <output.png> <long side> [normalized trunk x] [palm|spruce|fir]")
 		quit(2)
 		return
 	var source: String = _absolute(args[0])
@@ -22,6 +22,7 @@ func _initialize() -> void:
 	image.convert(Image.FORMAT_RGBA8)
 	var key: Color = image.get_pixel(0, 0)
 	var key_chroma: float = _magenta(key)
+	var profile: String = args[4] if args.size() > 4 else ""
 	if key_chroma < 0.4:
 		printerr("The top-left pixel must be clean magenta background.")
 		quit(2)
@@ -31,6 +32,10 @@ func _initialize() -> void:
 			var pixel: Color = image.get_pixel(x, y)
 			# Estimate the background fraction from magenta excess over green.
 			var coverage: float = 1.0 - clampf((_magenta(pixel) - 0.015) / (key_chroma - 0.07), 0.0, 1.0)
+			if profile in ["palm", "spruce"] and float(y) / image.get_height() > 0.87:
+				# Ground shadows darken the magenta backdrop but retain its hue.
+				var saturation: float = _magenta(pixel) / maxf(maxf(pixel.r, pixel.b), 0.001)
+				coverage *= 1.0 - smoothstep(0.39, 0.63, saturation)
 			if coverage <= 0.015 or pixel.a == 0.0:
 				image.set_pixel(x, y, Color.TRANSPARENT)
 			elif coverage < 1.0:
@@ -59,6 +64,10 @@ func _initialize() -> void:
 					var spill: float = maxf(_magenta(rgb) - 0.025, 0.0)
 					rgb.r -= spill
 					rgb.b -= spill
+				if profile == "fir":
+					var cyan: float = maxf(minf(rgb.g, rgb.b) - rgb.r, 0.0)
+					rgb.b -= cyan * 0.64
+					rgb.r += cyan * 0.32
 				image.set_pixel(x, y, rgb)
 			else:
 				image.set_pixel(x, y, Color.TRANSPARENT)

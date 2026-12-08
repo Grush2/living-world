@@ -321,6 +321,7 @@ func _attach_game_view() -> void:
 
 	character_renderer.setup(character_registry)
 	var nature := CharacterRenderer.NatureSprites.new()
+	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new()
 	nature.setup(world, resources)
 	character_renderer.set_nature(nature)
 
