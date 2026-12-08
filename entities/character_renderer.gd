@@ -2,6 +2,10 @@
 class_name CharacterRenderer
 extends Node2D
 
+const NatureSprites = preload("res://presentation/world/nature_sprites.gd")
+var nature: NatureSprites
+var visible_tree_count: int = 0
+
 var registry: CharacterRegistry
 
 const MARKER_RADIUS: float = 10.0
@@ -17,6 +21,18 @@ const PLAYER_COLOR: Color = Color("#ffd54f")
 
 var _selected_id: int = -1
 var _player_character_id: int = -1
+
+
+func set_nature(sprites: NatureSprites) -> void:
+	nature = sprites
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	set_notify_transform(true)
+	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and nature != null:
+		queue_redraw()
 
 
 # Подключение реестра
@@ -91,6 +107,35 @@ func _draw() -> void:
 		registry.get_living_characters()
 	)
 
+	if nature != null:
+		_draw_depth_sorted(living_characters, radius, outline_width)
+	else:
+		_draw_characters(living_characters, radius, outline_width)
+
+	var selected: CharacterData = registry.get_character(_selected_id)
+	if selected != null and selected.is_alive:
+		draw_arc(selected.position, radius * 1.9, 0.0, TAU, 32, Color.WHITE, outline_width, true)
+
+
+func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float) -> void:
+	var view: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	var trees: Array[Vector2] = nature.visible_trees(view)
+	visible_tree_count = trees.size()
+	nature.draw_shadows(self, trees)
+	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
+		return a.id < b.id if a.position.y == b.position.y else a.position.y < b.position.y)
+	var tree_index: int = 0
+	for character: CharacterData in characters:
+		while tree_index < trees.size() and trees[tree_index].y <= character.position.y:
+			draw_texture_rect(nature.texture, nature.sprite_rect(trees[tree_index]), false)
+			tree_index += 1
+		_draw_character(character, radius, outline_width)
+	while tree_index < trees.size():
+		draw_texture_rect(nature.texture, nature.sprite_rect(trees[tree_index]), false)
+		tree_index += 1
+
+
+func _draw_characters(living_characters: Array[CharacterData], radius: float, outline_width: float) -> void:
 	# Сначала рисуем обычных жителей
 	for character in living_characters:
 
@@ -122,25 +167,6 @@ func _draw() -> void:
 				outline_width
 			)
 
-	# Отдельно рисуем контур выбранного жителя
-	var selected_character: CharacterData = (
-		registry.get_character(_selected_id)
-	)
-
-	if selected_character != null:
-
-		if selected_character.is_alive:
-
-			draw_arc(
-				selected_character.position,
-				radius * 1.9,
-				0.0,
-				TAU,
-				32,
-				Color.WHITE,
-				outline_width,
-				true
-			)
 
 
 # Отображение отдельного персонажа

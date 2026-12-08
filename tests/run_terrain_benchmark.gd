@@ -62,6 +62,26 @@ func _run() -> void:
 	var needs := NeedsSystem.new(registry, movement, world.world_seed)
 	var behavior := NpcBehaviorSystem.new(world, resources, registry, players, movement, commands.action_queue, world.world_seed)
 	var runner := SimulationRunner.new(commands, needs, behavior)
+	var characters: CharacterRenderer
+	var tree_count: int = 0
+	if args[1] == "water" and args.size() == 3:
+		tree_count = args[2].to_int()
+		if args[2] not in ["0", "100", "1000", "10000"]:
+			printerr("Количество дубов для режима water: 0, 100, 1000 или 10000.")
+			quit(2)
+			return
+		characters = CharacterRenderer.new()
+		renderer.add_child(characters)
+		characters.setup(registry)
+		characters.set_player_character(group[0].id)
+		if tree_count > 0:
+			var nature := CharacterRenderer.NatureSprites.new()
+			# Нечётный шаг даёт уникальные ячейки на обеих квадратных картах.
+			for index in range(tree_count):
+				var cell_index: int = (index * 10007 + 533) % (side * side)
+				@warning_ignore("integer_division")
+				nature.add_cell(Vector2i(cell_index % side, cell_index / side))
+			characters.set_nature(nature)
 	var grass_cell: Vector2i = _find_grass(world)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	var zooms: Array[float] = [648.0 / (side * WorldRenderer.TILE_SIZE), 0.6, 2.0]
@@ -83,6 +103,8 @@ func _run() -> void:
 		var ticks := PackedFloat64Array()
 		var elapsed: int = 0
 		var calls: int = 0
+		var visible_min: int = tree_count
+		var visible_max: int = 0
 		var previous: int = Time.get_ticks_usec()
 		for frame in range(260):
 			renderer.scale = Vector2.ONE * zoom
@@ -90,6 +112,8 @@ func _run() -> void:
 			var tick_start: int = Time.get_ticks_usec()
 			runner.update(SimulationCore.TICK_INTERVAL)
 			var tick_ms: float = (Time.get_ticks_usec() - tick_start) / 1000.0
+			if characters != null:
+				characters.queue_redraw()
 			await process_frame
 			var now: int = Time.get_ticks_usec()
 			if frame >= 50:
@@ -99,6 +123,9 @@ func _run() -> void:
 				render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()))
 				render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 				calls = maxi(calls, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+				if characters != null:
+					visible_min = mini(visible_min, characters.visible_tree_count)
+					visible_max = maxi(visible_max, characters.visible_tree_count)
 			previous = now
 		frames.sort()
 		render_cpu.sort()
@@ -109,7 +136,8 @@ func _run() -> void:
 			"frame_p50_ms": frames[105], "frame_p95_ms": frames[199], "vsync_mode": DisplayServer.window_get_vsync_mode(),
 			"render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
-			"static_bytes": OS.get_static_memory_usage()}))
+			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count,
+			"trees_visible_min": visible_min, "trees_visible_max": visible_max}))
 	quit(0)
 
 

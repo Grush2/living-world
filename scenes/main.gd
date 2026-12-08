@@ -320,6 +320,9 @@ func _attach_game_view() -> void:
 	character_renderer.z_index = 1
 
 	character_renderer.setup(character_registry)
+	var nature := CharacterRenderer.NatureSprites.new()
+	nature.setup(world, resources)
+	character_renderer.set_nature(nature)
 
 	character_renderer.set_player_character(local_player.controlled_character_id)
 	_create_player_interface()
@@ -443,6 +446,8 @@ func _process(delta: float) -> void:
 
 
 func _on_tick_completed(tick: int) -> void:
+	if tick % 10 == 0:
+		character_renderer.queue_redraw()
 	if tick % 100 == 0:
 		print(
 			"Тик: ",
