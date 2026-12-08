@@ -18,6 +18,21 @@ func _run() -> void:
 	var renderer: CharacterRenderer = main.character_renderer
 	var visual: Visual = renderer.human_visual
 	_check(visual != null and visual.texture.get_image().has_mipmaps(), "Спрайт с mipmaps подключён в Main")
+	var side: Image = visual.texture.get_image()
+	var content: Rect2i = side.get_used_rect()
+	_check(visual.texture == Visual.TEXTURE and side.get_size() == Vector2i(32, 128),
+		"В Main загружается боковой спрайт 32 × 128")
+	_check(content.position == Vector2i(3, 3) and content.size == Vector2i(26, 122),
+		"Спрайт сохраняет пропорции силуэта и прозрачные поля")
+	var spill: int = 0
+	for y in range(content.position.y, content.end.y):
+		for x in range(content.position.x, content.end.x):
+			var pixel: Color = side.get_pixel(x, y)
+			spill += int(pixel.a > 0.1 and minf(pixel.r, pixel.b) - pixel.g > 0.08)
+	_check(spill == 0, "В видимой части спрайта отсутствует пурпурный фон")
+	_check(visual.foot_anchor_pixels() == Vector2(16.0, 124.5)
+		and side.get_pixel(16, 124).a > 0.5 and side.get_pixel(16, 126).a == 0.0,
+		"Точка опоры совпадает с нижней линией подошв")
 	main.world_renderer.water_animation_enabled = false
 	var focus: Vector2 = _find_rock_view(renderer.nature)
 	var hero: CharacterData = main.character_registry.get_character(main.local_player.controlled_character_id)
@@ -69,8 +84,7 @@ func _run() -> void:
 	panel._character_sizes.item_selected.emit(1)
 
 	var draw_rect: Rect2 = visual.sprite_rect(hero.position)
-	var anchor: Vector2 = draw_rect.position + draw_rect.size * Vector2(0.5,
-		(Visual.PADDING + (working.get_height() - 6.0) * Visual.FOOT_Y) / working.get_height())
+	var anchor: Vector2 = draw_rect.position + draw_rect.size * visual.foot_anchor_pixels() / working.get_size()
 	_check(anchor.is_equal_approx(hero.position) and visual.shadow_rect(hero.position).get_center().is_equal_approx(hero.position),
 		"Ступни и контактная тень используют мировую позицию")
 	await _capture(main, folder.path_join("character-medium.png"), focus, 0.55)

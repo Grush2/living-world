@@ -14,14 +14,15 @@ func _run() -> void:
 	var side: int = args[0].to_int()
 	var character_case: PackedStringArray = args[4].split(":") if args.size() == 5 else PackedStringArray()
 	var character_suite: bool = character_case.size() >= 3 and character_case[0] == "characters"
-	var ground_selection: bool = character_case.size() == 4 and character_case[3] == "selection"
-	var revised: bool = ground_selection or (character_case.size() == 4 and character_case[3] == "revised") or (
+	var ground_selection: bool = character_case.size() >= 4 and character_case[3] == "selection"
+	var revised: bool = ground_selection or (character_case.size() >= 4 and character_case[3] == "revised") or (
 		args.size() == 5 and args[4] in ["lod-revised", "profile-revised"])
 	var population: int = character_case[1].to_int() if character_suite else 8
-	var dense: bool = character_suite and character_case[1] == "dense"
+	var dense: bool = character_suite and character_case[1].begins_with("dense")
 	if dense:
-		population = 1000
+		population = 1000 if character_case[1] == "dense" else character_case[1].trim_prefix("dense").to_int()
 	var sprites: bool = character_suite and character_case[2] == "sprites"
+	var previous_sprite: bool = character_case.size() == 5 and character_case[4] == "previous"
 	root.size = Vector2i(1152, 648)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -91,7 +92,10 @@ func _run() -> void:
 		characters.setup(registry)
 		characters.set_player_character(group[0].id)
 		if sprites:
-			characters.set_human_visual(CharacterRenderer.HumanVisual.new())
+			var visual := CharacterRenderer.HumanVisual.new()
+			if previous_sprite:
+				visual.texture = load("res://assets/characters/human_male_01.png")
+			characters.set_human_visual(visual)
 		characters.compact_rings = revised
 		characters.ground_selection = ground_selection
 		if tree_count > 0 or args[2] == "natural":
@@ -200,7 +204,7 @@ func _run() -> void:
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count, "diverse": diverse,
 			"plants": with_plants, "processed_max": processed_max, "shadows_max": shadows_max,
-			"population": registry.get_count(), "dense": dense, "sprites": sprites,
+			"population": registry.get_count(), "dense": dense, "sprites": sprites, "previous_sprite": previous_sprite,
 			"revised_proportions": revised,
 			"characters_visible_max": characters_max, "sprites_visible_max": sprites_max,
 			"trees_visible_min": visible_min, "trees_visible_max": visible_max}))

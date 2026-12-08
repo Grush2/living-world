@@ -1,6 +1,8 @@
 extends RefCounted
 
-const TEXTURE: Texture2D = preload("res://assets/characters/human_male_01.png")
+const SIDE_TEXTURE: Texture2D = preload("res://assets/characters/human_male_side_01.png")
+const TEXTURE: Texture2D = SIDE_TEXTURE
+const SIDE_FOOT := Vector2(16.0, 124.5)
 const HEIGHTS: Array[float] = [1.0, 1.25, 1.5]
 const HEIGHT_LABELS: Array[String] = ["A · 1,0 клетки", "B · 1,25 клетки", "C · 1,5 клетки"]
 const PADDING := 3.0
@@ -29,8 +31,15 @@ func sprite_rect(foot: Vector2) -> Rect2:
 	var pixels: Vector2 = texture.get_size()
 	var content_height: float = pixels.y - 2.0 * PADDING
 	var factor: float = height() / content_height
-	var anchor := Vector2(pixels.x * 0.5, PADDING + content_height * FOOT_Y)
+	var anchor: Vector2 = foot_anchor_pixels()
 	return Rect2(foot - anchor * factor, pixels * factor)
+
+
+func foot_anchor_pixels() -> Vector2:
+	if texture == SIDE_TEXTURE:
+		return SIDE_FOOT
+	var pixels: Vector2 = texture.get_size()
+	return Vector2(pixels.x * 0.5, PADDING + (pixels.y - 2.0 * PADDING) * FOOT_Y)
 
 
 func opacity(screen_scale: float) -> float:
