@@ -8,7 +8,35 @@ var world: WorldData
 var _map_texture: ImageTexture
 var grass_texture: Texture2D
 var grass_enabled: bool = true
+var full_terrain_enabled: bool = true
 const TERRAIN_SHADER = preload("res://simulation/world/terrain_surface.gdshader")
+
+enum Surface { COLOR, GRASS, FOREST_FLOOR, DRY_GROUND, SAND, ROCK, SNOW, WATER_SHALLOW, WATER_DEEP }
+
+const SURFACE_TEXTURES: Dictionary[StringName, String] = {
+	&"forest_floor": "forest_floor_01", &"dry_ground": "dry_ground_01", &"sand": "sand_01",
+	&"rock": "rock_ground_01", &"snow": "snow_01",
+	&"water_shallow": "water_shallow_01", &"water_deep": "water_deep_01",
+}
+
+const TERRAIN_SURFACES: Dictionary[int, int] = {
+	WorldData.Terrain.DEEP_WATER: Surface.WATER_DEEP,
+	WorldData.Terrain.SHALLOW_WATER: Surface.WATER_SHALLOW,
+	WorldData.Terrain.COAST: Surface.SAND,
+	WorldData.Terrain.MOUNTAINS: Surface.ROCK,
+	WorldData.Terrain.HIGH_MOUNTAINS: Surface.SNOW,
+}
+
+const LAND_SURFACES: Dictionary[int, int] = {
+	WorldData.Biome.TUNDRA: Surface.SNOW,
+	WorldData.Biome.TAIGA: Surface.FOREST_FLOOR,
+	WorldData.Biome.GRASSLAND: Surface.GRASS,
+	WorldData.Biome.TEMPERATE_FOREST: Surface.FOREST_FLOOR,
+	WorldData.Biome.STEPPE: Surface.DRY_GROUND,
+	WorldData.Biome.DESERT: Surface.SAND,
+	WorldData.Biome.SAVANNA: Surface.DRY_GROUND,
+	WorldData.Biome.TROPICAL_FOREST: Surface.FOREST_FLOOR,
+}
 
 # Цвета типов местности
 const TERRAIN_COLORS: Dictionary = {
@@ -46,6 +74,10 @@ func set_world(new_world: WorldData) -> void:
 		var surface := ShaderMaterial.new()
 		surface.shader = TERRAIN_SHADER
 		surface.set_shader_parameter("grass", grass_texture)
+		if full_terrain_enabled:
+			for parameter: StringName in SURFACE_TEXTURES:
+				var path: String = "res://assets/terrain/%s_512.png" % SURFACE_TEXTURES[parameter]
+				surface.set_shader_parameter(parameter, load(path))
 		surface.set_shader_parameter("map_pixels", Vector2(world.width, world.height) * TILE_SIZE)
 		material = surface
 	else:
@@ -77,10 +109,21 @@ func _generate_texture() -> void:
 			)
 
 			if grass_enabled and grass_texture != null:
-				color.a = float(biome_type == WorldData.Biome.GRASSLAND and terrain_type in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS])
+				var surface_id: int = _surface_for_cell(terrain_type, biome_type)
+				if not full_terrain_enabled and surface_id != Surface.GRASS:
+					surface_id = Surface.COLOR
+				color.a = surface_id / 255.0
 			image.set_pixel(x, y, color)
 
 	_map_texture = ImageTexture.create_from_image(image)
+
+
+static func _surface_for_cell(terrain: int, biome: int) -> int:
+	if TERRAIN_SURFACES.has(terrain):
+		return TERRAIN_SURFACES[terrain]
+	if terrain in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS]:
+		return LAND_SURFACES.get(biome, Surface.GRASS)
+	return Surface.COLOR
 
 
 # Определение цвета клетки

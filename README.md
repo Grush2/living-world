@@ -77,21 +77,24 @@ Living World — коммерческая 2D фэнтезийная RPG-стра
 
 ## Текстуры ландшафта
 
-Луговые равнины и холмы используют текстуру травы 512 × 512. Чтобы повторить обработку локального исходника, выполните команды ниже. При первом запуске после подготовки текстур дождитесь их импорта в редакторе. [Происхождение](assets/licenses/terrain_grass_01.md)
+Карта использует восемь поверхностей 512 × 512. Чтобы повторить обработку локальных исходников, выполните команды ниже. После обработки дождитесь импорта. [Происхождение](assets/licenses/terrain_gfx001_2.md)
 
 ```powershell
 $godotExe = 'G:\GameDev\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
 $projectDir = 'G:\GameDev\Projects\living-world'
-& $godotExe --headless --path $projectDir --script res://tools/process_terrain_texture.gd -- res://art_sources/terrain/grass_01.png.png res://assets/terrain/grass_01
+Get-ChildItem (Join-Path $projectDir 'art_sources\terrain') -Filter '*.png' -File | ForEach-Object {
+    $name = $_.Name -replace '(\.png)+$', ''
+    & $godotExe --headless --path $projectDir --script res://tools/process_terrain_texture.gd -- "res://art_sources/terrain/$($_.Name)" "res://assets/terrain/$name" 512
+}
 & $godotExe --headless --path $projectDir --editor --import
 foreach ($side in 128,256) {
-    foreach ($resolution in 0,256,512,1024) {
+    foreach ($resolution in '512','full') {
         & $godotExe --path $projectDir --script res://tests/run_terrain_benchmark.gd -- $side $resolution
     }
 }
 ```
 
-Вариант `0` использует однотонную отрисовку. Остальные варианты проверяют размеры, mipmaps и контраст на границах повтора, затем измеряют затраты на отрисовку. Для визуальной приёмки повторяйте PNG в сетке 3 × 3. [Результаты](docs/PROGRESS.md#проверка-gfx-0011)
+Режим `512` воспроизводит отрисовку только травы, `full` включает все восемь поверхностей. Бенчмарк проверяет размеры, mipmaps и контраст на границах повтора. Для визуальной приёмки повторяйте PNG в сетке 3 × 3. [Результаты](docs/PROGRESS.md#проверка-gfx-0012)
 
 ## Сохранение и загрузка
 
@@ -113,7 +116,7 @@ $projectDir = 'G:\GameDev\Projects\living-world'
 $LASTEXITCODE
 ```
 
-Автоматический запуск выполняет тот же набор, что и главная сцена в отладочной сборке, и самостоятельно завершается. Ожидаются **460 проверок в 20 группах**, код `0` при успехе и `1` при провале проверок. Предупреждение о ненайденной стартовой территории входит в тест мира без суши.
+Автоматический запуск выполняет тот же набор, что и главная сцена в отладочной сборке, и самостоятельно завершается. Ожидаются **536 проверок в 21 группе**, код `0` при успехе и `1` при провале проверок. Предупреждение о ненайденной стартовой территории входит в тест мира без суши.
 
 Отдельная команда запускает главную сцену для проверки создания мира и подключения игровых систем.
 

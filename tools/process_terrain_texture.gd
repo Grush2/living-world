@@ -3,12 +3,18 @@ extends SceneTree
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 2 or not args[1].begins_with("res://assets/") or ".." in args[1]:
-		printerr("Укажите PNG и префикс результата в res://assets/")
+	if args.size() < 2 or args.size() > 3 or not args[1].begins_with("res://assets/") or ".." in args[1]:
+		printerr("Укажите PNG, префикс в res://assets/ и при необходимости размер 256, 512 или 1024")
 		quit(2)
 		return
+	var sizes: Array[int] = [256, 512, 1024]
+	if args.size() == 3:
+		if args[2] not in ["256", "512", "1024"]:
+			quit(2)
+			return
+		sizes = [args[2].to_int()]
 	var source_path: String = ProjectSettings.globalize_path(args[0]).simplify_path()
-	for size: int in [256, 512, 1024]:
+	for size: int in sizes:
 		var output_path: String = ProjectSettings.globalize_path("%s_%d.png" % [args[1], size]).simplify_path()
 		if output_path.nocasecmp_to(source_path) == 0:
 			printerr("Выходной файл совпадает с исходником")
@@ -31,7 +37,7 @@ func _initialize() -> void:
 	for y in range(3):
 		for x in range(3):
 			repeated.blit_rect(tile, Rect2i(Vector2i.ZERO, period), Vector2i(x, y) * period)
-	for size: int in [256, 512, 1024]:
+	for size: int in sizes:
 		var scaled: Image = repeated.duplicate()
 		scaled.resize(size * 3, size * 3, Image.INTERPOLATE_LANCZOS)
 		var result: Image = scaled.get_region(Rect2i(size, size, size, size))

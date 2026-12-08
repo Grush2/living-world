@@ -24,7 +24,8 @@ static func run() -> bool:
 		RecoveryActionTest.new(),
 		WaterSurvivalTest.new(),
 		ResourceRegrowthTest.new(),
-		ContextCommandTest.new()
+		ContextCommandTest.new(),
+		preload("res://tests/terrain_surface_test.gd").new()
 	]
 
 	var total_passed: int = 0

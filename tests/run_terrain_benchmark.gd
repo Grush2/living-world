@@ -7,8 +7,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024"]:
-		printerr("Укажите сторону карты и разрешение текстуры. 0 — однотонная карта.")
+	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full"]:
+		printerr("Укажите сторону карты и режим: 0 — однотонная карта, 256/512/1024 — только трава, full — все поверхности.")
 		quit(2)
 		return
 	var side: int = args[0].to_int()
@@ -16,11 +16,19 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	var renderer := WorldRenderer.new()
 	renderer.grass_enabled = args[1] != "0"
+	renderer.full_terrain_enabled = args[1] == "full"
 	if renderer.grass_enabled:
-		renderer.grass_texture = load("res://assets/terrain/grass_01_%s.png" % args[1])
-		if not _validate_texture(renderer.grass_texture, args[1].to_int()):
+		var resolution: int = 512 if renderer.full_terrain_enabled else args[1].to_int()
+		renderer.grass_texture = load("res://assets/terrain/grass_01_%s.png" % resolution)
+		if not _validate_texture(renderer.grass_texture, resolution):
 			quit(1)
 			return
+		if renderer.full_terrain_enabled:
+			for name: String in WorldRenderer.SURFACE_TEXTURES.values():
+				print("Checking ", name)
+				if not _validate_texture(load("res://assets/terrain/%s_512.png" % name), resolution):
+					quit(1)
+					return
 	root.add_child(renderer)
 	var world: WorldData = WorldGenerator.new().generate(side, side, 981518787)
 	renderer.set_world(world)
