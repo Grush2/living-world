@@ -1,129 +1,127 @@
-
 class_name CharacterRenderer
 extends Node2D
 
 const NatureSprites = preload("res://presentation/world/nature_sprites.gd")
-var nature: NatureSprites
-var visible_tree_count: int = 0
-
-var registry: CharacterRegistry
-
+const HumanVisual = preload("res://presentation/characters/human_visual.gd")
 const MARKER_RADIUS: float = 10.0
 const MIN_SCREEN_RADIUS: float = 3.5
 const MIN_SELECTION_RADIUS: float = 7.0
-
 const MALE_COLOR: Color = Color("#82c7ff")
 const FEMALE_COLOR: Color = Color("#efa8d8")
 const OUTLINE_COLOR: Color = Color("#20252b")
-
-# Цвет обозначения главного персонажа
 const PLAYER_COLOR: Color = Color("#ffd54f")
+const HERO_SELECTION: Color = Color("#e5c365")
+const NPC_SELECTION: Color = Color("#eeeeea")
 
+var nature: NatureSprites
+var human_visual: HumanVisual
+var compact_rings: bool = false
+var ground_selection: bool = false
+var registry: CharacterRegistry
+var visible_tree_count: int = 0
+var visible_character_count: int = 0
+var visible_sprite_count: int = 0
 var _selected_id: int = -1
 var _player_character_id: int = -1
+var _sprite_opacity: float = 0.0
+
+
+func set_human_visual(visual: HumanVisual) -> void:
+	human_visual = visual
+	_enable_world_rendering()
 
 
 func set_nature(sprites: NatureSprites) -> void:
 	nature = sprites
+	_enable_world_rendering()
+
+
+func _enable_world_rendering() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_notify_transform(true)
 	queue_redraw()
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSFORM_CHANGED and nature != null:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and (nature != null or human_visual != null):
 		queue_redraw()
 
 
-# Подключение реестра
-func setup(
-	new_registry: CharacterRegistry
-) -> void:
-
+func setup(new_registry: CharacterRegistry) -> void:
 	registry = new_registry
-
 	queue_redraw()
 
 
-# Установка главного персонажа
-func set_player_character(
-	character_id: int
-) -> void:
-
+func set_player_character(character_id: int) -> void:
 	_player_character_id = character_id
-
 	queue_redraw()
 
 
-# Выбор персонажа для просмотра
-func set_selected_character(
-	character_id: int
-) -> void:
-
+func set_selected_character(character_id: int) -> void:
 	_selected_id = character_id
-
 	queue_redraw()
 
 
-# Масштаб отображения
 func get_screen_scale() -> float:
-
-	return maxf(
-		get_global_transform_with_canvas().x.length(),
-		0.001
-	)
+	return maxf(get_global_transform_with_canvas().x.length(), 0.001)
 
 
-# Размер видимого маркера
 func get_marker_radius() -> float:
-
-	return maxf(
-		MARKER_RADIUS,
-		MIN_SCREEN_RADIUS / get_screen_scale()
-	)
+	return maxf(MARKER_RADIUS, MIN_SCREEN_RADIUS / get_screen_scale())
 
 
-# Радиус выбора мышью
 func get_selection_radius() -> float:
-
-	return maxf(
-		get_marker_radius(),
-		MIN_SELECTION_RADIUS / get_screen_scale()
-	)
+	return maxf(get_marker_radius(), MIN_SELECTION_RADIUS / get_screen_scale())
 
 
-# Отображение жителей
 func _draw() -> void:
-
 	if registry == null:
-
 		return
-
 	var radius: float = get_marker_radius()
-
 	var outline_width: float = radius * 0.18
-
-	var living_characters := (
-		registry.get_living_characters()
-	)
+	var view: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	_sprite_opacity = human_visual.opacity(get_screen_scale()) if human_visual != null else 0.0
+	var footprint := Rect2(-Vector2.ONE * radius * 1.5, Vector2.ONE * radius * 3.0)
+	if _sprite_opacity > 0.0:
+		footprint = footprint.merge(human_visual.sprite_rect(Vector2.ZERO))
+	var bounds := Rect2(view.position - footprint.end, view.size + footprint.size)
+	var visible: Array[CharacterData] = []
+	for character: CharacterData in registry.get_living_characters():
+		if bounds.has_point(character.position):
+			visible.append(character)
+	visible_character_count = visible.size()
+	visible_sprite_count = visible.size() if _sprite_opacity > 0.0 else 0
 
 	if nature != null:
-		_draw_depth_sorted(living_characters, radius, outline_width)
+		_draw_depth_sorted(visible, radius, outline_width, view)
 	else:
-		_draw_characters(living_characters, radius, outline_width)
+		_draw_foot_shadows(visible)
+		var player: CharacterData = null
+		for character: CharacterData in visible:
+			if character.id == _player_character_id:
+				player = character
+			else:
+				_draw_character(character, radius, outline_width)
+		if player != null:
+			_draw_character(player, radius, outline_width)
 
+	if ground_selection:
+		return
 	var selected: CharacterData = registry.get_character(_selected_id)
 	if selected != null and selected.is_alive:
-		draw_arc(selected.position, radius * 1.9, 0.0, TAU, 32, Color.WHITE, outline_width, true)
+		var ring: float = radius * 1.9
+		if _sprite_opacity > 0.0:
+			ring = lerpf(ring, human_visual.height() * 0.26, _sprite_opacity)
+		_draw_ring(selected.position, ring, Color.WHITE, outline_width)
 
 
-func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float) -> void:
-	var view: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float, view: Rect2) -> void:
 	var selection_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	var trees: Array[Vector2] = nature.visible_trees(view, get_screen_scale())
 	visible_tree_count = trees.size()
 	var shadows_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	nature.draw_shadows(self, trees)
+	_draw_foot_shadows(characters)
 	var sprites_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
 		return a.id < b.id if a.position.y == b.position.y else a.position.y < b.position.y)
@@ -142,109 +140,71 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 		nature.profile["sprite_submit_ms"] = (Time.get_ticks_usec() - sprites_start) / 1000.0
 
 
-func _draw_characters(living_characters: Array[CharacterData], radius: float, outline_width: float) -> void:
-	# Сначала рисуем обычных жителей
-	for character in living_characters:
-
+func _draw_character(character: CharacterData, radius: float, outline_width: float) -> void:
+	var selection_color := Color.TRANSPARENT
+	if ground_selection:
 		if character.id == _player_character_id:
-
-			continue
-
-		_draw_character(
-			character,
-			radius,
-			outline_width
-		)
-
-	# Главного персонажа рисуем последним
-	# чтобы он был виден поверх остальных
-	var player_character: CharacterData = (
-		registry.get_character(
-			_player_character_id
-		)
-	)
-
-	if player_character != null:
-
-		if player_character.is_alive:
-
-			_draw_character(
-				player_character,
-				radius,
-				outline_width
-			)
+			selection_color = HERO_SELECTION
+		elif character.id == _selected_id:
+			selection_color = NPC_SELECTION
+	if not ground_selection and _sprite_opacity > 0.0:
+		if character.id == _player_character_id:
+			_draw_ring(character.position, human_visual.height() * 0.20, Color(PLAYER_COLOR, _sprite_opacity), outline_width, 24)
+		human_visual.draw_body(self, character.position, _sprite_opacity)
+	if _sprite_opacity < 1.0:
+		_draw_character_marker(character, radius, outline_width, selection_color)
+	if ground_selection and _sprite_opacity > 0.0:
+		if selection_color.a > 0.0:
+			human_visual.draw_selection(self, character.position, Color(selection_color, _sprite_opacity * 0.9))
+		human_visual.draw_body(self, character.position, _sprite_opacity)
 
 
-
-# Отображение отдельного персонажа
-func _draw_character(
-	character: CharacterData,
-	radius: float,
-	outline_width: float
-) -> void:
-
-	var marker_color: Color = MALE_COLOR
-
-	if character.sex == CharacterData.Sex.FEMALE:
-
-		marker_color = FEMALE_COLOR
-
-	# Внешний контур
-	draw_circle(
-		character.position,
-		radius + outline_width,
-		OUTLINE_COLOR
-	)
-
-	# Основной маркер
-	draw_circle(
-		character.position,
-		radius,
-		marker_color
-	)
-
-	# Золотой контур главного персонажа
-	if character.id == _player_character_id:
-
-		draw_arc(
-			character.position,
-			radius * 1.45,
-			0.0,
-			TAU,
-			32,
-			PLAYER_COLOR,
-			outline_width * 1.8,
-			true
-		)
+func _draw_character_marker(character: CharacterData, radius: float, outline_width: float, selection_color: Color) -> void:
+	var marker_opacity: float = 1.0 - _sprite_opacity
+	var marker_color: Color = FEMALE_COLOR if character.sex == CharacterData.Sex.FEMALE else MALE_COLOR
+	if selection_color.a > 0.0:
+		marker_color = selection_color
+	if human_visual != null:
+		human_visual.draw_marker(self, character.position, radius + outline_width, Color(OUTLINE_COLOR, marker_opacity))
+		human_visual.draw_marker(self, character.position, radius, Color(marker_color, marker_opacity))
+	else:
+		draw_circle(character.position, radius + outline_width, OUTLINE_COLOR)
+		draw_circle(character.position, radius, marker_color)
+	if not ground_selection and character.id == _player_character_id:
+		_draw_ring(character.position, radius * 1.45, Color(PLAYER_COLOR, marker_opacity), outline_width * 1.8)
 
 
-# Поиск персонажа под курсором
-func find_character_at(
-	local_position: Vector2
-) -> CharacterData:
+func _draw_ring(foot: Vector2, radius: float, color: Color, width: float, segments: int = 32) -> void:
+	if compact_rings:
+		radius *= 0.8
+		width *= 0.5
+		draw_arc(foot, radius, 0.0, TAU, segments, Color(0.08, 0.07, 0.06, color.a * 0.45), width * 1.8, true)
+		color.a *= 0.25
+	draw_arc(foot, radius, 0.0, TAU, segments, color, width, true)
 
+
+func _draw_foot_shadows(characters: Array[CharacterData]) -> void:
+	if _sprite_opacity <= 0.0:
+		return
+	for character: CharacterData in characters:
+		human_visual.draw_shadow(self, character.position, _sprite_opacity)
+
+
+func find_character_at(local_position: Vector2) -> CharacterData:
 	if registry == null:
-
 		return null
-
 	var best_character: CharacterData = null
-
-	var best_distance: float = (
-		get_selection_radius()
-	)
-
-	for character in registry.get_living_characters():
-
-		var distance: float = (
-			character.position.distance_to(
-				local_position
-			)
-		)
-
+	var body_character: CharacterData = null
+	var select_body: bool = human_visual != null and human_visual.opacity(get_screen_scale()) >= 0.5
+	var best_distance: float = get_selection_radius()
+	for character: CharacterData in registry.get_living_characters():
+		var distance: float = character.position.distance_to(local_position)
 		if distance <= best_distance:
-
 			best_distance = distance
-
 			best_character = character
-
-	return best_character
+		elif select_body and human_visual.sprite_rect(character.position).has_point(local_position):
+			if body_character == null or character.position.y > body_character.position.y or (
+				character.position.y == body_character.position.y and character.id > body_character.id
+			):
+				body_character = character
+	return best_character if best_character != null else body_character

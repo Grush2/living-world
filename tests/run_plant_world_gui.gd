@@ -127,6 +127,8 @@ func _run() -> void:
 	depth.add_cell(center_cell + Vector2i(2, 0), 0)
 	var test_shrub: Vector2 = depth.styles.keys()[0]
 	main.character_renderer.set_nature(depth)
+	# Этот прежний тест изолирует сортировку меток. Спрайт проверяется отдельно.
+	main.character_renderer.set_human_visual(null)
 	var character: CharacterData = main.character_registry.create_character()
 	main.character_renderer.setup(main.character_registry)
 	character.position = test_shrub - Vector2(0, 20)

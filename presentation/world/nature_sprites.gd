@@ -25,6 +25,7 @@ var width_cells: float = WIDTH_CELLS[1]
 var total: int = 0
 var catalog: TreeCatalog
 var styles: Dictionary[Vector2, int] = {}
+var preview_tree_percent: int = 100
 var profile_enabled: bool = false
 var profile: Dictionary[String, float] = {}
 var lod_enabled: bool = false
@@ -157,6 +158,9 @@ func _near_water(world: WorldData, cell: Vector2i) -> bool:
 
 
 func add_cell(cell: Vector2i, species: int = 0) -> void:
+	if preview_tree_percent < 100 and species < TreeCatalog.Plant.TEMPERATE_SHRUB:
+		if posmod(_appearance_hash(cell, 501937), 100) >= preview_tree_percent:
+			return
 	var chunk := Vector2i((Vector2(cell) / CHUNK_SIDE).floor())
 	if not _chunks.has(chunk):
 		_chunks[chunk] = PackedVector2Array()
@@ -249,7 +253,7 @@ func visible_trees(view: Rect2, zoom: float = 2.0) -> Array[Vector2]:
 						if not candidates.has_point(position):
 							continue
 						if catalog != null and not view.has_point(position):
-							var rect: Rect2 = catalog.rects[styles[position]]
+							var rect: Rect2 = catalog.cull_rects[styles[position]]
 							rect.position += position
 							if not rect.intersects(view):
 								continue
@@ -294,7 +298,7 @@ func _intersects_view(position: Vector2, view: Rect2, candidates: Rect2) -> bool
 		return false
 	if catalog == null or view.has_point(position):
 		return true
-	var rect: Rect2 = catalog.rects[styles[position]]
+	var rect: Rect2 = catalog.cull_rects[styles[position]]
 	rect.position += position
 	return rect.intersects(view)
 

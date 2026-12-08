@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal stocks_changed
+signal character_size_changed(index: int)
 
 const GROWTH_TICKS := 600
 const FRACTIONS: Array[float] = [0.0, 0.01, 0.25, 0.50, 0.75, 1.0]
@@ -18,6 +19,7 @@ var _result: Label
 var _timer: Timer
 var _outline: Line2D
 var _buttons: Dictionary[int, Button] = {}
+var _character_sizes: OptionButton
 
 
 func _ready() -> void:
@@ -54,11 +56,30 @@ func _ready() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(tabs)
 	_add_resource_section(tabs)
+	_add_character_section(tabs)
 	_timer = Timer.new()
 	_timer.wait_time = 0.25
 	_timer.timeout.connect(_refresh)
 	add_child(_timer)
 	_panel.hide()
+
+
+func _add_character_section(tabs: TabContainer) -> void:
+	var section := VBoxContainer.new()
+	section.name = "Персонажи"
+	tabs.add_child(section)
+	var label := Label.new()
+	label.text = "Высота спрайта"
+	section.add_child(label)
+	_character_sizes = OptionButton.new()
+	for height: String in CharacterRenderer.HumanVisual.HEIGHT_LABELS:
+		_character_sizes.add_item(height)
+	section.add_child(_character_sizes)
+	_character_sizes.item_selected.connect(character_size_changed.emit)
+
+
+func set_character_size(index: int) -> void:
+	_character_sizes.select(index)
 
 
 func bind_view(view: WorldRenderer, resources: ResourceData) -> void:

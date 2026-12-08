@@ -12,6 +12,16 @@ func _run() -> void:
 		quit(2)
 		return
 	var side: int = args[0].to_int()
+	var character_case: PackedStringArray = args[4].split(":") if args.size() == 5 else PackedStringArray()
+	var character_suite: bool = character_case.size() >= 3 and character_case[0] == "characters"
+	var ground_selection: bool = character_case.size() == 4 and character_case[3] == "selection"
+	var revised: bool = ground_selection or (character_case.size() == 4 and character_case[3] == "revised") or (
+		args.size() == 5 and args[4] in ["lod-revised", "profile-revised"])
+	var population: int = character_case[1].to_int() if character_suite else 8
+	var dense: bool = character_suite and character_case[1] == "dense"
+	if dense:
+		population = 1000
+	var sprites: bool = character_suite and character_case[2] == "sprites"
 	root.size = Vector2i(1152, 648)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -58,6 +68,9 @@ func _run() -> void:
 	var players := PlayerManager.new(registry)
 	players.assign_character(players.create_player("Проверка графики").id, group[0].id)
 	var movement := PathMovementSystem.new(world, registry)
+	var spawn_focus: Vector2i = group[0].get_cell(WorldRenderer.TILE_SIZE)
+	if character_suite:
+		_expand_population(world, registry, movement, population, dense, spawn_focus)
 	var commands := CommandProcessor.new(players, movement, resources)
 	var needs := NeedsSystem.new(registry, movement, world.world_seed)
 	var behavior := NpcBehaviorSystem.new(world, resources, registry, players, movement, commands.action_queue, world.world_seed)
@@ -77,12 +90,16 @@ func _run() -> void:
 		renderer.add_child(characters)
 		characters.setup(registry)
 		characters.set_player_character(group[0].id)
+		if sprites:
+			characters.set_human_visual(CharacterRenderer.HumanVisual.new())
+		characters.compact_rings = revised
+		characters.ground_selection = ground_selection
 		if tree_count > 0 or args[2] == "natural":
 			var nature := CharacterRenderer.NatureSprites.new()
-			nature.profile_enabled = args.size() == 5 and args[4] in ["profile", "profile-lod"]
-			nature.lod_enabled = args.size() == 5 and args[4] in ["lod", "profile-lod"]
+			nature.profile_enabled = args.size() == 5 and args[4] in ["profile", "profile-lod", "profile-revised"]
+			nature.lod_enabled = character_suite or (args.size() == 5 and args[4] in ["lod", "lod-revised", "profile-lod", "profile-revised"])
 			if diverse:
-				nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(with_plants, with_ground)
+				nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(with_plants, with_ground, revised)
 			# Нечётный шаг даёт уникальные ячейки на обеих квадратных картах.
 			for index in range(tree_count):
 				var cell_index: int = (index * 10007 + 533) % (side * side)
@@ -108,9 +125,11 @@ func _run() -> void:
 		zooms.append(2.0)
 	if args.size() == 5 and args[4] == "overview":
 		zooms.resize(1)
-	var lod_suite: bool = args.size() == 5 and args[4] in ["lod", "lod-off", "profile", "profile-lod"]
+	var lod_suite: bool = character_suite or (args.size() == 5 and args[4] in ["lod", "lod-revised", "lod-off", "profile", "profile-lod", "profile-revised"])
 	if lod_suite:
 		zooms.assign([648.0 / (side * WorldRenderer.TILE_SIZE), 0.40, 2.0])
+	if character_suite:
+		zooms[1] = 0.55
 	for scenario in range(zooms.size()):
 		var zoom: float = zooms[scenario]
 		var anchor: Vector2 = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
@@ -120,6 +139,8 @@ func _run() -> void:
 			anchor = GatherSystem.cell_center(_find_water_focus(world))
 		if lod_suite and scenario > 0:
 			anchor = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
+			if character_suite:
+				anchor = GatherSystem.cell_center(spawn_focus)
 		var frames := PackedFloat64Array()
 		var render_cpu := PackedFloat64Array()
 		var render_gpu := PackedFloat64Array()
@@ -128,12 +149,14 @@ func _run() -> void:
 		var calls: int = 0
 		var visible_min: int = tree_count
 		var visible_max: int = 0
+		var characters_max: int = 0
+		var sprites_max: int = 0
 		var processed_max: int = 0
 		var shadows_max: int = 0
 		var profile_sum: Dictionary[String, float] = {}
 		var previous: int = Time.get_ticks_usec()
-		var warmup: int = 20 if lod_suite else 50
-		var samples: int = 75 if lod_suite else 210
+		var warmup: int = 12 if character_suite else (20 if lod_suite else 50)
+		var samples: int = 50 if character_suite else (75 if lod_suite else 210)
 		for frame in range(warmup + samples):
 			renderer.scale = Vector2.ONE * zoom
 			var pan: float = sin(frame * 0.045) * 55.0 if lod_suite else float(frame % 40)
@@ -153,6 +176,8 @@ func _run() -> void:
 				render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 				calls = maxi(calls, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 				if characters != null:
+					characters_max = maxi(characters_max, characters.visible_character_count)
+					sprites_max = maxi(sprites_max, characters.visible_sprite_count)
 					visible_min = mini(visible_min, characters.visible_tree_count)
 					visible_max = maxi(visible_max, characters.visible_tree_count)
 					if characters.nature != null:
@@ -175,8 +200,33 @@ func _run() -> void:
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count, "diverse": diverse,
 			"plants": with_plants, "processed_max": processed_max, "shadows_max": shadows_max,
+			"population": registry.get_count(), "dense": dense, "sprites": sprites,
+			"revised_proportions": revised,
+			"characters_visible_max": characters_max, "sprites_visible_max": sprites_max,
 			"trees_visible_min": visible_min, "trees_visible_max": visible_max}))
 	quit(0)
+
+
+func _expand_population(world: WorldData, registry: CharacterRegistry, movement: PathMovementSystem,
+	population: int, dense: bool, focus: Vector2i) -> void:
+	var generator := CharacterGenerator.new(world.world_seed ^ 7353)
+	var cells: Array[Vector2i] = []
+	var start: Vector2i = (focus - Vector2i(7, 4)).max(Vector2i.ZERO) if dense else Vector2i.ZERO
+	var end := Vector2i(world.width, world.height)
+	if dense:
+		end = end.min(focus + Vector2i(8, 5))
+	for y in range(start.y, end.y):
+		for x in range(start.x, end.x):
+			var cell := Vector2i(x, y)
+			if movement.is_position_walkable(GatherSystem.cell_center(cell)):
+				cells.append(cell)
+	if cells.is_empty():
+		return
+	for index in range(registry.get_count(), population):
+		var cell: Vector2i = cells[index % cells.size()] if dense else cells[hash(index) % cells.size()]
+		var character: CharacterData = generator.generate_character(registry, cell)
+		if dense:
+			character.position += Vector2(index % 7 - 3, (index % 13) - 6)
 
 
 func _validate_texture(texture: Texture2D, expected: int) -> bool:

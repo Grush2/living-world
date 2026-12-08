@@ -33,6 +33,10 @@ const GROUND_REGIONS: Array[Rect2] = [
 	Rect2(592, 1192, 64, 61), Rect2(784, 1192, 128, 116),
 ]
 const GROUND_SIZES: Array[float] = [0.65, 0.85, 0.65, 0.85, 1.25]
+const WORLD_PROPORTIONS: Array[float] = [
+	1.60, 1.50, 1.60, 1.70, 1.70, 1.70, 1.40, 1.60, 1.60,
+	0.85, 0.85, 0.85, 0.70, 0.70, 0.65, 0.75, 0.75, 0.80, 0.80, 1.0,
+]
 # Centers and ellipse sizes in fractions of the source sprite rectangle.
 const GROUND_SHADOWS: Array = [
 	[Vector4(0.31, 0.43, 0.30, 0.10), Vector4(0.61, 0.57, 0.32, 0.10), Vector4(0.46, 0.77, 0.25, 0.10)],
@@ -49,10 +53,11 @@ var has_ground: bool
 var ground_shadows: Dictionary[int, Array] = {}
 var rects: Array[Rect2] = []
 var shadow_rects: Array[Rect2] = []
+var cull_rects: Array[Rect2] = []
 var extent: Rect2
 
 
-func _init(with_plants: bool = false, with_ground: bool = false) -> void:
+func _init(with_plants: bool = false, with_ground: bool = false, revised_proportions: bool = false) -> void:
 	has_plants = with_plants
 	has_ground = with_ground
 	atlas = load("res://assets/nature/nature_ground_atlas.png" if with_ground else (
@@ -71,6 +76,8 @@ func _init(with_plants: bool = false, with_ground: bool = false) -> void:
 			width_cells = GROUND_SIZES[species - Ground.BRANCHES]
 		else:
 			width_cells = PLANT_WIDTHS[species - Plant.TEMPERATE_SHRUB] if is_plant else WIDTHS[species]
+		if revised_proportions:
+			width_cells *= WORLD_PROPORTIONS[species]
 		var anchor: Vector2 = Vector2(region.size.x * 0.5, region.size.y - 3.0) if is_plant else ANCHORS[species]
 		for step in range(STEPS):
 			var width: float = width_cells * WorldRenderer.TILE_SIZE * (0.85 + step * 0.01)
@@ -83,14 +90,17 @@ func _init(with_plants: bool = false, with_ground: bool = false) -> void:
 					base.x = size.x - base.x
 				var rect := Rect2(-base, size)
 				rects.append(rect)
-				extent = extent.merge(rect)
+				var bounds: Rect2 = rect
 				if is_ground:
 					var contacts: Array[Rect2] = []
 					for profile: Vector4 in GROUND_SHADOWS[species - Ground.BRANCHES]:
 						var ellipse: Vector2 = size * Vector2(profile.z, profile.w)
 						var x: float = 1.0 - profile.x if mirrored else profile.x
 						var center: Vector2 = rect.position + size * Vector2(x, profile.y) + Vector2.RIGHT * ellipse.x * 0.08
-						contacts.append(Rect2(center - ellipse * 0.5, ellipse))
+						var contact := Rect2(center - ellipse * 0.5, ellipse)
+						contacts.append(contact)
+						if revised_proportions:
+							bounds = bounds.merge(contact)
 					ground_shadows[rects.size() - 1] = contacts
 					shadow_rects.append(Rect2())
 				elif is_plant:
@@ -98,6 +108,10 @@ func _init(with_plants: bool = false, with_ground: bool = false) -> void:
 				else:
 					var shadow := Vector2(0.67, 0.29) * width
 					shadow_rects.append(Rect2(Vector2(shadow.x * 0.14, 0) - shadow * 0.5, shadow))
+				if revised_proportions and not is_ground:
+					bounds = bounds.merge(shadow_rects[-1])
+				cull_rects.append(bounds)
+				extent = extent.merge(bounds)
 
 
 func _plant_shadow(index: int, sprite: Rect2, factor: float, mirrored: bool) -> Rect2:

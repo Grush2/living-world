@@ -31,6 +31,7 @@ var player_controller: PlayerController
 
 var world_renderer: WorldRenderer
 var character_renderer: CharacterRenderer
+var _human_visual := CharacterRenderer.HumanVisual.new()
 
 var resource_inspector: ResourceInspector
 var character_inspector: CharacterInspector
@@ -330,9 +331,11 @@ func _attach_game_view() -> void:
 	character_renderer.z_index = 1
 
 	character_renderer.setup(character_registry)
+	character_renderer.set_human_visual(_human_visual)
+	character_renderer.ground_selection = true
 	var nature := CharacterRenderer.NatureSprites.new()
 	nature.lod_enabled = nature_lod_enabled
-	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true)
+	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true, true)
 	nature.setup(world, resources)
 	character_renderer.set_nature(nature)
 
@@ -360,6 +363,15 @@ func _create_developer_tools() -> void:
 	add_child(developer_tools)
 	developer_tools.bind_view(world_renderer, resources)
 	developer_tools.stocks_changed.connect(_on_debug_stocks_changed)
+	developer_tools.set_character_size(_human_visual.size_index)
+	developer_tools.character_size_changed.connect(_on_debug_character_size_changed)
+
+
+func _on_debug_character_size_changed(index: int) -> void:
+	if not OS.is_debug_build() or index < 0 or index >= CharacterRenderer.HumanVisual.HEIGHTS.size():
+		return
+	_human_visual.size_index = index
+	character_renderer.queue_redraw()
 
 
 func _on_debug_stocks_changed() -> void:
