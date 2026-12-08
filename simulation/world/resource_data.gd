@@ -285,6 +285,37 @@ func stock_at(index: int, source: Regrowth, tick: int) -> float:
 	return minf(limit, source.stock + limit * REGROWTH_RATES[index % RESOURCE_COUNT] * growth)
 
 
+func debug_set_stock_fraction(cell: Vector2i, kind: int, fraction: float) -> bool:
+	if not OS.is_debug_build() or not is_finite(fraction) or fraction < 0.0 or fraction > 1.0:
+		return false
+	var capacity: float = get_capacity(cell.x, cell.y, kind)
+	if capacity <= 0.0:
+		return false
+	_debug_store_stock(get_resource_index(cell.x, cell.y, kind), kind, capacity * fraction)
+	return true
+
+
+func debug_advance_stock(cell: Vector2i, kind: int, ticks: int) -> bool:
+	if not OS.is_debug_build() or not is_renewable(kind) or ticks <= 0 or ticks > 36000:
+		return false
+	if get_capacity(cell.x, cell.y, kind) <= 0.0:
+		return false
+	var index: int = get_resource_index(cell.x, cell.y, kind)
+	var before: float = amounts[index]
+	var source := Regrowth.new(before, regrowth_tick)
+	_debug_store_stock(index, kind, stock_at(index, source, regrowth_tick + ticks))
+	regrowth_totals[kind] += amounts[index] - before
+	return amounts[index] > before
+
+
+func _debug_store_stock(index: int, kind: int, stock: float) -> void:
+	amounts[index] = stock
+	# Rebase just this source at the real tick. Future scheduled ticks must not replay virtual time.
+	var bucket: Dictionary[int, Regrowth] = regrowth_bucket(index)
+	bucket.erase(index)
+	_track_regrowth(index, kind)
+
+
 # Восстановление ресурса
 func regenerate(
 	x: int,

@@ -7,7 +7,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() < 2 or args.size() > 4 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth", "water", "legacy", "legacy_water"] or (args[1] in ["legacy", "legacy_water"] and args.size() != 3):
+	if args.size() < 2 or args.size() > 5 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth", "water", "legacy", "legacy_water"] or (args[1] in ["legacy", "legacy_water"] and args.size() != 3):
 		printerr("Укажите сторону карты и режим: 0, 256, 512, 1024, full, smooth, water, legacy или legacy_water. Для legacy и legacy_water укажите файл шейдера.")
 		quit(2)
 		return
@@ -64,11 +64,13 @@ func _run() -> void:
 	var runner := SimulationRunner.new(commands, needs, behavior)
 	var characters: CharacterRenderer
 	var tree_count: int = 0
-	var diverse: bool = args.size() == 4 and args[3] == "diverse"
+	var with_ground: bool = args.size() >= 4 and args[3] == "ground"
+	var with_plants: bool = with_ground or (args.size() >= 4 and args[3] == "plants")
+	var diverse: bool = with_plants or (args.size() >= 4 and args[3] == "diverse")
 	if args[1] == "water" and args.size() >= 3:
 		tree_count = args[2].to_int()
-		if args[2] not in ["0", "100", "1000", "10000", "natural"]:
-			printerr("Количество деревьев для режима water: 0, 100, 1000, 10000 или natural.")
+		if args[2] not in ["0", "100", "1000", "5000", "10000", "25000", "natural"]:
+			printerr("Количество природных объектов для режима water: 0, 100, 1000, 5000, 10000, 25000 или natural.")
 			quit(2)
 			return
 		characters = CharacterRenderer.new()
@@ -77,13 +79,21 @@ func _run() -> void:
 		characters.set_player_character(group[0].id)
 		if tree_count > 0 or args[2] == "natural":
 			var nature := CharacterRenderer.NatureSprites.new()
+			nature.profile_enabled = args.size() == 5 and args[4] in ["profile", "profile-lod"]
+			nature.lod_enabled = args.size() == 5 and args[4] in ["lod", "profile-lod"]
 			if diverse:
-				nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new()
+				nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(with_plants, with_ground)
 			# Нечётный шаг даёт уникальные ячейки на обеих квадратных картах.
 			for index in range(tree_count):
 				var cell_index: int = (index * 10007 + 533) % (side * side)
 				@warning_ignore("integer_division")
-				nature.add_cell(Vector2i(cell_index % side, cell_index / side), index % 9)
+				var cell := Vector2i(cell_index % side, cell_index / side)
+				var species: int = index % (15 if with_plants else 9)
+				if with_ground and species >= 9 and index % 2 == 0:
+					species = 15 + index % 5
+				if tree_count > side * side:
+					species = index % 9 if index < side * side else 9 + index % 6
+				nature.add_cell(cell, species)
 			if args[2] == "natural":
 				nature.setup(world, resources)
 				tree_count = nature.total
@@ -96,6 +106,11 @@ func _run() -> void:
 	var water_suite: bool = renderer.transitions_enabled
 	if water_suite:
 		zooms.append(2.0)
+	if args.size() == 5 and args[4] == "overview":
+		zooms.resize(1)
+	var lod_suite: bool = args.size() == 5 and args[4] in ["lod", "lod-off", "profile", "profile-lod"]
+	if lod_suite:
+		zooms.assign([648.0 / (side * WorldRenderer.TILE_SIZE), 0.40, 2.0])
 	for scenario in range(zooms.size()):
 		var zoom: float = zooms[scenario]
 		var anchor: Vector2 = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
@@ -103,6 +118,8 @@ func _run() -> void:
 			anchor = GatherSystem.cell_center(grass_cell)
 		if water_suite and scenario == 2:
 			anchor = GatherSystem.cell_center(_find_water_focus(world))
+		if lod_suite and scenario > 0:
+			anchor = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
 		var frames := PackedFloat64Array()
 		var render_cpu := PackedFloat64Array()
 		var render_gpu := PackedFloat64Array()
@@ -111,10 +128,16 @@ func _run() -> void:
 		var calls: int = 0
 		var visible_min: int = tree_count
 		var visible_max: int = 0
+		var processed_max: int = 0
+		var shadows_max: int = 0
+		var profile_sum: Dictionary[String, float] = {}
 		var previous: int = Time.get_ticks_usec()
-		for frame in range(260):
+		var warmup: int = 20 if lod_suite else 50
+		var samples: int = 75 if lod_suite else 210
+		for frame in range(warmup + samples):
 			renderer.scale = Vector2.ONE * zoom
-			renderer.position = root.get_visible_rect().get_center() - (anchor + Vector2(frame % 40, 0)) * zoom
+			var pan: float = sin(frame * 0.045) * 55.0 if lod_suite else float(frame % 40)
+			renderer.position = root.get_visible_rect().get_center() - (anchor + Vector2(pan, 0)) * zoom
 			var tick_start: int = Time.get_ticks_usec()
 			runner.update(SimulationCore.TICK_INTERVAL)
 			var tick_ms: float = (Time.get_ticks_usec() - tick_start) / 1000.0
@@ -122,7 +145,7 @@ func _run() -> void:
 				characters.queue_redraw()
 			await process_frame
 			var now: int = Time.get_ticks_usec()
-			if frame >= 50:
+			if frame >= warmup:
 				frames.append((now - previous) / 1000.0)
 				elapsed += now - previous
 				ticks.append(tick_ms)
@@ -132,17 +155,26 @@ func _run() -> void:
 				if characters != null:
 					visible_min = mini(visible_min, characters.visible_tree_count)
 					visible_max = maxi(visible_max, characters.visible_tree_count)
+					if characters.nature != null:
+						processed_max = maxi(processed_max, characters.nature.processed_count)
+						shadows_max = maxi(shadows_max, characters.nature.shadow_count)
+						if characters.nature.profile_enabled:
+							for key: String in characters.nature.profile:
+								profile_sum[key] = profile_sum.get(key, 0.0) + characters.nature.profile[key] / samples
 			previous = now
 		frames.sort()
 		render_cpu.sort()
 		render_gpu.sort()
 		ticks.sort()
+		var p50: int = floori(samples * 0.5)
+		var p95: int = ceili(samples * 0.95) - 1
 		print(JSON.stringify({"map": side, "texture": args[1], "zoom": zoom, "scenario": scenario,
-			"fps": 1000000.0 * frames.size() / elapsed, "tick_p95_ms": ticks[199],
-			"frame_p50_ms": frames[105], "frame_p95_ms": frames[199], "vsync_mode": DisplayServer.window_get_vsync_mode(),
-			"render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
+			"fps": 1000000.0 * frames.size() / elapsed, "tick_p95_ms": ticks[p95],
+			"frame_p50_ms": frames[p50], "frame_p95_ms": frames[p95], "vsync_mode": DisplayServer.window_get_vsync_mode(),
+			"render_cpu_p50_ms": render_cpu[p50], "render_gpu_p50_ms": render_gpu[p50], "profile": profile_sum,
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 			"static_bytes": OS.get_static_memory_usage(), "trees_total": tree_count, "diverse": diverse,
+			"plants": with_plants, "processed_max": processed_max, "shadows_max": shadows_max,
 			"trees_visible_min": visible_min, "trees_visible_max": visible_max}))
 	quit(0)
 

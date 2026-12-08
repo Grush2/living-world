@@ -88,6 +88,10 @@ func setup(
 	renderer = new_renderer
 
 
+func invalidate_cell() -> void:
+	_last_cell = Vector2i(-1, -1)
+
+
 # Определение клетки под курсором
 func _process(delta: float) -> void:
 

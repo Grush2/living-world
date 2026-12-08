@@ -2,7 +2,13 @@ extends Node2D
 
 const WORLD_WIDTH: int = 128
 const WORLD_HEIGHT: int = 128
-const WORLD_SEED: int = -1
+@export var world_seed: int = -1
+@export var nature_lod_enabled: bool = true:
+	set(value):
+		nature_lod_enabled = value
+		if is_instance_valid(character_renderer) and character_renderer.nature != null:
+			character_renderer.nature.lod_enabled = value
+			character_renderer.queue_redraw()
 const STARTING_POPULATION: int = 8
 
 var simulation: SimulationRunner
@@ -39,6 +45,9 @@ var npc_behavior_system: NpcBehaviorSystem
 var time_controls: TimeControls
 var save_controls: SaveControls
 var save_slot := SaveSlot.new()
+const DeveloperTools = preload("res://ui/developer_tools.gd")
+var developer_tools: DeveloperTools
+var _debug_save_active: bool = false
 const ContextInputTrace = preload("res://entities/context_input_trace.gd")
 var _context_trace: ContextInputTrace
 
@@ -80,6 +89,7 @@ func _ready() -> void:
 	add_child(save_controls)
 	save_controls.save_requested.connect(_save_game, CONNECT_DEFERRED)
 	save_controls.load_requested.connect(_load_game, CONNECT_DEFERRED)
+	_create_developer_tools()
 
 	print("")
 	print("Управление персонажем:")
@@ -104,7 +114,7 @@ func _ready() -> void:
 
 # Генерация мира.
 func _generate_world() -> void:
-	var selected_seed: int = WORLD_SEED
+	var selected_seed: int = world_seed
 
 	if selected_seed == -1:
 		var rng := RandomNumberGenerator.new()
@@ -321,7 +331,8 @@ func _attach_game_view() -> void:
 
 	character_renderer.setup(character_registry)
 	var nature := CharacterRenderer.NatureSprites.new()
-	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new()
+	nature.lod_enabled = nature_lod_enabled
+	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true)
 	nature.setup(world, resources)
 	character_renderer.set_nature(nature)
 
@@ -337,6 +348,29 @@ func _attach_game_view() -> void:
 	time_controls.setup(simulation)
 	_create_player_controller()
 	_create_camera()
+	if developer_tools != null:
+		developer_tools.bind_view(world_renderer, resources)
+
+
+func _create_developer_tools() -> void:
+	if not OS.is_debug_build():
+		return
+	developer_tools = DeveloperTools.new()
+	developer_tools.name = "DeveloperTools"
+	add_child(developer_tools)
+	developer_tools.bind_view(world_renderer, resources)
+	developer_tools.stocks_changed.connect(_on_debug_stocks_changed)
+
+
+func _on_debug_stocks_changed() -> void:
+	if not OS.is_debug_build():
+		return
+	if not _debug_save_active:
+		save_slot = SaveSlot.new("user://living_world_debug_%d_%d.json" % [OS.get_process_id(), Time.get_ticks_usec()])
+		_debug_save_active = true
+		save_controls.show_result("Активен отдельный отладочный слот", true)
+	character_renderer.queue_redraw()
+	resource_inspector.invalidate_cell()
 
 
 func _create_world_view() -> void:
@@ -390,7 +424,8 @@ func _save_game() -> void:
 	game.behavior = npc_behavior_system
 	game.runner = simulation
 	var saved: bool = save_slot.save(game)
-	save_controls.show_result("Мир сохранён" if saved else save_slot.error, saved)
+	var message: String = "Отладочный мир сохранён" if _debug_save_active else "Мир сохранён"
+	save_controls.show_result(message if saved else save_slot.error, saved)
 
 
 func _load_game() -> void:
@@ -415,7 +450,7 @@ func _load_game() -> void:
 	npc_behavior_system.trace_actions = OS.is_debug_build()
 	simulation = game.runner
 	_attach_game_view()
-	save_controls.show_result("Сохранение загружено", true)
+	save_controls.show_result("Отладочное сохранение загружено" if _debug_save_active else "Сохранение загружено", true)
 
 
 # Статистика природных ресурсов.

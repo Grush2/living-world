@@ -119,9 +119,12 @@ func _draw() -> void:
 
 func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float) -> void:
 	var view: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
-	var trees: Array[Vector2] = nature.visible_trees(view)
+	var selection_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
+	var trees: Array[Vector2] = nature.visible_trees(view, get_screen_scale())
 	visible_tree_count = trees.size()
+	var shadows_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	nature.draw_shadows(self, trees)
+	var sprites_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
 		return a.id < b.id if a.position.y == b.position.y else a.position.y < b.position.y)
 	var tree_index: int = 0
@@ -133,6 +136,10 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 	while tree_index < trees.size():
 		nature.draw_tree(self, trees[tree_index])
 		tree_index += 1
+	if nature.profile_enabled:
+		nature.profile["select_total_ms"] = (shadows_start - selection_start) / 1000.0
+		nature.profile["shadow_submit_ms"] = (sprites_start - shadows_start) / 1000.0
+		nature.profile["sprite_submit_ms"] = (Time.get_ticks_usec() - sprites_start) / 1000.0
 
 
 func _draw_characters(living_characters: Array[CharacterData], radius: float, outline_width: float) -> void:

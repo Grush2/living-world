@@ -240,15 +240,23 @@ func _process(_delta: float) -> void:
 		_hover_action = "Недоступно"
 		if _preview_error(option, cell).is_empty():
 			_hover_action = "Попить воды" if option == MENU_DRINK else "Переместиться"
-	var label: String = _hover_action + " · E — действия"
-	if _pointer_shift:
-		label += " · в очередь"
+	var label: String = _hover_hint_text(cell)
 	if _context_hint.text != label:
 		_context_hint.text = label
 		panel.reset_size()
 	var end: Vector2 = viewport.get_visible_rect().end - panel.get_combined_minimum_size()
 	panel.position = (point + Vector2(16, 20)).clamp(Vector2.ZERO, end.max(Vector2.ZERO))
 	panel.show()
+
+
+func _hover_hint_text(cell: Vector2i) -> String:
+	var label: String = _hover_action + " · E — действия"
+	if _pointer_shift:
+		label += " · в очередь"
+	var gathering: GatherSystem = action_queue.gathering if action_queue != null else null
+	if gathering != null and gathering.resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) > 0.0:
+		label += "\nЕсть съедобные растения"
+	return label
 
 
 func _request_action(option: int, cell: Vector2i, target: Vector2, append: bool) -> void:

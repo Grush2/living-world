@@ -6,7 +6,7 @@ const PADDING := 3
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() < 3 or args[2].to_int() < 16:
-		printerr("Usage: <source.png> <output.png> <long side> [normalized trunk x] [palm|spruce|fir]")
+		printerr("Usage: <source.png> <output.png> <long side> [normalized trunk x] [palm|spruce|fir|plant|blue_berries]")
 		quit(2)
 		return
 	var source: String = _absolute(args[0])
@@ -23,7 +23,9 @@ func _initialize() -> void:
 	var key: Color = image.get_pixel(0, 0)
 	var key_chroma: float = _magenta(key)
 	var profile: String = args[4] if args.size() > 4 else ""
-	if key_chroma < 0.4:
+	var plant: bool = profile in ["plant", "blue_berries"]
+	var key_hue: Vector3 = _chromaticity(key)
+	if key_chroma < (0.15 if plant else 0.4):
 		printerr("The top-left pixel must be clean magenta background.")
 		quit(2)
 		return
@@ -32,6 +34,13 @@ func _initialize() -> void:
 			var pixel: Color = image.get_pixel(x, y)
 			# Estimate the background fraction from magenta excess over green.
 			var coverage: float = 1.0 - clampf((_magenta(pixel) - 0.015) / (key_chroma - 0.07), 0.0, 1.0)
+			if plant:
+				# Dark backdrop shadows share the key's chromaticity, even when their brightness drops.
+				var hue_distance: float = _chromaticity(pixel).distance_to(key_hue)
+				coverage *= smoothstep(0.028, 0.11, hue_distance)
+				if profile == "blue_berries":
+					# A blue surface has a stronger blue channel than red; magenta has both.
+					coverage = maxf(coverage, smoothstep(0.045, 0.14, pixel.b - pixel.r))
 			if profile in ["palm", "spruce"] and float(y) / image.get_height() > 0.87:
 				# Ground shadows darken the magenta backdrop but retain its hue.
 				var saturation: float = _magenta(pixel) / maxf(maxf(pixel.r, pixel.b), 0.001)
@@ -82,6 +91,10 @@ func _initialize() -> void:
 
 func _magenta(color: Color) -> float:
 	return minf(color.r, color.b) - color.g
+
+
+func _chromaticity(color: Color) -> Vector3:
+	return Vector3(color.r, color.g, color.b) / maxf(color.r + color.g + color.b, 0.001)
 
 
 func _absolute(path: String) -> String:
