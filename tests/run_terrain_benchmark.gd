@@ -7,16 +7,18 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full"]:
-		printerr("Укажите сторону карты и режим: 0 — однотонная карта, 256/512/1024 — только трава, full — все поверхности.")
+	if args.size() != 2 or args[0] not in ["128", "256"] or args[1] not in ["0", "256", "512", "1024", "full", "smooth"]:
+		printerr("Укажите сторону карты и режим: 0, 256, 512, 1024, full или smooth.")
 		quit(2)
 		return
 	var side: int = args[0].to_int()
 	root.size = Vector2i(1152, 648)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
 	var renderer := WorldRenderer.new()
 	renderer.grass_enabled = args[1] != "0"
-	renderer.full_terrain_enabled = args[1] == "full"
+	renderer.full_terrain_enabled = args[1] in ["full", "smooth"]
+	renderer.transitions_enabled = args[1] == "smooth"
 	if renderer.grass_enabled:
 		var resolution: int = 512 if renderer.full_terrain_enabled else args[1].to_int()
 		renderer.grass_texture = load("res://assets/terrain/grass_01_%s.png" % resolution)
@@ -48,6 +50,8 @@ func _run() -> void:
 	var grass_cell: Vector2i = _find_grass(world)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	var zooms: Array[float] = [648.0 / (side * WorldRenderer.TILE_SIZE), 0.6, 2.0]
+	if renderer.full_terrain_enabled:
+		zooms.remove_at(1)
 	for zoom in zooms:
 		var anchor: Vector2 = Vector2.ONE * (side * WorldRenderer.TILE_SIZE * 0.5)
 		if zoom != zooms[0]:
@@ -81,7 +85,8 @@ func _run() -> void:
 		ticks.sort()
 		print(JSON.stringify({"map": side, "texture": args[1], "zoom": zoom,
 			"fps": 1000000.0 * frames.size() / elapsed, "tick_p95_ms": ticks[199],
-			"frame_p95_ms": frames[199], "render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
+			"frame_p50_ms": frames[105], "frame_p95_ms": frames[199], "vsync_mode": DisplayServer.window_get_vsync_mode(),
+			"render_cpu_p50_ms": render_cpu[105], "render_gpu_p50_ms": render_gpu[105],
 			"draw_calls_max": calls, "texture_bytes": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 			"static_bytes": OS.get_static_memory_usage()}))
 	quit(0)

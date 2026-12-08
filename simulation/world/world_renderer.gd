@@ -9,6 +9,12 @@ var _map_texture: ImageTexture
 var grass_texture: Texture2D
 var grass_enabled: bool = true
 var full_terrain_enabled: bool = true
+@export var transitions_enabled: bool = true
+@export_range(3.2, 8.0) var transition_width: float = 5.2
+@export_range(6.4, 12.8) var corner_rounding: float = 11.2
+@export_range(4.0, 64.0) var noise_scale: float = 22.0
+@export_range(0.0, 3.0) var boundary_amplitude: float = 2.4
+@export_range(0.5, 4.0) var blend_sharpness: float = 1.4
 const TERRAIN_SHADER = preload("res://simulation/world/terrain_surface.gdshader")
 
 enum Surface { COLOR, GRASS, FOREST_FLOOR, DRY_GROUND, SAND, ROCK, SNOW, WATER_SHALLOW, WATER_DEEP }
@@ -79,6 +85,12 @@ func set_world(new_world: WorldData) -> void:
 				var path: String = "res://assets/terrain/%s_512.png" % SURFACE_TEXTURES[parameter]
 				surface.set_shader_parameter(parameter, load(path))
 		surface.set_shader_parameter("map_pixels", Vector2(world.width, world.height) * TILE_SIZE)
+		surface.set_shader_parameter("transitions_enabled", full_terrain_enabled and transitions_enabled)
+		surface.set_shader_parameter("transition_width", transition_width)
+		surface.set_shader_parameter("corner_rounding", corner_rounding)
+		surface.set_shader_parameter("noise_scale", noise_scale)
+		surface.set_shader_parameter("boundary_amplitude", boundary_amplitude)
+		surface.set_shader_parameter("blend_sharpness", blend_sharpness)
 		material = surface
 	else:
 		material = null

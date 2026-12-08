@@ -88,13 +88,19 @@ Get-ChildItem (Join-Path $projectDir 'art_sources\terrain') -Filter '*.png' -Fil
 }
 & $godotExe --headless --path $projectDir --editor --import
 foreach ($side in 128,256) {
-    foreach ($resolution in '512','full') {
+    foreach ($resolution in 'full','smooth') {
         & $godotExe --path $projectDir --script res://tests/run_terrain_benchmark.gd -- $side $resolution
     }
 }
 ```
 
-Режим `512` воспроизводит отрисовку только травы, `full` включает все восемь поверхностей. Бенчмарк проверяет размеры, mipmaps и контраст на границах повтора. Для визуальной приёмки повторяйте PNG в сетке 3 × 3. [Результаты](docs/PROGRESS.md#проверка-gfx-0012)
+Режим `full` использует восемь поверхностей с резкими границами, `smooth` включает переходы. Для трёх повторов выполните цикл трижды. Бенчмарк проверяет размеры, mipmaps и контраст на границах повтора. Отдельный графический сценарий проверяет стыки, движение камеры и загрузку старых схем:
+
+```powershell
+& $godotExe --path $projectDir --script res://tests/run_terrain_transitions_gui.gd
+```
+
+Для записи сравнительных PNG передайте после `--` путь к существующей папке. [Результаты](docs/PROGRESS.md#проверка-gfx-0013)
 
 ## Сохранение и загрузка
 
