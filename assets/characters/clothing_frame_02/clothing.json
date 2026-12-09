@@ -1,0 +1,29 @@
+{
+	"anchor": [
+		98.0,
+		607.0
+	],
+	"body_sha256": "2805f0a1ac6ad214217744caee48654ebb28efbd4afdaca6222e5abb0ed2d0f3",
+	"canvas": [
+		-45.0,
+		-30.0,
+		350.0,
+		675.0
+	],
+	"frame": 2,
+	"low_factor": 0.214765100671141,
+	"mask_path": "res://tools/clothing_frame_02_masks.json",
+	"masks_sha256": "3a5ad897c37ff7d3481eea22ec4af382e0ed16089ec5b9cd05e1c26ce6bef5a3",
+	"order_after_body": [
+		"trousers",
+		"tunic",
+		"belt",
+		"sandals"
+	],
+	"reduced_size": [
+		76.0,
+		145.0
+	],
+	"reference_sha256": "020228083396131f3851924e6630e5b05a0539ba323592729b84af43a184b9c4",
+	"version": 1
+}
