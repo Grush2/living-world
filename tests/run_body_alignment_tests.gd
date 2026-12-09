@@ -85,15 +85,15 @@ func _run() -> void:
 	scene.show_diff = true
 	for index in range(Preview.TITLES.size()):
 		scene.select_mode(index)
-		modes = modes and scene.mode == index and scene.alternate == -1 and scene.diff.visible == (index >= 4)
+		modes = modes and scene.mode == index and scene.alternate == -1 and scene.diff.visible == Preview.PAIRS.has(index)
 		scene.flip_comparison()
-		modes = modes and scene.alternate == (0 if index >= 4 else -1)
+		modes = modes and scene.alternate == (0 if Preview.PAIRS.has(index) else -1)
 	scene.flip_comparison()
 	modes = modes and scene.alternate == 1
 	scene.shifts[1] = Vector2(17, 25)
 	scene.reset_alignment()
 	modes = modes and scene.shifts[1] == Vector2.ZERO and scene.corrections[1] == 1.0
-	_check(modes, "Семь режимов, разностная маска, быстрое переключение и сброс")
+	_check(modes, "Режимы, разностная маска, быстрое переключение и сброс")
 	print("Body alignment: %d passed, %d failed" % [passed, failed])
 	quit(0 if failed == 0 else 1)
 

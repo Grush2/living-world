@@ -43,7 +43,7 @@ func _run() -> void:
 			for part in range(3):
 				consistent = consistent and scene._image_rect(part, foot).size.is_equal_approx(before[part])
 			if mode >= 4:
-				var pair: Vector2i = Preview.PAIRS[mode - 4]
+				var pair: Vector2i = Preview.PAIRS[mode]
 				var screen: Rect2 = scene._view()
 				for slot in range(2):
 					var part: int = pair[slot]

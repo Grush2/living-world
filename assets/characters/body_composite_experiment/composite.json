@@ -1,0 +1,116 @@
+{
+	"anchor": [
+		98.0,
+		607.0
+	],
+	"canvas": [
+		-45.0,
+		-30.0,
+		350.0,
+		675.0
+	],
+	"flux_offset": [
+		-0.4175262451171875,
+		2.00689697265625
+	],
+	"flux_scale": 0.3641754686832428,
+	"low_factor": 0.2147651006711409,
+	"mask": "original_weight.png",
+	"mask_spec": "res://tools/body_composite_masks.json",
+	"mask_spec_sha256": "c30b5de9b37c06427fb4139a8c3a67dfbe071d34745ea90d7bbfa4ab7402d6eb",
+	"master": "composite_master.png",
+	"offset": [
+		0,
+		0
+	],
+	"pixel_counts": {
+		"flux": 37976,
+		"original": 11692,
+		"transition": 1141
+	},
+	"points": {
+		"ankle_front": [
+			140.15420532226565,
+			551.1835327148438
+		],
+		"ankle_rear": [
+			54.57297134399414,
+			566.4788818359375
+		],
+		"chin": [
+			127.0,
+			102.0
+		],
+		"crown": [
+			106.0,
+			5.0
+		],
+		"elbow": [
+			70.0,
+			246.0
+		],
+		"eye": [
+			127.0,
+			59.0
+		],
+		"finger": [
+			125.0,
+			368.0
+		],
+		"heel_front": [
+			132.14234924316406,
+			571.213134765625
+		],
+		"heel_rear": [
+			39.2775993347168,
+			586.1443481445313
+		],
+		"knee_front": [
+			132.87069702148438,
+			431.73394775390625
+		],
+		"knee_rear": [
+			76.78767395019531,
+			430.6414184570313
+		],
+		"neck": [
+			110.0,
+			116.0
+		],
+		"nose": [
+			144.0,
+			76.0
+		],
+		"pelvis": [
+			96.4531478881836,
+			307.9142761230469
+		],
+		"shoulder": [
+			65.86241149902344,
+			148.041259765625
+		],
+		"toe_front": [
+			218.45193481445313,
+			552.6401977539063
+		],
+		"toe_rear": [
+			127.40806579589844,
+			596.3412475585938
+		],
+		"wrist": [
+			107.0,
+			325.0
+		]
+	},
+	"provenance": "provenance.png",
+	"reduced": "composite_128.png",
+	"reference_height": 596.0,
+	"scale": 1.0,
+	"source_frame": 2,
+	"sources": {
+		"flux": "980b51e64e66a9ac279725a9d60bf10d36214406e0e2cc4b586e4e4d8d8b03d8",
+		"reference": "d7695c840305b1f573790aa2bc49c1ffa141eb4d7deb35021c7c62fbf20bce7f"
+	},
+	"transition": "transition.png",
+	"version": 1
+}
