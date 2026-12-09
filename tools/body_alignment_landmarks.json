@@ -1,0 +1,199 @@
+{
+  "reference_height": 596,
+  "anchor": [98, 607],
+  "canvas": [
+    -45,
+    -30,
+    350,
+    675
+  ],
+  "fit": [
+    "eye",
+    "chin",
+    "ankle_rear",
+    "ankle_front"
+  ],
+  "sources": {
+    "reference": "",
+    "flux": "res://art_sources/characters/modular/human_male_walk_body_frame_02_flux.png",
+    "chatgpt": "res://art_sources/characters/modular/human_male_walk_body_frame_02_chatgpt.png"
+  },
+  "points": [
+    {
+      "id": "crown",
+      "label": "Макушка",
+      "kind": "visible",
+      "reference": [106, 5],
+      "flux": [310, 5],
+      "chatgpt": [375, 6]
+    },
+    {
+      "id": "chin",
+      "label": "Подбородок",
+      "kind": "visible",
+      "reference": [127, 102],
+      "flux": [356, 274],
+      "chatgpt": [439, 336]
+    },
+    {
+      "id": "eye",
+      "label": "Глаз",
+      "kind": "visible",
+      "reference": [127, 59],
+      "flux": [350, 158],
+      "chatgpt": [428, 193]
+    },
+    {
+      "id": "nose",
+      "label": "Кончик носа",
+      "kind": "visible",
+      "reference": [144, 76],
+      "flux": [397, 200],
+      "chatgpt": [484, 243]
+    },
+    {
+      "id": "neck",
+      "label": "Передняя линия шеи у ворота",
+      "kind": "visible",
+      "reference": [110, 116],
+      "flux": [304, 308],
+      "chatgpt": [361, 385]
+    },
+    {
+      "id": "shoulder",
+      "label": "Ближний плечевой сустав",
+      "kind": "estimated",
+      "reference": [70, 151],
+      "flux": [182, 401],
+      "chatgpt": [236, 485]
+    },
+    {
+      "id": "shoulder_far",
+      "label": "Дальнее плечо",
+      "kind": "hidden",
+      "reference": null,
+      "flux": null,
+      "chatgpt": null
+    },
+    {
+      "id": "elbow",
+      "label": "Ближний локоть, сгиб",
+      "kind": "visible",
+      "reference": [70, 246],
+      "flux": [197, 667],
+      "chatgpt": [218, 796]
+    },
+    {
+      "id": "elbow_far",
+      "label": "Дальний локоть",
+      "kind": "hidden",
+      "reference": null,
+      "flux": null,
+      "chatgpt": null
+    },
+    {
+      "id": "wrist",
+      "label": "Ближнее запястье",
+      "kind": "visible",
+      "reference": [107, 325],
+      "flux": [298, 871],
+      "chatgpt": [360, 1035]
+    },
+    {
+      "id": "wrist_far",
+      "label": "Дальнее запястье",
+      "kind": "hidden",
+      "reference": null,
+      "flux": null,
+      "chatgpt": null
+    },
+    {
+      "id": "finger",
+      "label": "Кончики ближних пальцев",
+      "kind": "visible",
+      "reference": [125, 368],
+      "flux": [325, 1007],
+      "chatgpt": [397, 1205]
+    },
+    {
+      "id": "finger_far",
+      "label": "Кончики дальних пальцев",
+      "kind": "hidden",
+      "reference": null,
+      "flux": null,
+      "chatgpt": null
+    },
+    {
+      "id": "pelvis",
+      "label": "Центр таза под одеждой",
+      "kind": "estimated",
+      "reference": [97, 330],
+      "flux": [266, 840],
+      "chatgpt": [331, 1020]
+    },
+    {
+      "id": "knee_rear",
+      "label": "Заднее колено под штаниной",
+      "kind": "estimated",
+      "reference": [67, 453],
+      "flux": [212, 1177],
+      "chatgpt": [244, 1385]
+    },
+    {
+      "id": "knee_front",
+      "label": "Переднее колено под штаниной",
+      "kind": "estimated",
+      "reference": [119, 460],
+      "flux": [366, 1180],
+      "chatgpt": [439, 1387]
+    },
+    {
+      "id": "ankle_rear",
+      "label": "Задняя лодыжка",
+      "kind": "visible",
+      "reference": [57, 567],
+      "flux": [151, 1550],
+      "chatgpt": [172, 1846]
+    },
+    {
+      "id": "ankle_front",
+      "label": "Передняя лодыжка",
+      "kind": "visible",
+      "reference": [140, 551],
+      "flux": [386, 1508],
+      "chatgpt": [488, 1791]
+    },
+    {
+      "id": "heel_rear",
+      "label": "Задняя пятка",
+      "kind": "visible",
+      "reference": [37, 591],
+      "flux": [109, 1604],
+      "chatgpt": [118, 1908]
+    },
+    {
+      "id": "heel_front",
+      "label": "Передняя пятка",
+      "kind": "visible",
+      "reference": [129, 575],
+      "flux": [364, 1563],
+      "chatgpt": [457, 1871]
+    },
+    {
+      "id": "toe_rear",
+      "label": "Передний конец задней стопы",
+      "kind": "visible",
+      "reference": [126, 597],
+      "flux": [351, 1632],
+      "chatgpt": [381, 1934]
+    },
+    {
+      "id": "toe_front",
+      "label": "Передний конец передней стопы",
+      "kind": "visible",
+      "reference": [217, 551],
+      "flux": [601, 1512],
+      "chatgpt": [722, 1799]
+    }
+  ]
+}
