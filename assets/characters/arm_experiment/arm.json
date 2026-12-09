@@ -1,0 +1,55 @@
+{
+	"parts": [
+		{
+			"end": [
+				407,
+				607
+			],
+			"id": "upper_arm",
+			"pivot": [
+				177,
+				178
+			],
+			"size": [
+				513,
+				694
+			],
+			"texture": "upper_arm.png"
+		},
+		{
+			"end": [
+				692,
+				273
+			],
+			"id": "forearm",
+			"pivot": [
+				104,
+				157
+			],
+			"size": [
+				751,
+				367
+			],
+			"texture": "forearm.png"
+		},
+		{
+			"end": [
+				318,
+				196
+			],
+			"id": "hand",
+			"pivot": [
+				38,
+				144
+			],
+			"size": [
+				510,
+				347
+			],
+			"texture": "hand.png"
+		}
+	],
+	"sha256": "408f6b32103e3a2857995647c4e96c56e7f723b6b8e7bba17edd40523024c7dd",
+	"source": "res://art_sources/characters/modular/human_male_arm_test_01.png",
+	"version": 1
+}

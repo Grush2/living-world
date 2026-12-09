@@ -1,0 +1,1263 @@
+{
+	"modules": [
+		{
+			"bone": "head",
+			"category": "body",
+			"id": "head",
+			"local_offset": [
+				-8.0,
+				-89.0
+			],
+			"notes_ru": "За волосами нет черепа.",
+			"order": 30.0,
+			"parent_bone": "neck",
+			"pivot_px": [
+				39.0,
+				116.0
+			],
+			"pivot_uv": [
+				0.24223601818084717,
+				0.6904761791229248
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				453,
+				99,
+				161,
+				168
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "head.png",
+			"texture_size": [
+				161,
+				168
+			]
+		},
+		{
+			"bone": "head",
+			"category": "body",
+			"id": "hair",
+			"local_offset": [
+				-8.0,
+				-89.0
+			],
+			"notes_ru": "Ручная маска границы у уха. Затылочное перекрытие ограничено.",
+			"order": 31.0,
+			"parent_bone": "neck",
+			"pivot_px": [
+				88.0,
+				182.0
+			],
+			"pivot_uv": [
+				0.41904762387275696,
+				0.8921568393707275
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				404,
+				33,
+				210,
+				204
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "hair.png",
+			"texture_size": [
+				210,
+				204
+			]
+		},
+		{
+			"bone": "neck",
+			"category": "body",
+			"id": "neck",
+			"local_offset": [
+				-10.0,
+				-316.0
+			],
+			"notes_ru": "Под головой и волосами шея дорисовывается отдельно.",
+			"order": 28.0,
+			"parent_bone": "torso",
+			"pivot_px": [
+				92.0,
+				102.0
+			],
+			"pivot_uv": [
+				0.6216216087341309,
+				0.739130437374115
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				408,
+				202,
+				148,
+				138
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "neck.png",
+			"texture_size": [
+				148,
+				138
+			]
+		},
+		{
+			"bone": "torso",
+			"category": "body",
+			"id": "torso",
+			"local_offset": [
+				-5.0,
+				-84.0
+			],
+			"notes_ru": "Бок закрыт ближней рукой. Под линией белья нет кожи.",
+			"order": 22.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				101.0,
+				315.0
+			],
+			"pivot_uv": [
+				0.47417840361595154,
+				0.9375
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				409,
+				305,
+				213,
+				336
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "torso.png",
+			"texture_size": [
+				213,
+				336
+			]
+		},
+		{
+			"bone": "pelvis",
+			"category": "body",
+			"id": "pelvis",
+			"local_offset": [
+				13.0,
+				-811.0
+			],
+			"notes_ru": "Извлечена форма белья. Анатомия под ним скрыта.",
+			"order": 20.0,
+			"parent_bone": "root",
+			"pivot_px": [
+				114.0,
+				95.0
+			],
+			"pivot_uv": [
+				0.4470588266849518,
+				0.29320988059043884
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				401,
+				609,
+				255,
+				324
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "pelvis.png",
+			"texture_size": [
+				255,
+				324
+			]
+		},
+		{
+			"bone": "upper_arm_left",
+			"category": "body",
+			"id": "upper_arm_left",
+			"local_offset": [
+				-91.0,
+				-251.0
+			],
+			"notes_ru": "При отведении руки откроется отсутствующая внутренняя часть плеча.",
+			"order": 34.0,
+			"parent_bone": "torso",
+			"pivot_px": [
+				60.0,
+				69.0
+			],
+			"pivot_uv": [
+				0.451127827167511,
+				0.23469388484954834
+			],
+			"quality": "C",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				359,
+				300,
+				133,
+				294
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "upper_arm_left.png",
+			"texture_size": [
+				133,
+				294
+			]
+		},
+		{
+			"bone": "forearm_left",
+			"category": "body",
+			"id": "forearm_left",
+			"local_offset": [
+				-17.0,
+				195.0
+			],
+			"notes_ru": "Видимый сегмент с нахлёстом на соседние контуры.",
+			"order": 35.0,
+			"parent_bone": "upper_arm_left",
+			"pivot_px": [
+				35.0,
+				30.0
+			],
+			"pivot_uv": [
+				0.29661017656326294,
+				0.11583011597394943
+			],
+			"quality": "A",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				367,
+				534,
+				118,
+				259
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "forearm_left.png",
+			"texture_size": [
+				118,
+				259
+			]
+		},
+		{
+			"bone": "hand_left",
+			"category": "body",
+			"id": "hand_left",
+			"local_offset": [
+				52.0,
+				197.0
+			],
+			"notes_ru": "Виден почти полный контур. Кромку запястья и остатки фона белья нужно дочистить.",
+			"order": 36.0,
+			"parent_bone": "forearm_left",
+			"pivot_px": [
+				46.0,
+				32.0
+			],
+			"pivot_uv": [
+				0.38983049988746643,
+				0.1860465109348297
+			],
+			"quality": "C",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				408,
+				729,
+				118,
+				172
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "hand_left.png",
+			"texture_size": [
+				118,
+				172
+			]
+		},
+		{
+			"bone": "upper_arm_right",
+			"category": "body",
+			"id": "upper_arm_right",
+			"local_offset": [
+				60.0,
+				-249.0
+			],
+			"notes_ru": "Плечо скрыто туловищем.",
+			"order": 5.0,
+			"parent_bone": "torso",
+			"pivot_px": null,
+			"pivot_uv": null,
+			"quality": "D",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": null,
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": null,
+			"texture_size": null
+		},
+		{
+			"bone": "forearm_right",
+			"category": "body",
+			"id": "forearm_right",
+			"local_offset": [
+				41.0,
+				195.0
+			],
+			"notes_ru": "Виден узкий фрагмент предплечья без локтя.",
+			"order": 6.0,
+			"parent_bone": "upper_arm_right",
+			"pivot_px": [
+				11.0,
+				18.0
+			],
+			"pivot_uv": [
+				0.1746031790971756,
+				0.07438016682863235
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				600,
+				548,
+				63,
+				242
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "forearm_right.png",
+			"texture_size": [
+				63,
+				242
+			]
+		},
+		{
+			"bone": "hand_right",
+			"category": "body",
+			"id": "hand_right",
+			"local_offset": [
+				38.0,
+				207.0
+			],
+			"notes_ru": "Внутренняя сторона частично закрыта бельём.",
+			"order": 7.0,
+			"parent_bone": "forearm_right",
+			"pivot_px": [
+				15.0,
+				31.0
+			],
+			"pivot_uv": [
+				0.2830188572406769,
+				0.25
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				634,
+				742,
+				53,
+				124
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "hand_right.png",
+			"texture_size": [
+				53,
+				124
+			]
+		},
+		{
+			"bone": "thigh_left",
+			"category": "body",
+			"id": "thigh_left",
+			"local_offset": [
+				-49.0,
+				46.0
+			],
+			"notes_ru": "Верхняя часть бедра скрыта бельём.",
+			"order": 16.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				54.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.36486485600471497,
+				0.005988024175167084
+			],
+			"quality": "C",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				412,
+				748,
+				148,
+				334
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "thigh_left.png",
+			"texture_size": [
+				148,
+				334
+			]
+		},
+		{
+			"bone": "shin_left",
+			"category": "body",
+			"id": "shin_left",
+			"local_offset": [
+				12.0,
+				295.0
+			],
+			"notes_ru": "Голень видна до щиколотки.",
+			"order": 17.0,
+			"parent_bone": "thigh_left",
+			"pivot_px": [
+				95.0,
+				35.0
+			],
+			"pivot_uv": [
+				0.6597222089767456,
+				0.08196721225976944
+			],
+			"quality": "A",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				383,
+				1010,
+				144,
+				427
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "shin_left.png",
+			"texture_size": [
+				144,
+				427
+			]
+		},
+		{
+			"bone": "foot_left",
+			"category": "body",
+			"id": "foot_left",
+			"local_offset": [
+				-33.0,
+				360.0
+			],
+			"notes_ru": "Видна стопа с запасом у щиколотки.",
+			"order": 18.0,
+			"parent_bone": "shin_left",
+			"pivot_px": [
+				42.0,
+				31.0
+			],
+			"pivot_uv": [
+				0.2142857164144516,
+				0.2137930989265442
+			],
+			"quality": "A",
+			"side": "left",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				403,
+				1374,
+				196,
+				145
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "foot_left.png",
+			"texture_size": [
+				196,
+				145
+			]
+		},
+		{
+			"bone": "thigh_right",
+			"category": "body",
+			"id": "thigh_right",
+			"local_offset": [
+				54.0,
+				38.0
+			],
+			"notes_ru": "Верх закрыт бельём, медиальная сторона перекрыта ближним бедром.",
+			"order": 8.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				52.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.4193548262119293,
+				0.006172839552164078
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				517,
+				740,
+				124,
+				324
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "thigh_right.png",
+			"texture_size": [
+				124,
+				324
+			]
+		},
+		{
+			"bone": "shin_right",
+			"category": "body",
+			"id": "shin_right",
+			"local_offset": [
+				-1.0,
+				295.0
+			],
+			"notes_ru": "Часть верхнего контура перекрыта ближней ногой.",
+			"order": 9.0,
+			"parent_bone": "thigh_right",
+			"pivot_px": [
+				91.0,
+				39.0
+			],
+			"pivot_uv": [
+				0.6842105388641357,
+				0.09774436056613922
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				477,
+				998,
+				133,
+				399
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "shin_right.png",
+			"texture_size": [
+				133,
+				399
+			]
+		},
+		{
+			"bone": "foot_right",
+			"category": "body",
+			"id": "foot_right",
+			"local_offset": [
+				-34.0,
+				324.0
+			],
+			"notes_ru": "Виден основной контур. Кромка пятки соседствует с ближней стопой.",
+			"order": 10.0,
+			"parent_bone": "shin_right",
+			"pivot_px": [
+				50.0,
+				36.0
+			],
+			"pivot_uv": [
+				0.24038460850715637,
+				0.30000001192092896
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"source_rect": [
+				484,
+				1325,
+				208,
+				120
+			],
+			"source_size": [
+				1024,
+				1536
+			],
+			"texture": "foot_right.png",
+			"texture_size": [
+				208,
+				120
+			]
+		},
+		{
+			"bone": "torso",
+			"category": "outfit",
+			"id": "tunic_torso",
+			"local_offset": [
+				4.0,
+				-59.0
+			],
+			"notes_ru": "Запах сохранён, но под ближним рукавом ткань отсутствует.",
+			"order": 25.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				72.0,
+				237.0
+			],
+			"pivot_uv": [
+				0.4675324559211731,
+				0.9518072009086609
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				439,
+				197,
+				154,
+				249
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "tunic_torso.png",
+			"texture_size": [
+				154,
+				249
+			]
+		},
+		{
+			"bone": "upper_arm_left",
+			"category": "outfit",
+			"id": "sleeve_left",
+			"local_offset": [
+				-45.0,
+				-151.0
+			],
+			"notes_ru": "Виден рукав вместе с кромкой.",
+			"order": 36.0,
+			"parent_bone": "torso",
+			"pivot_px": [
+				48.0,
+				43.0
+			],
+			"pivot_uv": [
+				0.5333333611488342,
+				0.30069929361343384
+			],
+			"quality": "A",
+			"side": "left",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				418,
+				240,
+				90,
+				143
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "sleeve_left.png",
+			"texture_size": [
+				90,
+				143
+			]
+		},
+		{
+			"bone": "upper_arm_right",
+			"category": "outfit",
+			"id": "sleeve_right",
+			"local_offset": [
+				37.0,
+				-152.0
+			],
+			"notes_ru": "Дальний рукав полностью скрыт.",
+			"order": 4.0,
+			"parent_bone": "torso",
+			"pivot_px": null,
+			"pivot_uv": null,
+			"quality": "D",
+			"side": "right",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": null,
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": null,
+			"texture_size": null
+		},
+		{
+			"bone": "pelvis",
+			"category": "outfit",
+			"id": "rope_belt",
+			"local_offset": [
+				-14.0,
+				-506.0
+			],
+			"notes_ru": "Рука закрывает левый край, петля и конец шнура видны.",
+			"order": 27.0,
+			"parent_bone": "root",
+			"pivot_px": [
+				17.0,
+				67.0
+			],
+			"pivot_uv": [
+				0.16190476715564728,
+				0.6380952596664429
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				490,
+				426,
+				105,
+				105
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "rope_belt.png",
+			"texture_size": [
+				105,
+				105
+			]
+		},
+		{
+			"bone": "pelvis",
+			"category": "outfit",
+			"id": "tunic_skirt_front",
+			"local_offset": [
+				-14.0,
+				-506.0
+			],
+			"notes_ru": "Отдельная передняя деталь скрыта рукой и поясом. Проверяется общий подол.",
+			"order": 24.0,
+			"parent_bone": "root",
+			"pivot_px": null,
+			"pivot_uv": null,
+			"quality": "D",
+			"side": "center",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": null,
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": null,
+			"texture_size": null
+		},
+		{
+			"bone": "pelvis",
+			"category": "outfit",
+			"id": "tunic_skirt_back",
+			"local_offset": [
+				-14.0,
+				-506.0
+			],
+			"notes_ru": "Цельной задней детали за ногами нет. Проверяется общий подол.",
+			"order": 12.0,
+			"parent_bone": "root",
+			"pivot_px": null,
+			"pivot_uv": null,
+			"quality": "D",
+			"side": "center",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": null,
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": null,
+			"texture_size": null
+		},
+		{
+			"bone": "thigh_left",
+			"category": "outfit",
+			"id": "trousers_thigh_left",
+			"local_offset": [
+				-27.0,
+				37.0
+			],
+			"notes_ru": "Верх штанины скрыт подолом.",
+			"order": 19.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				35.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.3645833432674408,
+				0.008230452425777912
+			],
+			"quality": "C",
+			"side": "left",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				445,
+				528,
+				96,
+				243
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "trousers_thigh_left.png",
+			"texture_size": [
+				96,
+				243
+			]
+		},
+		{
+			"bone": "thigh_right",
+			"category": "outfit",
+			"id": "trousers_thigh_right",
+			"local_offset": [
+				24.0,
+				31.0
+			],
+			"notes_ru": "У дальней штанины скрыты верх и внутренний контур.",
+			"order": 11.0,
+			"parent_bone": "pelvis",
+			"pivot_px": [
+				25.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.35211268067359924,
+				0.008163264952600002
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				506,
+				522,
+				71,
+				245
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "trousers_thigh_right.png",
+			"texture_size": [
+				71,
+				245
+			]
+		},
+		{
+			"bone": "shin_left",
+			"category": "outfit",
+			"id": "trousers_shin_left",
+			"local_offset": [
+				-6.0,
+				220.0
+			],
+			"notes_ru": "Видимая штанина со складками и манжетой.",
+			"order": 20.0,
+			"parent_bone": "thigh_left",
+			"pivot_px": [
+				43.0,
+				22.0
+			],
+			"pivot_uv": [
+				0.47777777910232544,
+				0.10576923191547394
+			],
+			"quality": "A",
+			"side": "left",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				431,
+				728,
+				90,
+				208
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "trousers_shin_left.png",
+			"texture_size": [
+				90,
+				208
+			]
+		},
+		{
+			"bone": "shin_right",
+			"category": "outfit",
+			"id": "trousers_shin_right",
+			"local_offset": [
+				0.0,
+				220.0
+			],
+			"notes_ru": "Ближняя нога перекрывает медиальный край.",
+			"order": 12.0,
+			"parent_bone": "thigh_right",
+			"pivot_px": [
+				36.0,
+				14.0
+			],
+			"pivot_uv": [
+				0.5625,
+				0.07954545319080353
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				495,
+				730,
+				64,
+				176
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "trousers_shin_right.png",
+			"texture_size": [
+				64,
+				176
+			]
+		},
+		{
+			"bone": "foot_left",
+			"category": "outfit",
+			"id": "sandal_left",
+			"local_offset": [
+				3.0,
+				173.0
+			],
+			"notes_ru": "Сохраняются подошва и ремни. Кожа пальцев и подъёма исключена маской.",
+			"order": 21.0,
+			"parent_bone": "shin_left",
+			"pivot_px": [
+				37.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.2371794879436493,
+				0.024390242993831635
+			],
+			"quality": "C",
+			"side": "left",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				440,
+				921,
+				156,
+				82
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "sandal_left.png",
+			"texture_size": [
+				156,
+				82
+			]
+		},
+		{
+			"bone": "foot_right",
+			"category": "outfit",
+			"id": "sandal_right",
+			"local_offset": [
+				-12.0,
+				151.0
+			],
+			"notes_ru": "Ремни и подошва видимы фрагментами, исключена кожа.",
+			"order": 13.0,
+			"parent_bone": "shin_right",
+			"pivot_px": [
+				2.0,
+				2.0
+			],
+			"pivot_uv": [
+				0.018518518656492233,
+				0.0317460335791111
+			],
+			"quality": "C",
+			"side": "right",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				517,
+				893,
+				108,
+				63
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "sandal_right.png",
+			"texture_size": [
+				108,
+				63
+			]
+		},
+		{
+			"bone": "pelvis",
+			"category": "outfit",
+			"id": "tunic_skirt_probe",
+			"local_offset": [
+				-14.0,
+				-506.0
+			],
+			"notes_ru": "Общий слой подола с вырезом вокруг руки. Вспомогательный модуль.",
+			"order": 24.0,
+			"parent_bone": "root",
+			"pivot_px": [
+				80.0,
+				31.0
+			],
+			"pivot_uv": [
+				0.4571428596973419,
+				0.15422885119915009
+			],
+			"quality": "C",
+			"side": "center",
+			"source_path": "art_sources/characters/human_male_side_01.png",
+			"source_rect": [
+				427,
+				462,
+				175,
+				201
+			],
+			"source_size": [
+				1024,
+				1024
+			],
+			"texture": "tunic_skirt_probe.png",
+			"texture_size": [
+				175,
+				201
+			]
+		}
+	],
+	"sources": {
+		"body": {
+			"bounds": [
+				361,
+				35,
+				329,
+				1482
+			],
+			"ground": [
+				502.0,
+				1515.0
+			],
+			"height": 1480.0,
+			"path": "art_sources/characters/modular/human_male_side_body_01.png",
+			"pivots": {
+				"foot_left": [
+					445.0,
+					1405.0
+				],
+				"foot_right": [
+					534.0,
+					1361.0
+				],
+				"forearm_left": [
+					402.0,
+					564.0
+				],
+				"forearm_right": [
+					611.0,
+					566.0
+				],
+				"hand_left": [
+					454.0,
+					761.0
+				],
+				"hand_right": [
+					649.0,
+					773.0
+				],
+				"head": [
+					492.0,
+					215.0
+				],
+				"neck": [
+					500.0,
+					304.0
+				],
+				"pelvis": [
+					515.0,
+					704.0
+				],
+				"root": [
+					502.0,
+					1515.0
+				],
+				"shin_left": [
+					478.0,
+					1045.0
+				],
+				"shin_right": [
+					568.0,
+					1037.0
+				],
+				"thigh_left": [
+					466.0,
+					750.0
+				],
+				"thigh_right": [
+					569.0,
+					742.0
+				],
+				"torso": [
+					510.0,
+					620.0
+				],
+				"upper_arm_left": [
+					419.0,
+					369.0
+				],
+				"upper_arm_right": [
+					570.0,
+					371.0
+				]
+			},
+			"sha256": "ee5cf4337b8e5c5e83371c92ee47aa5396b57cd1a1a6394690dea589b2eb9d1d",
+			"texture": "body_reference.png"
+		},
+		"outfit": {
+			"bounds": [
+				420,
+				34,
+				203,
+				967
+			],
+			"ground": [
+				521.0,
+				999.0
+			],
+			"height": 965.0,
+			"path": "art_sources/characters/human_male_side_01.png",
+			"pivots": {
+				"foot_left": [
+					477.0,
+					923.0
+				],
+				"foot_right": [
+					519.0,
+					895.0
+				],
+				"forearm_left": [
+					456.0,
+					433.0
+				],
+				"forearm_right": [
+					572.0,
+					436.0
+				],
+				"hand_left": [
+					493.0,
+					548.0
+				],
+				"hand_right": [
+					598.0,
+					546.0
+				],
+				"head": [
+					512.0,
+					169.0
+				],
+				"neck": [
+					507.0,
+					214.0
+				],
+				"pelvis": [
+					507.0,
+					493.0
+				],
+				"root": [
+					521.0,
+					999.0
+				],
+				"shin_left": [
+					474.0,
+					750.0
+				],
+				"shin_right": [
+					531.0,
+					744.0
+				],
+				"thigh_left": [
+					480.0,
+					530.0
+				],
+				"thigh_right": [
+					531.0,
+					524.0
+				],
+				"torso": [
+					511.0,
+					434.0
+				],
+				"upper_arm_left": [
+					466.0,
+					283.0
+				],
+				"upper_arm_right": [
+					548.0,
+					282.0
+				]
+			},
+			"sha256": "7f95debedcc338ab644803fe19ec2d8df54b7b739dc94e9b094f69889edc1ef2",
+			"texture": "outfit_reference.png"
+		}
+	},
+	"version": 1
+}

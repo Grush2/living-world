@@ -5,8 +5,8 @@ const PADDING := 3
 
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() < 3 or args[2].to_int() < 16:
-		printerr("Usage: <source.png> <output.png> <long side> [normalized trunk x] [palm|spruce|fir|plant|blue_berries]")
+	if args.size() < 3 or (args[2] != "native" and args[2].to_int() < 16):
+		printerr("Usage: <source.png> <output.png> <long side|native> [normalized trunk x] [palm|spruce|fir|plant|blue_berries]")
 		quit(2)
 		return
 	var source: String = _absolute(args[0])
@@ -20,15 +20,24 @@ func _initialize() -> void:
 		quit(1)
 		return
 	image.convert(Image.FORMAT_RGBA8)
-	var key: Color = image.get_pixel(0, 0)
-	var key_chroma: float = _magenta(key)
 	var profile: String = args[4] if args.size() > 4 else ""
-	var plant: bool = profile in ["plant", "blue_berries"]
-	var key_hue: Vector3 = _chromaticity(key)
-	if key_chroma < (0.15 if plant else 0.4):
+	if not remove_background(image, profile, args[2] == "native"):
 		printerr("The top-left pixel must be clean magenta background.")
 		quit(2)
 		return
+	if args[2] == "native":
+		quit(0 if image.save_png(destination) == OK else 1)
+		return
+	_resize_and_save(image, args, destination, profile)
+
+
+static func remove_background(image: Image, profile: String, despill: bool) -> bool:
+	var key: Color = image.get_pixel(0, 0)
+	var key_chroma: float = _magenta(key)
+	var plant: bool = profile in ["plant", "blue_berries"]
+	var key_hue: Vector3 = _chromaticity(key)
+	if key_chroma < (0.15 if plant else 0.4):
+		return false
 	for y in range(image.get_height()):
 		for x in range(image.get_width()):
 			var pixel: Color = image.get_pixel(x, y)
@@ -49,8 +58,17 @@ func _initialize() -> void:
 				image.set_pixel(x, y, Color.TRANSPARENT)
 			elif coverage < 1.0:
 				var unmixed: Color = (pixel - key * (1.0 - coverage)) / coverage
-				image.set_pixel(x, y, Color(clampf(unmixed.r, 0.0, 1.0),
-					clampf(unmixed.g, 0.0, 1.0), clampf(unmixed.b, 0.0, 1.0), pixel.a * coverage))
+				var rgb := Color(clampf(unmixed.r, 0.0, 1.0),
+					clampf(unmixed.g, 0.0, 1.0), clampf(unmixed.b, 0.0, 1.0), pixel.a * coverage)
+				if despill:
+					var spill: float = maxf(_magenta(rgb) - 0.025, 0.0)
+					rgb.r = maxf(rgb.r - spill, 0.0)
+					rgb.b = maxf(rgb.b - spill, 0.0)
+				image.set_pixel(x, y, rgb)
+	return true
+
+
+func _resize_and_save(image: Image, args: PackedStringArray, destination: String, profile: String) -> void:
 	var bounds: Rect2i = image.get_used_rect()
 	if bounds.has_area() == false:
 		quit(1)
@@ -89,11 +107,11 @@ func _initialize() -> void:
 	quit(0 if output.save_png(destination) == OK else 1)
 
 
-func _magenta(color: Color) -> float:
+static func _magenta(color: Color) -> float:
 	return minf(color.r, color.b) - color.g
 
 
-func _chromaticity(color: Color) -> Vector3:
+static func _chromaticity(color: Color) -> Vector3:
 	return Vector3(color.r, color.g, color.b) / maxf(color.r + color.g + color.b, 0.001)
 
 

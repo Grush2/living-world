@@ -1,0 +1,236 @@
+{
+	"anchor": [
+		21.061403274536133,
+		130.70799255371094
+	],
+	"duration": 1.3125,
+	"fps": 16.0,
+	"frames": [
+		{
+			"region": [
+				8,
+				8,
+				49,
+				132
+			],
+			"source_frame": 2
+		},
+		{
+			"region": [
+				73,
+				8,
+				49,
+				132
+			],
+			"source_frame": 3
+		},
+		{
+			"region": [
+				138,
+				8,
+				49,
+				132
+			],
+			"source_frame": 4
+		},
+		{
+			"region": [
+				203,
+				8,
+				49,
+				132
+			],
+			"source_frame": 5
+		},
+		{
+			"region": [
+				268,
+				8,
+				49,
+				132
+			],
+			"source_frame": 6
+		},
+		{
+			"region": [
+				333,
+				8,
+				49,
+				132
+			],
+			"source_frame": 7
+		},
+		{
+			"region": [
+				398,
+				8,
+				49,
+				132
+			],
+			"source_frame": 8
+		},
+		{
+			"region": [
+				8,
+				156,
+				49,
+				132
+			],
+			"source_frame": 9
+		},
+		{
+			"region": [
+				73,
+				156,
+				49,
+				132
+			],
+			"source_frame": 10
+		},
+		{
+			"region": [
+				138,
+				156,
+				49,
+				132
+			],
+			"source_frame": 11
+		},
+		{
+			"region": [
+				203,
+				156,
+				49,
+				132
+			],
+			"source_frame": 12
+		},
+		{
+			"region": [
+				268,
+				156,
+				49,
+				132
+			],
+			"source_frame": 13
+		},
+		{
+			"region": [
+				333,
+				156,
+				49,
+				132
+			],
+			"source_frame": 14
+		},
+		{
+			"region": [
+				398,
+				156,
+				49,
+				132
+			],
+			"source_frame": 15
+		},
+		{
+			"region": [
+				8,
+				304,
+				49,
+				132
+			],
+			"source_frame": 16
+		},
+		{
+			"region": [
+				73,
+				304,
+				49,
+				132
+			],
+			"source_frame": 17
+		},
+		{
+			"region": [
+				138,
+				304,
+				49,
+				132
+			],
+			"source_frame": 18
+		},
+		{
+			"region": [
+				203,
+				304,
+				49,
+				132
+			],
+			"source_frame": 19
+		},
+		{
+			"region": [
+				268,
+				304,
+				49,
+				132
+			],
+			"source_frame": 20
+		},
+		{
+			"region": [
+				333,
+				304,
+				49,
+				132
+			],
+			"source_frame": 21
+		},
+		{
+			"region": [
+				398,
+				304,
+				49,
+				132
+			],
+			"source_frame": 22
+		}
+	],
+	"height": 128,
+	"id": "human_male_walk",
+	"order": [
+		0,
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		7,
+		8,
+		9,
+		10,
+		11,
+		12,
+		13,
+		14,
+		15,
+		16,
+		17,
+		18,
+		19,
+		20
+	],
+	"padding": 8,
+	"size": [
+		455,
+		444
+	],
+	"source_end_exclusive": 23,
+	"source_sha256": "fb8127c0aab38320a45a0b2646dd1f32125a7717b11390af3e662ed698f959f7",
+	"source_start": 2,
+	"status": "candidate",
+	"texture": "human_male_walk_128.png",
+	"version": 1,
+	"world_height_cells": 1.25
+}
