@@ -1,0 +1,11 @@
+{
+  "MPFB-002.4.1/verify/builds/extended01/A/corrected.blend": "1b4a39eb3e8d19a2b43bf5758f3526613d0cf9b50ca9bb41056465f2b827ac4a",
+  "MPFB-002.4.1/verify/builds/extended01/B/corrected.blend": "c539585312d6f059058ba1d5f0b396c92105ce3f480879d7449353bac957f960",
+  "MPFB-002.4.1/verify/builds/extended01/C/corrected.blend": "2125c70a838ea88ee0b14c1f467ae61f78b7dc5c136e60b362388699c9f5a8e7",
+  "MPFB-002.4.1/verify/builds/extended04/A/corrected.blend": "587214e9dc4f12d55a904e360c631d07d5bae3b9dfe51a4718dc45b9816e2e12",
+  "MPFB-002.4.1/verify/builds/extended04/B/corrected.blend": "5dacdfafb7d992c6d1dbf1739ffd28a6df4157a28a791bee6e3b155ad5b914e7",
+  "MPFB-002.4.1/verify/builds/extended04/C/corrected.blend": "315a883fd3ffe753493859353696c8851dca5d63205488eede5674f446e3f5dd",
+  "MPFB-002.5.2/build/candidate.blend": "8f5e4de2f3f0a7f6d5843709964f91e949fc26a0fd4d3cde92f436153cb3ed3d",
+  "MPFB-002.5.2/build/face_delta.npy": "c10b73e85336a3269f09850ada22be9602d9056473e890b1a9de22c3dde65b5a",
+  "MPFB-002.5.2/build/motion.json": "703ad2d7cabf79369e34be1b566711deab5846859ce91f563007936bd538e6fd"
+}
