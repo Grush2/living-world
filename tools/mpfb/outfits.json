@@ -1,0 +1,54 @@
+{
+  "family": "mpfb.human",
+  "contract": 1,
+  "version": 2,
+  "profiles": [
+    "A",
+    "B",
+    "C"
+  ],
+  "palette": [
+    1,
+    2
+  ],
+  "headgear": null,
+  "hair": "show",
+  "sets": {
+    "base": {
+      "main": "Wrap",
+      "shoes": "leather",
+      "shoe_mesh": "Leather",
+      "belt": "Cord",
+      "mask": null,
+      "loose": {
+        "key": "Bend65",
+        "independent": "RearDrop",
+        "clip": "rise",
+        "pose": "rise06",
+        "start": 800,
+        "rows": 16,
+        "columns": 19,
+        "panels": [
+          2,
+          3,
+          6,
+          7,
+          9
+        ],
+        "hinge": 5
+      }
+    },
+    "01": {
+      "main": "Suit.001",
+      "mask": "Body.001",
+      "shoes": "native",
+      "test_only": true
+    },
+    "04": {
+      "main": "Suit.001",
+      "mask": "Body.001",
+      "shoes": "native",
+      "test_only": true
+    }
+  }
+}
