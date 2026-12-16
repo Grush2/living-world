@@ -1,0 +1,70 @@
+{
+  "fitted": {
+    "layers": [
+      "Vest"
+    ],
+    "color": [
+      0.046,
+      0.25,
+      0.27
+    ]
+  },
+  "loose": {
+    "layers": []
+  },
+  "tunic": {
+    "layers": [
+      "Vest",
+      "Hem"
+    ],
+    "length": 0.47,
+    "color": [
+      0.13,
+      0.22,
+      0.41
+    ]
+  },
+  "skirt": {
+    "layers": [
+      "Hem"
+    ],
+    "length": 0.65,
+    "color": [
+      0.36,
+      0.082,
+      0.05
+    ]
+  },
+  "cloak": {
+    "layers": [
+      "Cape"
+    ],
+    "color": [
+      0.067,
+      0.212,
+      0.13
+    ]
+  },
+  "hat": {
+    "layers": [
+      "Cap",
+      "Short"
+    ],
+    "color": [
+      0.46,
+      0.18,
+      0.055
+    ]
+  },
+  "crop": {
+    "layers": [
+      "Cap",
+      "Short"
+    ],
+    "color": [
+      0.46,
+      0.18,
+      0.055
+    ]
+  }
+}
