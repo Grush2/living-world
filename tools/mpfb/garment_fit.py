@@ -18,7 +18,7 @@ def mix(a,b,t):
     total=sum(x for _,x in pairs)
     return {n:x/total for n,x in pairs if x>0}
 
-def fitted(body,mesh,relief=False):
+def fitted(body,mesh,relief=False,stable=False):
     # Обрезка по непрерывному полю вместо отбора целых полигонов по центрам.
     data=body.data
     weights=lab.weights(body)
@@ -28,6 +28,9 @@ def fitted(body,mesh,relief=False):
         if relief:
             # Уводим край из перехода между плечом и торсом, сохраняя вырез.
             arm-=.031*smooth((z-1.205)/.084)*(1-smooth((z-1.315)/.118))
+        if stable and z>1.17:
+            # Continuous oval clearance around the axilla.
+            arm+=smooth((z-1.17)/.09)*(.012-.028*smooth((abs(y+.014)-.015)/.08))
         collar=1.469-z-(.101 if y<-.02 else .061)*max(0,1-(x/.084)**2)
         return min(z-.995,arm,collar)
     values=[field(v.co) for v in data.vertices]

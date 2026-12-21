@@ -207,11 +207,14 @@ class Cache:
             p[4:]=smooth(p[4:].reshape(21,-1),1).reshape(21,64,3)
         return p
 
-    def frame(self,key,pelvis,lower):
+    def frame(self,key,pelvis,lower,reuse=None):
         ob=self.ob
         skin=lab.xyz(lab.ev(self.body))
         pose=lab.xyz(lab.ev(ob)).reshape(25,64,3)
-        p=self.cape(skin,pose,lower) if self.role=='Cape' else self.hem(skin,pose,pelvis)
+        p=reuse if reuse is not None else (self.cape(skin,pose,lower) if self.role=='Cape' else self.hem(skin,pose,pelvis))
+        if '--probe043' in sys.argv and self.role=='Hem':
+            from forms043 import project
+            p=project(p,self.body)
         p=p.astype(np.float16).astype(float)
         # Apply the same quantized surface for BVH checks and playback.
         ob.modifiers[0].show_viewport=False

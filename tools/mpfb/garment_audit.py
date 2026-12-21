@@ -37,9 +37,27 @@ def save(path,obj):
 catalog=read(here/'outfits.json')
 styles=read(here/'garments.json')
 cache_mode='--cache' in sys.argv
+library='--library' in sys.argv
+hands='--hands' in sys.argv
+stable='--stable' in sys.argv
+alternative='--alternative' in sys.argv
+probe='--probe043' in sys.argv
+if alternative:
+    import forms043
+    assert stable
+if stable:assert hands
+if hands:
+    prior=base.parent/('ART-PIPE-004.1/full' if stable else 'MPFB-004/v3')
+    previous=read(prior/(profile+'.json'))['models']
+    historical=read(prior/'motion.json')['frames']
+if library:
+    import clips004
+    assert cache_mode and layered and hybrid and fit
+    styles={k:v for k,v in styles.items() if k not in ('hat','crop')}
 if cache_mode:
     import garment_cache
-    styles['flared']=dict(styles['skirt'],length=.56)
+    if not library:
+        styles['flared']=dict(styles['skirt'],length=.56)
 frames=read(base/'build/motion.json')['frames']
 curve=read(base/'loose/curve.json')
 contract=read(base/'manifests/contract.json')
@@ -211,6 +229,7 @@ def check(tag,value):
     tests[name+' '+tag]=bool(value)
 
 for category,style in styles.items():
+    if probe and category not in ('loose','tunic'):continue
     if heads and category not in ('hat','crop'):
         continue
     if '--crop-only' in sys.argv and category!='crop':
@@ -242,9 +261,23 @@ for category,style in styles.items():
             tailoring.extend(frames,curve,labels,rig,conv,{
                 'blind':(['reference','holdReach07','armsL10','rise05','left4','stride','reference'],6)})
             labels=list(dict.fromkeys(labels))
+        if library:
+            registry=clips004.build(rig,conv,frames,curve,contract,hands,stable,(root.parent.parent if root.name=='repeat' else root.parent)/'source' if alternative and not probe else None)
+            if '--hands' in sys.argv and profile=='B':
+                save(root/'contract.json',contract)
+            labels=['reference','raise120','elbow','armsR12']+[k for c in registry['clips'].values() for k in c['keys']]
+            for k in frames:
+                if k.startswith(('swing','cross','reach','rise','squat_twist')) and k not in labels:
+                    labels.append(k)
+                    curve.setdefault(k,0.)
+            if profile=='B':
+                save(root/'registry.json',registry)
         if profile=='B':
             save(root/'motion.json',dict(frames={k:frames[k] for k in labels}))
+    if probe:
+        labels=['reference','armsR12','cross08','elbow','demo_fist0','walk_6','run_2','pickup_16','pickup_24','bar_12']
     channels={key:controls(key) for key in labels}
+    if alternative and not models: all_channels={k:{} for k in labels}
     if category=='crop' and layered:
         for v in objects['Hair'].data.vertices:
             x,y,z=v.co
@@ -256,6 +289,22 @@ for category,style in styles.items():
             lib.objects=['Hair']
         source=lib.objects[0]
         objects['Hair'].data=source.data
+    if stable and category in ('loose','fitted','cloak'):
+        wrap=objects['Wrap']
+        for side,sign in [('L',1),('R',-1)]:
+            key=wrap.shape_key_add(name='Lift'+side,from_mix=False)
+            for v in key.data:
+                x,y,z=v.co
+                lift=tailoring.smooth((1.012-z)/.225)*tailoring.smooth((sign*x+.08)/.16)
+                v.co.y-=.118*lift*tailoring.smooth((-y+.015)/.07)
+                v.co.x+=.015*lift*sign
+        for label,ch in channels.items():
+            if label.startswith(('walk_','run_','pickup_')) or 'To' in label:
+                if label.startswith('pickup_'):
+                    ch['LiftL']*=.24
+                    ch['LiftR']*=.24
+                continue
+            ch['LiftL']=ch['LiftR']=0.
     layers=style['layers']
     baked={}
     panel=None
@@ -268,7 +317,7 @@ for category,style in styles.items():
                          'Cap':lambda:tailoring.cap(body,objects['Hair'],mesh,grid)}
                 if hybrid:
                     skip=lambda ob,delta: None
-                    actions.update(Vest=lambda:tailoring.fitted(body,mesh,True),
+                    actions.update(Vest=lambda:tailoring.fitted(body,mesh,True,stable),
                         Hem=lambda:tailoring.skirt(body,mesh,grid,morph if pilot else skip,style['length'],True),
                         Cape=lambda:tailoring.cloak(body,mesh,grid,skip,True),
                         Cap=lambda:drape.soft_cap(body,objects['Hair'],mesh,grid,category=='crop'))
@@ -309,6 +358,19 @@ for category,style in styles.items():
     check('shoes','Leather' in names)
     check('rig',all([list(r) for r in b.matrix_local]==contract['bones'][b.name]['rest'] for b in rig.data.bones))
     check('weights',all(0<len(w)<=4 and abs(sum(w.values())-1)<.0001 for m in parts for w in lab.weights(m)))
+    if alternative:
+        before=lab.measurement(body)
+        info={}
+        for obj in [body]+[m for m in parts if m.name in ('Vest','Wrap')]:
+            if obj==body:
+                cases={'armsR12':['upperarm_r','clavicle_r'],'demo_fist0':['index_03_r','thumb_03_r','index_03_l','thumb_03_l'],'elbow':['lowerarm_r'],'bar_12':['hand_r','lowerarm_r']}
+            elif obj.name=='Vest':
+                cases={'bar_12':['upperarm_l','upperarm_r']}
+            else:
+                cases={'walk_6':['thigh_l','thigh_r'],'run_2':['thigh_l','thigh_r']}
+            info.update(forms043.bake(obj,cases,pose,transforms,channels,None if obj==body else body))
+        for k,ch in channels.items():all_channels[k].update(ch)
+        print('CORRECT',info,flush=True)
     pose('reference')
     bpy.ops.object.select_all(action='DESELECT')
     bpy.context.view_layer.objects.active=rig
@@ -316,7 +378,9 @@ for category,style in styles.items():
         m.hide_set(False)
         m.select_set(True)
     file=root/'godot'/('local.glb' if pilot else name+'.glb')
-    if category=='loose':
+    if stable and not alternative and category=='skirt':
+        shutil.copyfile(prior/'godot'/file.name,file)
+    elif not stable and category=='loose':
         shutil.copyfile(base/'loose'/('drop'+profile+'base.glb'),file)
     else:
         bpy.ops.export_scene.gltf(filepath=str(file),export_format='GLB',use_selection=True,
@@ -330,7 +394,12 @@ for category,style in styles.items():
         keys={m.name:[k.name for k in list(m.data.shape_keys.key_blocks)[1:]] for m in parts if m.data.shape_keys},
         frames={})
     row.update(baked)
+    if alternative: row['forms']=info
     samples={n:lab.measurement(objects[n]) for n in active}
+    if library and category=='loose':
+        measure_body=lab.measurement(body)
+        shoes=objects['Leather']
+        left=lab.xyz(shoes.data)[:,0]>0
     if fit:
         import bmesh
         for n in active:
@@ -339,13 +408,28 @@ for category,style in styles.items():
             check('integrity '+n,all(e.is_manifold or e.is_boundary for e in bm.edges)
                   and all(f.calc_area()>1e-12 for f in bm.faces))
             bm.free()
+    if panel and hands:
+        old_cache=np.fromfile(prior/(name+'.bin'),'<f2').reshape(-1,25,64,8)
     for label in labels:
         if fit and label.startswith(('pace','sit','knees','look')) and ('--quick' in sys.argv or
               (label.startswith('look') != ('Cap' in layers))):
             continue
         pose(label)
+        if library and category=='loose':
+            z=lab.xyz(lab.ev(shoes))[:,2]+frames[label]['offset']
+            metric=measure_body()
+            peak=metric['max']
+            if peak>3:
+                edge=body.data.edges[metric['edge']]
+                row.setdefault('outliers',{})[label]=dict(metric=metric,rest=[list(body.data.vertices[i].co) for i in edge.vertices])
+            check('body '+label,peak<=3)
+            row.setdefault('body',{})[label]=dict(peak=peak,ground=[float(z[left].min()),float(z[~left].min())])
         if panel:
-            shape=panel.frame(label,transforms(label)['pelvis'],lower[label])
+            reuse=None
+            if hands and not alternative and (not stable or category=="skirt") and label in historical and historical[label]==frames[label]:
+                row.setdefault('reused',[]).append(label)
+                reuse=old_cache[previous[name]['samples'][label]][:,:,[0,2,1]]*[1,-1,1]
+            shape=panel.frame(label,transforms(label)['pelvis'],lower[label],reuse)
             row.setdefault('shape',{})[label]=shape
             check('compression '+label,shape['minimum']>=1/3)
             check('attachment '+label,shape['anchor']<.025)
@@ -390,4 +474,4 @@ if '--crop-only' in sys.argv or heads:
     before['checks'].update(tests)
     save(root/(profile+'.json'),before)
 else:
-    save(root/('local.json' if pilot else profile+'.json'),dict(models=models,checks=tests,channels=channels,anchors=anchors))
+    save(root/('local.json' if pilot else profile+'.json'),dict(models=models,checks=tests,channels=all_channels if alternative else channels,anchors=anchors))
