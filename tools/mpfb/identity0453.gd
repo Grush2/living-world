@@ -183,6 +183,9 @@ func spawn_batch(mesh: Mesh, mat: Material, amount: int, custom: bool) -> MultiM
     if custom:draws.append({"node":node,"mat":mat,"kind":"B"})
     return mm
 
+func surface_key(_unit: Dictionary, key: String) -> String:
+    return key
+
 func rebuild() -> void:
     table.clear()
     gear_batches.clear()
@@ -197,6 +200,7 @@ func rebuild() -> void:
             if label=="Hair":
                 if u.cap:key=variants[u.p]
                 elif u.crop:key=variants.crop
+            key=surface_key(u,key)
             if not table.has(key):table[key]=[]
             table[key].append(u)
         for k in 2:
