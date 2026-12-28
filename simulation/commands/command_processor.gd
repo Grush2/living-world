@@ -1,6 +1,10 @@
 class_name CommandProcessor
 extends RefCounted
 
+const ItemSystem = preload("res://simulation/characters/item_system.gd")
+const ItemCommand = preload("res://simulation/commands/item_command.gd")
+var items := ItemSystem.new()
+
 var player_manager: PlayerManager
 var movement_system: MovementSystem
 var action_queue: ActionQueueSystem
@@ -60,6 +64,11 @@ func execute(command: SimulationCommand) -> bool:
 
 	if command is DrinkCommand:
 		last_error = action_queue.submit_drink(character, command.source, command.append_to_queue)
+		return last_error.is_empty()
+
+	if command is ItemCommand:
+		last_error = items.apply(character, command.item_id, command.action,
+			player_manager.registry.get_character(command.recipient_id))
 		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"

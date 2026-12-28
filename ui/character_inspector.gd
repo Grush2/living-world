@@ -2,6 +2,8 @@ class_name CharacterInspector
 extends CanvasLayer
 
 const REFRESH_INTERVAL: float = 0.5
+const ItemInventoryPanel = preload("res://ui/item_inventory_panel.gd")
+var item_panel: ItemInventoryPanel
 
 const TRAIT_NEGATIVE_COLOR := Color(1.0, 0.28, 0.28)
 const TRAIT_NEUTRAL_COLOR := Color(0.95, 0.95, 0.95)
@@ -46,6 +48,16 @@ func set_behavior_system(
 	new_behavior_system: NpcBehaviorSystem
 ) -> void:
 	behavior_system = new_behavior_system
+
+
+func setup_items(commands: CommandProcessor, simulation: SimulationRunner) -> void:
+	item_panel = ItemInventoryPanel.new()
+	item_panel.system = commands.items
+	item_panel.runner = simulation
+	item_panel.registry = player_manager.registry
+	item_panel.player_id = player_id
+	_inventory_label.get_parent().add_child(item_panel)
+	_inventory_label.get_parent().move_child(item_panel, _inventory_label.get_index() + 1)
 
 
 func _create_interface() -> void:
@@ -246,6 +258,8 @@ func _process(delta: float) -> void:
 
 func _show_character(character: CharacterData) -> void:
 	_show_inventory(character.inventory)
+	if item_panel != null:
+		item_panel.show_actor(character, player_manager.get_controlled_character(player_id) == character)
 	var lines: Array[String] = []
 
 	lines.append("Навык сбора: " + _amount_text(character.get_skill(CharacterData.GATHERING_SKILL)))
@@ -399,7 +413,7 @@ func _show_inventory(inventory: InventoryData) -> void:
 	_shown_inventory = inventory
 	_shown_inventory_revision = revision
 	if inventory.is_empty():
-		_inventory_label.text = "Инвентарь пуст"
+		_inventory_label.text = "Сырья нет"
 		return
 
 	var contents: Dictionary[int, float] = inventory.get_contents()

@@ -19,6 +19,7 @@ static func run() -> bool:
 		SimulationClockTest.new(),
 		SimulationRunnerTest.new(),
 		InventoryDataTest.new(),
+		preload("res://tests/item_system_test.gd").new(),
 		GatherSystemTest.new(),
 		SaveGameTest.new(),
 		RecoveryActionTest.new(),

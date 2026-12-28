@@ -52,10 +52,10 @@ func run() -> bool:
 	var codec := SimulationSnapshot.new()
 	var snapshot: Dictionary = codec.capture(game)
 	var loaded: SavedSimulation = codec.restore(snapshot)
-	_check(snapshot.get("schema_version") == 4 and loaded != null
+	_check(snapshot.get("schema_version") == 5 and loaded != null
 		and loaded.commands.action_queue.get_action_count(hero.id) == 2
 		and loaded.runner._pending[0].command is DrinkCommand,
-		"Схема 4 восстанавливает текущую очередь и ожидающее питьё")
+		"Текущая схема восстанавливает очередь и ожидающее питьё")
 	if loaded != null:
 		loaded.runner.set_paused(false)
 		var before: int = loaded.runner.get_current_tick()

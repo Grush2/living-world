@@ -341,6 +341,7 @@ func _create_player_interface() -> void:
 	add_child(player_hud)
 
 	character_inspector.action_queue = command_processor.action_queue
+	character_inspector.setup_items(command_processor, simulation)
 	character_inspector.show_player_character()
 
 
@@ -436,6 +437,18 @@ func _create_developer_tools() -> void:
 	developer_tools.stocks_changed.connect(_on_debug_stocks_changed)
 	developer_tools.set_character_size(_human_visual.size_index)
 	developer_tools.character_size_changed.connect(_on_debug_character_size_changed)
+	developer_tools.test_chopper_requested.connect(_give_test_chopper)
+
+
+func _give_test_chopper() -> void:
+	if not OS.is_debug_build():
+		return
+	var hero := player_manager.get_controlled_character(local_player.id)
+	if hero == null or not hero.is_alive:
+		return
+	_activate_debug_save()
+	var id := command_processor.items.create_stone_chopper(hero, 50)
+	save_controls.show_result("Тестовое рубило №%d · отдельный слот" % id if id > 0 else "Выдать рубило не удалось", id > 0)
 
 
 func _on_debug_character_size_changed(index: int) -> void:
@@ -448,12 +461,16 @@ func _on_debug_character_size_changed(index: int) -> void:
 func _on_debug_stocks_changed() -> void:
 	if not OS.is_debug_build():
 		return
+	_activate_debug_save()
+	character_renderer.queue_redraw()
+	resource_inspector.invalidate_cell()
+
+
+func _activate_debug_save() -> void:
 	if not _debug_save_active:
 		save_slot = SaveSlot.new("user://living_world_debug_%d_%d.json" % [OS.get_process_id(), Time.get_ticks_usec()])
 		_debug_save_active = true
 		save_controls.show_result("Активен отдельный отладочный слот", true)
-	character_renderer.queue_redraw()
-	resource_inspector.invalidate_cell()
 
 
 func _create_world_view() -> void:

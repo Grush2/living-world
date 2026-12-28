@@ -1,7 +1,8 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 4
+const SCHEMA_VERSION: int = 5
+const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
 const LEGACY_GAME_VERSION: String = "0.0.1"
 const GENERATOR_VERSION: int = 1
@@ -50,6 +51,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"characters": people, "next_character_id": str(game.registry._next_id),
 		"players": players, "next_player_id": str(game.players._next_player_id), "local_player": str(game.local_player.id),
 		"character_rng": str(game.character_generator._rng.state),
+		"items": _capture_items(game.commands.items),
 		"runtime": runtime_data,
 	}
 
@@ -83,6 +85,10 @@ func restore(raw: Variant) -> SavedSimulation:
 	game.character_generator._rng.state = rng_state
 	game.movement = PathMovementSystem.new(game.world, game.registry)
 	game.commands = CommandProcessor.new(game.players, game.movement, game.resources)
+	if version >= 5:
+		_restore_items(game, data.get("items"))
+		if not error.is_empty():
+			return null
 	game.needs = NeedsSystem.new(game.registry, game.movement, game.world.world_seed, false)
 	game.behavior = NpcBehaviorSystem.new(
 		game.world, game.resources, game.registry, game.players, game.movement,
@@ -96,6 +102,40 @@ func restore(raw: Variant) -> SavedSimulation:
 	if error.is_empty():
 		_restore_regrowth(game.resources, data["resources"], game.runner.get_current_tick(), version)
 	return game if error.is_empty() else null
+
+
+func _capture_items(system: ItemSystem) -> Dictionary:
+	var records: Array[Dictionary] = []
+	var ids := system._items.keys()
+	ids.sort()
+	for id in ids:
+		var item := system.get_item(id)
+		records.append({
+			"id": str(id), "kind": String(item.kind), "owner": str(item.owner_id),
+			"quality": item.quality, "condition": item.condition,
+			"equipped": system.equipped_id(item.owner_id) == id,
+		})
+	return {"next_id": str(system.next_id), "records": records}
+
+
+func _restore_items(game: SavedSimulation, raw: Variant) -> void:
+	var data := object(raw, "items")
+	var system := game.commands.items
+	system.next_id = identifier(data.get("next_id"), "items.next_id")
+	for value in items(data.get("records"), "items.records", ItemSystem.MAX_ITEMS):
+		var row := object(value, "items.record")
+		var id := identifier(row.get("id"), "items.id")
+		var owner := identifier(row.get("owner"), "items.owner")
+		var quality := small_int(row.get("quality"), "items.quality", 0, 100)
+		var condition := small_int(row.get("condition"), "items.condition", 0, 100)
+		var equipped := flag(row.get("equipped"), "items.equipped")
+		if not error.is_empty():
+			return
+		if (id >= system.next_id or game.registry.get_character(owner) == null
+			or row.get("kind") != String(ItemSystem.STONE_CHOPPER)
+			or not system.restore_item(ItemSystem.Item.new(id, owner, quality, condition), equipped)):
+			reject("items.record: дубликат, неверный владелец, предмет или экипировка")
+			return
 
 
 func _restore_regrowth(resources: ResourceData, data: Dictionary, tick: int, version: int) -> void:

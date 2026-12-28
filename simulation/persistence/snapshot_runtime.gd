@@ -2,6 +2,8 @@ class_name SnapshotRuntime
 extends SnapshotReader
 
 const MAX_COMMANDS: int = 100000
+const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const ItemSystem = preload("res://simulation/characters/item_system.gd")
 var _version: int
 
 
@@ -23,6 +25,9 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "drink", "cell": cell_pair(command.source), "append": command.append_to_queue})
 		elif command is RecoveryCommand:
 			record.merge({"type": "recovery", "kind": command.action_type, "append": command.append_to_queue})
+		elif command is ItemCommand:
+			record.merge({"type": "item", "kind": command.action, "item": str(command.item_id),
+				"recipient": str(command.recipient_id), "append": false})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -366,6 +371,14 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					return
 				var kind: int = small_int(raw.get("kind"), "command.kind", CharacterAction.ActionType.EAT, CharacterAction.ActionType.REST)
 				command = RecoveryCommand.new(player, actor, kind, append)
+			"item":
+				if _version < 5 or append:
+					reject("command.type")
+					return
+				var kind := small_int(raw.get("kind"), "command.kind", ItemSystem.Action.EQUIP, ItemSystem.Action.TRANSFER)
+				var id := identifier(raw.get("item"), "command.item")
+				var recipient := identifier(raw.get("recipient"), "command.recipient", true)
+				command = ItemCommand.new(player, actor, id, kind, recipient)
 			_:
 				reject("command.type")
 				return

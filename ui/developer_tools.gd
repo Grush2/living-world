@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal stocks_changed
 signal character_size_changed(index: int)
+signal test_chopper_requested
 
 const GROWTH_TICKS := 600
 const FRACTIONS: Array[float] = [0.0, 0.01, 0.25, 0.50, 0.75, 1.0]
@@ -76,6 +77,10 @@ func _add_character_section(tabs: TabContainer) -> void:
 		_character_sizes.add_item(height)
 	section.add_child(_character_sizes)
 	_character_sizes.item_selected.connect(character_size_changed.emit)
+	var chopper := Button.new()
+	chopper.text = "Выдать тестовое рубило герою"
+	chopper.pressed.connect(test_chopper_requested.emit)
+	section.add_child(chopper)
 
 
 func set_character_size(index: int) -> void:
