@@ -134,6 +134,8 @@ func _run_map(review_dir: String) -> void:
 	for frame in range(3):
 		await RenderingServer.frame_post_draw
 	valid = valid and renderer.show_early_preview and renderer._actor_previews.has(hero.id)
+	if valid:
+		valid = await _check_route_and_inspector(game, hero, key)
 	if valid and not review_dir.is_empty():
 		var image_path := review_dir.path_join("01_group_on_map.png")
 		valid = scene_image.save_png(image_path) == OK
@@ -154,8 +156,39 @@ func _run_map(review_dir: String) -> void:
 				"shared_clips_independent_players": true,
 				"same_cadence_right_up_diagonal": true,
 				"f7_both_ways": true,
+				"f7_preserves_active_route_and_inspector": true,
 				"manual_visual_review": "pending"
 			}, "	"))
 			protocol.close()
 	print("3D default, independent actors, shared library, cadence and F7: ", valid)
 	quit(0 if valid else 1)
+
+
+func _check_route_and_inspector(game: Node, hero: CharacterData, toggle: InputEventKey) -> bool:
+	var movement: PathMovementSystem = game.movement_system
+	var actor := hero.position
+	var started := false
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		if movement.set_target(hero.id, actor + direction * MovementSystem.TILE_SIZE * 3):
+			started = true
+			break
+	if not started:
+		push_error("Для проверки F7 нужен активный маршрут")
+		return false
+	var simulation: SimulationRunner = game.simulation
+	simulation.set_paused(true)
+	game.character_inspector.select_character(hero)
+	var route := movement.get_remaining_path(hero.id)
+	var scale_before: Vector2 = game.world_renderer.scale
+	var tick := simulation.get_current_tick()
+	for index in range(2):
+		root.push_input(toggle)
+		await RenderingServer.frame_post_draw
+		if movement.get_remaining_path(hero.id) != route or hero.position != actor:
+			return false
+		if simulation.get_current_tick() != tick or game.world_renderer.scale != scale_before:
+			return false
+		if game.character_inspector.get_selected_character_id() != hero.id:
+			return false
+	print("F7 preserves active route, tick, zoom and inspector: true")
+	return true
