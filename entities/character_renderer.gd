@@ -62,7 +62,7 @@ func visual_position(character: CharacterData) -> Vector2:
 	return character.position - visual_segment(character.id) * (1.0 - _visual_fraction)
 
 
-func update_early_actors(movement: MovementSystem, simulation_speed: float) -> void:
+func update_early_actors(movement: MovementSystem, simulation_speed: float, delta: float) -> void:
 	if not is_instance_valid(early_preview):
 		return
 	var active: Dictionary[int, bool] = {}
@@ -94,10 +94,10 @@ func update_early_actors(movement: MovementSystem, simulation_speed: float) -> v
 			queue_redraw()
 		var direction := visual_segment(character.id)
 		var moving := not direction.is_zero_approx()
-		var speed := simulation_speed
+		var walk_rate := 1.0
 		if moving:
-			speed *= preview.walk_playback_ratio(movement.get_movement_speed(character), human_visual.height() * 1.4)
-		preview.update_locomotion(true, moving, direction, speed)
+			walk_rate = preview.walk_playback_ratio(movement.get_movement_speed(character), human_visual.height() * 1.4)
+		preview.update_locomotion(true, moving, direction, simulation_speed, delta, walk_rate)
 
 
 func set_human_visual(visual: HumanVisual) -> void:

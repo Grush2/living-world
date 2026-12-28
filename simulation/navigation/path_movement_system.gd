@@ -62,14 +62,18 @@ func set_target(
 	if character == null or not character.is_alive:
 		return false
 
-	var points: PackedVector2Array = navigation.find_path(
-		character.position,
-		target
-	)
+	# Повтор команды сохраняет текущий отрезок, включая обход препятствий.
+	if is_moving(character_id) and get_target(character_id) == target:
+		return true
+
+	var start := _reroute_origin(character)
+	var points := navigation.find_path(start, target)
 
 	# Если путь не найден, сохраняем прежний маршрут.
 	if points.is_empty():
 		return false
+	if start != character.position and points[0] != start:
+		points.insert(0, start)
 
 	if not _segment_movement.set_target(
 		character_id,
@@ -87,6 +91,24 @@ func set_target(
 	movement_started.emit(character_id)
 
 	return true
+
+
+func _reroute_origin(character: CharacterData) -> Vector2:
+	var position := character.position
+	var route: ActiveRoute = _routes.get(character.id)
+	if route == null:
+		return position
+	var cell := navigation.position_to_cell(position)
+	var center := navigation.cell_to_position(cell)
+	if position.is_equal_approx(center):
+		return position
+	# Длинный прямой участок хранит только точку поворота. Завершаем один шаг.
+	var waypoint := route.points[route.next_index]
+	var direction := waypoint - center
+	if (position - center).dot(direction) <= 0.0:
+		return center
+	var next_cell := cell + (navigation.position_to_cell(waypoint) - cell).sign()
+	return navigation.cell_to_position(next_cell)
 
 
 # Возвращаем конечную цель, а не промежуточную точку.

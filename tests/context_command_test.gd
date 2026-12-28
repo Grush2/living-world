@@ -10,6 +10,8 @@ func run() -> bool:
 	_test_physical_bindings()
 	_test_visual_interpolation()
 	_test_follow_primary()
+	_test_repeat_destination()
+	_test_change_destination()
 	var game: SavedSimulation = WaterSurvivalTest.new()._fixture()
 	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
 	var controller := PlayerController.new()
@@ -67,6 +69,52 @@ func run() -> bool:
 	_check(game.commands.action_queue.get_action_count(hero.id) == 0, "S отменяет очередь вместе с питьём")
 	controller.free()
 	return failed == 0
+
+
+func _test_change_destination() -> void:
+	var game := GatherSystemTest.Fixture.new()
+	var next := GatherSystem.cell_center(Vector2i(2, 1))
+	game.move(Vector2i(5, 1))
+	game.step()
+	var forward := true
+	for tick in range(12):
+		var before := game.hero.position
+		game.move(Vector2i(2, 3 + tick % 2))
+		game.step()
+		forward = forward and game.hero.position.x > before.x and game.hero.position.y == next.y
+		if game.hero.position == next:
+			break
+	_check(forward and game.hero.position == next, "При смене цели каждый тик герой завершает начатый шаг")
+	game.step()
+	_check(game.hero.position.x == next.x and game.hero.position.y > next.y,
+		"Герой поворачивает в соседней клетке до старой точки поворота")
+	var diagonal := GatherSystemTest.Fixture.new()
+	diagonal.move(Vector2i(4, 4))
+	diagonal.step()
+	diagonal.move(Vector2i(4, 2))
+	_check(diagonal.hero.position.x > GatherSystem.cell_center(GatherSystemTest.HOME).x,
+		"Начато движение по диагонали")
+	diagonal.step()
+	_check(diagonal.movement.get_remaining_path(diagonal.hero.id)[0] == GatherSystem.cell_center(Vector2i(2, 2)),
+		"При смене цели на диагонали сохраняется следующий центр")
+
+
+func _test_repeat_destination() -> void:
+	var game := GatherSystemTest.Fixture.new()
+	var target := GatherSystem.cell_center(GatherSystemTest.SOURCE)
+	var previous := game.hero.position
+	var forward := true
+	var starts: Array[int] = []
+	game.movement.movement_started.connect(func(id: int) -> void: starts.append(id))
+	for tick in range(40):
+		game.move(GatherSystemTest.SOURCE)
+		game.step()
+		forward = forward and game.hero.position.x > previous.x
+		previous = game.hero.position
+		if previous == target:
+			break
+	_check(forward and previous == target, "Непрерывные клики по одной цели ведут вперёд до центра клетки")
+	_check(starts.size() == 1, "Повтор команды не перезапускает активный маршрут")
 
 
 func _test_follow_primary() -> void:

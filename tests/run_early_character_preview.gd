@@ -99,8 +99,15 @@ func _run_map(review_dir: String) -> void:
 		scene_image = root.get_texture().get_image()
 	var speed := float(hero_preview.walk_playback_ratio(48.0, 56.0))
 	for direction: Vector2 in [Vector2.RIGHT, Vector2.UP, Vector2(1, 1)]:
-		hero_preview.update_locomotion(true, true, direction, speed)
+		hero_preview.update_locomotion(true, true, direction, 1.0, 0.016, speed)
 		valid = valid and hero_player.current_animation == &"walk" and is_equal_approx(hero_player.speed_scale, speed)
+	hero_preview.update_locomotion(true, true, Vector2.UP, 1.0, 0.016, speed * 0.4)
+	var transition := hero_player.speed_scale
+	valid = valid and transition > speed * 0.9 and transition < speed
+	hero_preview.update_locomotion(true, true, Vector2.UP, 0.0, 0.016, speed * 0.4)
+	valid = valid and hero_player.speed_scale == 0.0
+	hero_preview.update_locomotion(true, true, Vector2.UP, 1.0, 0.016, speed)
+	valid = valid and hero_player.speed_scale > transition and hero_player.speed_scale < speed
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_F7
 	key.pressed = true

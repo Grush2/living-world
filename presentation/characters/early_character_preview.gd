@@ -7,6 +7,8 @@ var ground_anchor: Vector2
 var _model: Node3D
 var _camera: Camera3D
 var _player: AnimationPlayer
+var _walk_rate: float = 0.0
+const RATE_RESPONSE: float = 5.0
 
 func load_model(path: String) -> Error:
 	var document := GLTFDocument.new()
@@ -105,19 +107,27 @@ func _use_locomotion(library: AnimationLibrary) -> void:
 
 
 func reset_locomotion(character_id: int) -> void:
+	_walk_rate = 0.0
 	_model.rotation.y = 0.0
 	if is_instance_valid(_player):
 		_player.play(&"idle", 0.0)
 		_player.seek(fmod(float(character_id) * 0.137, _player.get_animation(&"idle").length), true)
 
 
-func update_locomotion(shown: bool, moving: bool, direction: Vector2, speed: float) -> void:
+func update_locomotion(shown: bool, moving: bool, direction: Vector2, speed: float, delta: float = 0.0, walk_rate: float = 1.0) -> void:
 	if not is_instance_valid(_player):
 		if shown and render_target_update_mode == UPDATE_DISABLED:
 			render_target_update_mode = UPDATE_ONCE
 		return
 	render_target_update_mode = UPDATE_ALWAYS if shown else UPDATE_DISABLED
-	_player.speed_scale = speed if shown else 0.0
+	if not moving:
+		_walk_rate = 0.0
+	elif _walk_rate == 0.0:
+		_walk_rate = walk_rate
+	elif shown and speed > 0.0:
+		# Сглаживаем смену рельефа, сохраняя мгновенную реакцию на паузу и ×1/×2/×5.
+		_walk_rate = lerpf(_walk_rate, walk_rate, 1.0 - exp(-RATE_RESPONSE * delta * speed))
+	_player.speed_scale = speed * (_walk_rate if moving else 1.0) if shown else 0.0
 	var clip: StringName = &"walk" if moving else &"idle"
 	if _player.current_animation != clip:
 		_player.play(clip, 0.15)

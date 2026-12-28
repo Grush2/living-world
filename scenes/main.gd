@@ -535,7 +535,7 @@ func _process(delta: float) -> void:
 		if is_instance_valid(character_renderer):
 			character_renderer.set_visual_fraction(simulation.get_visual_tick_fraction())
 			var speed := 0.0 if simulation.is_paused() else simulation.get_speed()
-			character_renderer.update_early_actors(movement_system, speed)
+			character_renderer.update_early_actors(movement_system, speed, delta)
 
 
 func _on_tick_completed(tick: int) -> void:
