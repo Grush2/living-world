@@ -89,14 +89,30 @@ func _run_map(review_dir: String) -> void:
 	var npc_player: AnimationPlayer = npc_preview._player
 	valid = hero_player != npc_player and hero_player.get_animation_library(&"") == npc_player.get_animation_library(&"")
 	var actor_count := renderer._actor_previews.size()
+	var appearances: Dictionary[String, bool] = {}
+	var skin_colors: Dictionary[Color, bool] = {}
+	for preview in renderer._actor_previews.values():
+		appearances[preview.appearance_id] = true
+		var skin := preview._model.find_child("Fixed", true, false) as MeshInstance3D
+		if skin != null and skin.material_override is StandardMaterial3D:
+			skin_colors[(skin.material_override as StandardMaterial3D).albedo_color] = true
+	var decorated := appearances.size() == 5 and skin_colors.size() >= 3
+	print("Appearance variants: ", appearances.keys(), " / skin palette: ", skin_colors.size())
+	valid = valid and decorated
 	var rendered := (
 		hero_preview.get_texture().get_image().get_used_rect().has_area()
 		and npc_preview.get_texture().get_image().get_used_rect().has_area()
 	)
 	valid = valid and rendered
 	var scene_image: Image
+	var close_image: Image
 	if not review_dir.is_empty():
 		scene_image = root.get_texture().get_image()
+		game.camera_controller.toggle_follow()
+		game.camera_controller._zoom_at(root.get_visible_rect().get_center(), 2.4)
+		for frame in range(3):
+			await RenderingServer.frame_post_draw
+		close_image = root.get_texture().get_image()
 	var speed := float(hero_preview.walk_playback_ratio(48.0, 56.0))
 	for direction: Vector2 in [Vector2.RIGHT, Vector2.UP, Vector2(1, 1)]:
 		hero_preview.update_locomotion(true, true, direction, 1.0, 0.016, speed)
@@ -122,13 +138,17 @@ func _run_map(review_dir: String) -> void:
 		var image_path := review_dir.path_join("01_group_on_map.png")
 		valid = scene_image.save_png(image_path) == OK
 		valid = valid and Image.load_from_file(image_path).get_data() == scene_image.get_data()
+		var close_path := review_dir.path_join("03_close_view.png")
+		valid = valid and close_image.save_png(close_path) == OK
+		valid = valid and Image.load_from_file(close_path).get_data() == close_image.get_data()
 		if valid:
 			var protocol := FileAccess.open(review_dir.path_join("02_checks.json"), FileAccess.WRITE)
 			if protocol == null:
 				quit(1)
 				return
 			protocol.store_string(JSON.stringify({
-				"automated_game_checks": 559,
+				"appearance_variants": appearances.keys(),
+				"skin_colors": skin_colors.size(),
 				"visible_3d_actors": actor_count,
 				"rendered_hero_and_npc": rendered,
 				"shared_clips_independent_players": true,

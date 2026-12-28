@@ -4,6 +4,7 @@ extends Node2D
 const NatureSprites = preload("res://presentation/world/nature_sprites.gd")
 const HumanVisual = preload("res://presentation/characters/human_visual.gd")
 const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
+const PreviewColors = preload("res://presentation/characters/early_character_colors.gd")
 const MARKER_RADIUS: float = 10.0
 const MIN_SCREEN_RADIUS: float = 3.5
 const MIN_SELECTION_RADIUS: float = 7.0
@@ -16,6 +17,8 @@ const NPC_SELECTION: Color = Color("#eeeeea")
 
 var nature: NatureSprites
 var early_preview: PreviewViewport
+var early_appearances: Array[PreviewViewport] = []
+var _early_colors := PreviewColors.new()
 var show_early_preview: bool = false
 var use_playtest_mouse_controls: bool = false
 var _visible_actors: Array[CharacterData] = []
@@ -83,12 +86,20 @@ func update_early_actors(movement: MovementSystem, simulation_speed: float, delt
 			continue
 		var preview: PreviewViewport = _actor_previews.get(character.id)
 		if preview == null:
-			if _available_previews.is_empty():
-				preview = early_preview.create_instance() as PreviewViewport
+			var source := early_preview
+			if not early_appearances.is_empty():
+				source = early_appearances[posmod(character.id, early_appearances.size())]
+			for index in range(_available_previews.size()):
+				if _available_previews[index].appearance_id == source.appearance_id:
+					preview = _available_previews[index]
+					_available_previews.remove_at(index)
+					break
+			if preview == null:
+				preview = source.create_instance() as PreviewViewport
 				add_child(preview)
 				preview.refresh_ground_anchor()
-			else:
-				preview = _available_previews.pop_back()
+			if not early_appearances.is_empty():
+				_early_colors.apply(preview._model, character.id)
 			preview.reset_locomotion(character.id)
 			_actor_previews[character.id] = preview
 			queue_redraw()

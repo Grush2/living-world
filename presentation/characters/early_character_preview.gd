@@ -4,6 +4,7 @@ extends SubViewport
 const WALK_SOURCE_METERS_PER_SECOND := 0.45 / 0.54
 
 var ground_anchor: Vector2
+var appearance_id: String
 var _model: Node3D
 var _camera: Camera3D
 var _player: AnimationPlayer
@@ -26,6 +27,7 @@ func load_model(path: String) -> Error:
 func set_model(model: Node3D) -> void:
 	_model = model
 	size = Vector2i(256, 256)
+	msaa_3d = Viewport.MSAA_4X
 	transparent_bg = true
 	own_world_3d = true
 	render_target_update_mode = UPDATE_ONCE
@@ -42,8 +44,14 @@ func set_model(model: Node3D) -> void:
 		refresh_ground_anchor()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-45, 35, 0)
-	light.light_energy = 1.6
+	light.light_energy = 0.95
 	add_child(light)
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color.WHITE
+	environment.environment.ambient_light_energy = 0.45
+	add_child(environment)
 
 
 func refresh_ground_anchor() -> void:
@@ -70,21 +78,45 @@ func load_locomotion(path: String) -> Error:
 			donor.free()
 			return ERR_INVALID_DATA
 		var animation := source.get_animation(clip).duplicate() as Animation
+		animation.loop_mode = Animation.LOOP_LINEAR
+		library.add_animation(clip, animation)
+	donor.free()
+	return set_locomotion(library)
+
+
+func set_locomotion(library: AnimationLibrary) -> Error:
+	for clip in library.get_animation_list():
+		var animation := library.get_animation(clip)
 		for track in range(animation.get_track_count()):
 			var path_to_bone := animation.track_get_path(track)
 			var rig := _model.get_node_or_null(NodePath(path_to_bone.get_concatenated_names())) as Skeleton3D
 			if rig == null or path_to_bone.get_subname_count() != 1 or rig.find_bone(path_to_bone.get_subname(0)) < 0:
-				donor.free()
 				return ERR_INVALID_DATA
-		animation.loop_mode = Animation.LOOP_LINEAR
-		library.add_animation(clip, animation)
-	donor.free()
 	_use_locomotion(library)
 	return OK
 
 
+func use_short_hair(donor: Node3D) -> bool:
+	var original := _model.find_child("Hair", true, false) as MeshInstance3D
+	var replacement := donor.find_child("Hair", true, false) as MeshInstance3D
+	if original == null or replacement == null or original.skin == null or replacement.skin == null:
+		return false
+	if original.skin.get_bind_count() != replacement.skin.get_bind_count() or not original.transform.is_equal_approx(replacement.transform):
+		return false
+	for index in range(original.skin.get_bind_count()):
+		if original.skin.get_bind_name(index) != replacement.skin.get_bind_name(index):
+			return false
+		if original.skin.get_bind_bone(index) != replacement.skin.get_bind_bone(index):
+			return false
+		if not original.skin.get_bind_pose(index).is_equal_approx(replacement.skin.get_bind_pose(index)):
+			return false
+	original.mesh = replacement.mesh
+	return true
+
+
 func create_instance() -> SubViewport:
 	var instance: SubViewport = get_script().new()
+	instance.appearance_id = appearance_id
 	# Копируется состояние скелета. Сетки, материалы и клипы разделяются.
 	var model := _model.duplicate() as Node3D
 	if is_instance_valid(_player):

@@ -2,6 +2,7 @@ extends Node2D
 
 const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
 const DEFAULT_PREVIEW_GLB := "G:/GameDev/Assets/Characters/ART-PIPE-004.5/godot/Bfitted.glb"
+const SHORT_HAIR_GLB := "G:/GameDev/Assets/Characters/MPFB-003.5/godot/Bcrop.glb"
 
 func _setup_early_character_preview() -> void:
 	if not OS.is_debug_build() or DisplayServer.get_name() == "headless":
@@ -26,6 +27,35 @@ func _setup_early_character_preview() -> void:
 		push_warning("Не удалось подключить ожидание и ходьбу: " + error_string(result))
 		return
 	preview.update_locomotion(false, false, Vector2.ZERO, 0.0)
+	preview.appearance_id = "Bfitted"
+	character_renderer.early_appearances.append(preview)
+	var library := preview._player.get_animation_library(&"")
+	for variant: String in ["Afitted", "Cfitted", "Bloose"]:
+		var source := _load_early_variant(path.get_base_dir().path_join(variant + ".glb"), library)
+		if source != null:
+			source.appearance_id = variant
+			character_renderer.early_appearances.append(source)
+	var crop := _load_early_variant(path, library)
+	if crop != null:
+		var donor := PreviewViewport.new()
+		if donor.load_model(SHORT_HAIR_GLB) == OK and crop.use_short_hair(donor._model):
+			crop.appearance_id = "Bfitted_crop"
+			character_renderer.early_appearances.append(crop)
+		else:
+			push_warning("Короткая причёска недоступна для этой модели")
+			crop.queue_free()
+		donor.free()
+
+
+func _load_early_variant(path: String, library: AnimationLibrary) -> PreviewViewport:
+	var preview := PreviewViewport.new()
+	character_renderer.add_child(preview)
+	if preview.load_model(path) != OK or preview.set_locomotion(library) != OK:
+		preview.queue_free()
+		push_warning("Недоступен вариант предпросмотра " + path.get_file())
+		return null
+	preview.update_locomotion(false, false, Vector2.ZERO, 0.0)
+	return preview
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
