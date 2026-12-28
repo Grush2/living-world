@@ -17,18 +17,15 @@ func _setup_early_character_preview() -> void:
 		push_warning("Не удалось открыть пробную 3D-модель: " + error_string(result))
 		return
 	character_renderer.early_preview = preview
+	character_renderer.show_early_preview = true
+	preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if path != DEFAULT_PREVIEW_GLB:
 		return
-	var hero_preview := PreviewViewport.new()
-	character_renderer.add_child(hero_preview)
-	result = hero_preview.load_model(path)
-	if result == OK:
-		result = hero_preview.load_locomotion(path.get_base_dir().path_join("Library.glb"))
+	result = preview.load_locomotion(path.get_base_dir().path_join("Library.glb"))
 	if result != OK:
-		hero_preview.queue_free()
 		push_warning("Не удалось подключить ожидание и ходьбу: " + error_string(result))
 		return
-	character_renderer.early_hero_preview = hero_preview
+	preview.update_locomotion(false, false, Vector2.ZERO, 0.0)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -336,6 +333,8 @@ func _create_camera() -> void:
 		local_player.id,
 		map_size
 	)
+	if character_renderer.show_early_preview:
+		camera_controller.focus_player()
 
 
 # Подключение инспектора потребностей.
@@ -535,26 +534,8 @@ func _process(delta: float) -> void:
 		simulation.update(delta)
 		if is_instance_valid(character_renderer):
 			character_renderer.set_visual_fraction(simulation.get_visual_tick_fraction())
-		_update_early_hero()
-
-
-func _update_early_hero() -> void:
-	if not is_instance_valid(character_renderer) or not is_instance_valid(character_renderer.early_hero_preview):
-		return
-	var hero := player_manager.get_controlled_character(local_player.id)
-	if hero == null:
-		return
-	var direction := character_renderer.visual_segment(hero.id)
-	var moving := not direction.is_zero_approx()
-	var speed := 0.0 if simulation.is_paused() else simulation.get_speed()
-	if moving:
-		var map_speed := direction.length() / SimulationCore.TICK_INTERVAL
-		speed *= character_renderer.early_hero_preview.walk_playback_ratio(
-			direction, map_speed, _human_visual.height() * 1.4
-		)
-	character_renderer.early_hero_preview.update_locomotion(
-		character_renderer.show_early_preview, moving, direction, speed
-	)
+			var speed := 0.0 if simulation.is_paused() else simulation.get_speed()
+			character_renderer.update_early_actors(movement_system, speed)
 
 
 func _on_tick_completed(tick: int) -> void:

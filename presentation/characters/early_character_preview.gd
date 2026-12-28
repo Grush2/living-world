@@ -17,6 +17,11 @@ func load_model(path: String) -> Error:
 	var model := document.generate_scene(state) as Node3D
 	if model == null:
 		return ERR_INVALID_DATA
+	set_model(model)
+	return OK
+
+
+func set_model(model: Node3D) -> void:
 	_model = model
 	size = Vector2i(256, 256)
 	transparent_bg = true
@@ -29,14 +34,18 @@ func load_model(path: String) -> Error:
 	camera.size = 2.45
 	add_child(camera)
 	camera.position = Vector3(3.0, 3.2, 3.0)
-	camera.look_at(Vector3(0, 0.9, 0))
+	camera.basis = Basis.looking_at(Vector3(0, 0.9, 0) - camera.position)
 	camera.current = true
-	ground_anchor = camera.unproject_position(Vector3.ZERO)
+	if is_inside_tree():
+		refresh_ground_anchor()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-45, 35, 0)
 	light.light_energy = 1.6
 	add_child(light)
-	return OK
+
+
+func refresh_ground_anchor() -> void:
+	ground_anchor = _camera.unproject_position(Vector3.ZERO)
 
 
 func load_locomotion(path: String) -> Error:
@@ -68,15 +77,44 @@ func load_locomotion(path: String) -> Error:
 		animation.loop_mode = Animation.LOOP_LINEAR
 		library.add_animation(clip, animation)
 	donor.free()
+	_use_locomotion(library)
+	return OK
+
+
+func create_instance() -> SubViewport:
+	var instance: SubViewport = get_script().new()
+	# Копируется состояние скелета. Сетки, материалы и клипы разделяются.
+	var model := _model.duplicate() as Node3D
+	if is_instance_valid(_player):
+		var copied_player := model.get_node_or_null(NodePath(String(_player.name)))
+		if copied_player != null:
+			model.remove_child(copied_player)
+			copied_player.free()
+	instance.set_model(model)
+	if is_instance_valid(_player):
+		instance._use_locomotion(_player.get_animation_library(&""))
+	return instance
+
+
+func _use_locomotion(library: AnimationLibrary) -> void:
 	_player = AnimationPlayer.new()
+	_player.name = "PreviewLocomotion"
 	_model.add_child(_player)
 	_player.add_animation_library(&"", library)
 	_player.play(&"idle")
-	return OK
+
+
+func reset_locomotion(character_id: int) -> void:
+	_model.rotation.y = 0.0
+	if is_instance_valid(_player):
+		_player.play(&"idle", 0.0)
+		_player.seek(fmod(float(character_id) * 0.137, _player.get_animation(&"idle").length), true)
 
 
 func update_locomotion(shown: bool, moving: bool, direction: Vector2, speed: float) -> void:
 	if not is_instance_valid(_player):
+		if shown and render_target_update_mode == UPDATE_DISABLED:
+			render_target_update_mode = UPDATE_ONCE
 		return
 	render_target_update_mode = UPDATE_ALWAYS if shown else UPDATE_DISABLED
 	_player.speed_scale = speed if shown else 0.0
@@ -99,9 +137,7 @@ func _ground_projection() -> Transform2D:
 	return Transform2D(horizontal, depth, Vector2.ZERO)
 
 
-func walk_playback_ratio(direction: Vector2, map_speed: float, height: float) -> float:
-	var projection := _ground_projection()
-	var ground_direction := (projection.affine_inverse() * direction).normalized()
-	var projected_meter := projection * ground_direction
-	var map_stride_speed := projected_meter.length() * height / float(size.y) * WALK_SOURCE_METERS_PER_SECOND
+func walk_playback_ratio(map_speed: float, height: float) -> float:
+	# Единый эталон масштаба для всех направлений. Поворот остаётся отдельным.
+	var map_stride_speed := height / _camera.size * WALK_SOURCE_METERS_PER_SECOND
 	return map_speed / map_stride_speed if map_stride_speed > 0.0 else 1.0

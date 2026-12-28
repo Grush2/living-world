@@ -16,8 +16,10 @@ const NPC_SELECTION: Color = Color("#eeeeea")
 
 var nature: NatureSprites
 var early_preview: PreviewViewport
-var early_hero_preview: PreviewViewport
 var show_early_preview: bool = false
+var _visible_actors: Array[CharacterData] = []
+var _actor_previews: Dictionary[int, PreviewViewport] = {}
+var _available_previews: Array[PreviewViewport] = []
 var human_visual: HumanVisual
 var compact_rings: bool = false
 var ground_selection: bool = false
@@ -57,6 +59,44 @@ func visual_segment(character_id: int) -> Vector2:
 
 func visual_position(character: CharacterData) -> Vector2:
 	return character.position - visual_segment(character.id) * (1.0 - _visual_fraction)
+
+
+func update_early_actors(movement: MovementSystem, simulation_speed: float) -> void:
+	if not is_instance_valid(early_preview):
+		return
+	var active: Dictionary[int, bool] = {}
+	if show_early_preview and _sprite_opacity > 0.0:
+		for character in _visible_actors:
+			if character.is_alive:
+				active[character.id] = true
+	for id in _actor_previews.keys():
+		if not active.has(id):
+			var released: PreviewViewport = _actor_previews[id]
+			released.update_locomotion(false, false, Vector2.ZERO, 0.0)
+			released.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_available_previews.append(released)
+			_actor_previews.erase(id)
+			queue_redraw()
+	for character in _visible_actors:
+		if not active.has(character.id):
+			continue
+		var preview: PreviewViewport = _actor_previews.get(character.id)
+		if preview == null:
+			if _available_previews.is_empty():
+				preview = early_preview.create_instance() as PreviewViewport
+				add_child(preview)
+				preview.refresh_ground_anchor()
+			else:
+				preview = _available_previews.pop_back()
+			preview.reset_locomotion(character.id)
+			_actor_previews[character.id] = preview
+			queue_redraw()
+		var direction := visual_segment(character.id)
+		var moving := not direction.is_zero_approx()
+		var speed := simulation_speed
+		if moving:
+			speed *= preview.walk_playback_ratio(movement.get_movement_speed(character), human_visual.height() * 1.4)
+		preview.update_locomotion(true, moving, direction, speed)
 
 
 func set_human_visual(visual: HumanVisual) -> void:
@@ -123,6 +163,7 @@ func _draw() -> void:
 		if bounds.has_point(visual_position(character)):
 			visible.append(character)
 	visible_character_count = visible.size()
+	_visible_actors = visible
 	visible_sprite_count = visible.size() if _sprite_opacity > 0.0 else 0
 
 	if nature != null:
@@ -189,11 +230,9 @@ func _draw_character(character: CharacterData, radius: float, outline_width: flo
 	if ground_selection and _sprite_opacity > 0.0:
 		if selection_color.a > 0.0:
 			human_visual.draw_selection(self, visual_position(character), Color(selection_color, _sprite_opacity * 0.9))
-		if show_early_preview and is_instance_valid(early_preview):
+		var preview: PreviewViewport = _actor_previews.get(character.id)
+		if show_early_preview and is_instance_valid(preview):
 			var height: float = human_visual.height() * 1.4
-			var preview := early_preview
-			if character.id == _player_character_id and is_instance_valid(early_hero_preview):
-				preview = early_hero_preview
 			var bounds := preview.map_bounds(visual_position(character), height)
 			draw_texture_rect(preview.get_texture(), bounds, false, Color(1, 1, 1, _sprite_opacity))
 		else:

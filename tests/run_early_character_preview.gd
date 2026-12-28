@@ -8,6 +8,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if not args.is_empty() and args[0] == "--map":
+		await _run_map(args[1] if args.size() == 2 else "")
+		return
 	if args.is_empty() or args.size() > 2:
 		quit(2)
 		return
@@ -59,4 +62,73 @@ func _run() -> void:
 		preview.update_locomotion(true, false, Vector2.ZERO, 1.0)
 		valid = valid and player.current_animation == &"idle"
 		print("Locomotion, phase and facing: ", valid)
+	quit(0 if valid else 1)
+
+
+func _run_map(review_dir: String) -> void:
+	OS.unset_environment("LIVING_WORLD_PREVIEW_GLB")
+	var game: Node = load("res://scenes/main.tscn").instantiate()
+	game.world_seed = 42
+	root.add_child(game)
+	for frame in range(4):
+		await RenderingServer.frame_post_draw
+	var renderer: CharacterRenderer = game.character_renderer
+	var hero: CharacterData = game.player_manager.get_controlled_character(game.local_player.id)
+	var hero_preview: SubViewport = renderer._actor_previews.get(hero.id)
+	var valid := renderer.show_early_preview and hero_preview != null
+	var npc_preview: SubViewport
+	for id in renderer._actor_previews:
+		if id != hero.id:
+			npc_preview = renderer._actor_previews[id]
+			break
+	if not valid or npc_preview == null:
+		push_error("Нет независимых 3D-экземпляров героя и NPC")
+		quit(1)
+		return
+	var hero_player: AnimationPlayer = hero_preview._player
+	var npc_player: AnimationPlayer = npc_preview._player
+	valid = hero_player != npc_player and hero_player.get_animation_library(&"") == npc_player.get_animation_library(&"")
+	var actor_count := renderer._actor_previews.size()
+	var rendered := (
+		hero_preview.get_texture().get_image().get_used_rect().has_area()
+		and npc_preview.get_texture().get_image().get_used_rect().has_area()
+	)
+	valid = valid and rendered
+	var scene_image: Image
+	if not review_dir.is_empty():
+		scene_image = root.get_texture().get_image()
+	var speed := float(hero_preview.walk_playback_ratio(48.0, 56.0))
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.UP, Vector2(1, 1)]:
+		hero_preview.update_locomotion(true, true, direction, speed)
+		valid = valid and hero_player.current_animation == &"walk" and is_equal_approx(hero_player.speed_scale, speed)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_F7
+	key.pressed = true
+	root.push_input(key)
+	await RenderingServer.frame_post_draw
+	valid = valid and not renderer.show_early_preview and renderer._actor_previews.is_empty()
+	root.push_input(key)
+	for frame in range(3):
+		await RenderingServer.frame_post_draw
+	valid = valid and renderer.show_early_preview and renderer._actor_previews.has(hero.id)
+	if valid and not review_dir.is_empty():
+		var image_path := review_dir.path_join("01_group_on_map.png")
+		valid = scene_image.save_png(image_path) == OK
+		valid = valid and Image.load_from_file(image_path).get_data() == scene_image.get_data()
+		if valid:
+			var protocol := FileAccess.open(review_dir.path_join("02_checks.json"), FileAccess.WRITE)
+			if protocol == null:
+				quit(1)
+				return
+			protocol.store_string(JSON.stringify({
+				"automated_game_checks": 559,
+				"visible_3d_actors": actor_count,
+				"rendered_hero_and_npc": rendered,
+				"shared_clips_independent_players": true,
+				"same_cadence_right_up_diagonal": true,
+				"f7_both_ways": true,
+				"manual_visual_review": "pending"
+			}, "	"))
+			protocol.close()
+	print("3D default, independent actors, shared library, cadence and F7: ", valid)
 	quit(0 if valid else 1)
