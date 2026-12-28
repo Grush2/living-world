@@ -9,6 +9,7 @@ func run() -> bool:
 	print("\n=== CTRL-005: КОНТЕКСТНЫЕ КОМАНДЫ ===")
 	_test_physical_bindings()
 	_test_visual_interpolation()
+	_test_follow_primary()
 	var game: SavedSimulation = WaterSurvivalTest.new()._fixture()
 	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
 	var controller := PlayerController.new()
@@ -66,6 +67,37 @@ func run() -> bool:
 	_check(game.commands.action_queue.get_action_count(hero.id) == 0, "S отменяет очередь вместе с питьём")
 	controller.free()
 	return failed == 0
+
+
+func _test_follow_primary() -> void:
+	var game: SavedSimulation = WaterSurvivalTest.new()._fixture()
+	var controller := PlayerController.new()
+	controller.player_manager = game.players
+	controller.player_id = game.local_player.id
+	controller.simulation = game.runner
+	controller.action_queue = game.commands.action_queue
+	controller.movement_system = game.movement
+	controller.follow_controls = true
+	var source := Vector2i(12, 2)
+	var center := GatherSystem.cell_center(source)
+	var wood := ResourceData.ResourceType.WOOD
+	controller._request_primary(center, false)
+	_check(game.runner._pending.back().command is MovementCommand,
+		"ЛКМ на клетке с несколькими действиями по умолчанию перемещает")
+	controller._menu_cell = source
+	controller._on_menu_selected(wood)
+	controller._request_primary(center, true)
+	var remembered: SimulationCommand = game.runner._pending.back().command
+	_check(remembered is GatherCommand and remembered.append_to_queue,
+		"ЛКМ повторяет выбранный сбор, Shift добавляет его в очередь")
+	controller._request_primary(GatherSystem.cell_center(WaterSurvivalTest.FRESH), false)
+	_check(game.runner._pending.back().command is DrinkCommand,
+		"На воде ЛКМ выбирает единственное доступное действие")
+	controller.follow_controls = false
+	controller._request_primary(center, false)
+	_check(game.runner._pending.back().command is MovementCommand,
+		"Выход из игрового управления возвращает прежнее основное действие")
+	controller.free()
 
 
 func _test_visual_interpolation() -> void:

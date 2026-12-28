@@ -2,7 +2,7 @@ class_name WorldCameraController
 extends Node
 
 const ZOOM_STEP: float = 1.2
-const MAX_SCALE: float = 2.0
+const MAX_SCALE: float = 3.0
 const PAN_SPEED: float = 500.0
 const FOCUS_SCALE: float = 1.0
 
@@ -19,7 +19,11 @@ var _viewport_size: Vector2 = Vector2.ZERO
 var _fit_scale: float = 1.0
 
 var _dragging: bool = false
-var _following: bool = false
+var _following: bool = false:
+	set(value):
+		_following = value
+		if is_instance_valid(player_controller):
+			player_controller.follow_controls = value
 
 
 func setup(

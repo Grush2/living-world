@@ -17,6 +17,7 @@ const NPC_SELECTION: Color = Color("#eeeeea")
 var nature: NatureSprites
 var early_preview: PreviewViewport
 var show_early_preview: bool = false
+var use_playtest_mouse_controls: bool = false
 var _visible_actors: Array[CharacterData] = []
 var _actor_previews: Dictionary[int, PreviewViewport] = {}
 var _available_previews: Array[PreviewViewport] = []

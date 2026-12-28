@@ -120,6 +120,8 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if renderer != null and event is InputEventMouseButton:
+		if renderer.use_playtest_mouse_controls:
+			return
 		if not event.pressed:
 			return
 

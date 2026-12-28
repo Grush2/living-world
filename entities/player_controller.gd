@@ -22,6 +22,13 @@ var _hover_cell := Vector2i(-1, -1)
 var _hover_action: String
 const MENU_MOVE: int = 100
 const MENU_DRINK: int = 101
+var follow_controls: bool = false:
+	set(value):
+		follow_controls = value
+		if is_instance_valid(character_renderer):
+			character_renderer.use_playtest_mouse_controls = value
+		_invalidate_pointer()
+var _last_context_action: int = -1
 
 
 func setup(
@@ -126,6 +133,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _cell_menu.visible:
 		return
+	if follow_controls and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_request_primary(make_canvas_position_local(event.position), event.shift_pressed)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_open_cell_menu(event.position, event.shift_pressed)
+		else:
+			return
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed(&"world_context_primary"):
 		var point: Vector2 = event.position if event is InputEventMouse else _pointer_position()
 		var target: Vector2 = make_canvas_position_local(point)
@@ -204,7 +220,28 @@ func _default_action(cell: Vector2i) -> int:
 
 func _request_primary(target: Vector2, append: bool) -> void:
 	var cell: Vector2i = _to_cell(target)
-	_request_action(_default_action(cell), cell, append)
+	var option := _primary_action(cell)
+	if option >= 0:
+		_request_action(option, cell, append)
+
+
+func _primary_action(cell: Vector2i) -> int:
+	var fallback := _default_action(cell)
+	if not follow_controls:
+		return fallback
+	var available: Array[int] = []
+	if _preview_error(MENU_MOVE, cell).is_empty():
+		available.append(MENU_MOVE)
+	if fallback == MENU_DRINK and _preview_error(MENU_DRINK, cell).is_empty():
+		available.append(MENU_DRINK)
+	for resource_type: int in GatherSystem.ACTION_NAMES:
+		if action_queue.gathering != null and _preview_error(resource_type, cell).is_empty():
+			available.append(resource_type)
+	if available.has(_last_context_action):
+		return _last_context_action
+	if available.has(fallback):
+		return fallback
+	return available.front() if not available.is_empty() else -1
 
 
 func _preview_error(option: int, cell: Vector2i) -> String:
@@ -236,10 +273,13 @@ func _process(_delta: float) -> void:
 	var cell: Vector2i = _to_cell(make_canvas_position_local(point))
 	if cell != _hover_cell or _hover_action.is_empty():
 		_hover_cell = cell
-		var option: int = _default_action(cell)
+		var option := _primary_action(cell)
 		_hover_action = "Недоступно"
-		if _preview_error(option, cell).is_empty():
-			_hover_action = "Попить воды" if option == MENU_DRINK else "Переместиться"
+		if option >= 0 and _preview_error(option, cell).is_empty():
+			match option:
+				MENU_MOVE: _hover_action = "Переместиться"
+				MENU_DRINK: _hover_action = "Попить воды"
+				_: _hover_action = GatherSystem.ACTION_NAMES[option]
 	var label: String = _hover_hint_text(cell)
 	if _context_hint.text != label:
 		_context_hint.text = label
@@ -250,7 +290,7 @@ func _process(_delta: float) -> void:
 
 
 func _hover_hint_text(cell: Vector2i) -> String:
-	var label: String = _hover_action + " · E — действия"
+	var label: String = _hover_action + (" · ПКМ — действия" if follow_controls else " · E — действия")
 	if _pointer_shift:
 		label += " · в очередь"
 	var gathering: GatherSystem = action_queue.gathering if action_queue != null else null
@@ -390,6 +430,9 @@ func _on_menu_input(event: InputEvent) -> void:
 
 func _on_menu_selected(option: int) -> void:
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
+	if _preview_error(option, _menu_cell).is_empty():
+		_last_context_action = option
+		_invalidate_pointer()
 	_request_action(option, _menu_cell, append)
 
 

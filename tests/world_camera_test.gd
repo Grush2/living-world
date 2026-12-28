@@ -195,6 +195,7 @@ func _test_follow_zoom() -> void:
 	var hero := registry.create_character()
 	hero.position = Vector2(500, 500)
 	controller.player_manager = PlayerManager.new(registry)
+	controller.player_controller = PlayerController.new()
 	var player := controller.player_manager.create_player()
 	controller.player_id = player.id
 	controller.player_manager.assign_character(player.id, hero.id)
@@ -207,6 +208,12 @@ func _test_follow_zoom() -> void:
 	var center := controller.world_renderer.position + hero.position * controller.world_renderer.scale.x
 	_check(controller._following and center.is_equal_approx(Vector2(250, 250)),
 		"Зум сохраняет слежение и центрирование выбранного героя")
+	controller._zoom_at(Vector2.ZERO, 10.0)
+	_check(controller.player_controller.follow_controls and is_equal_approx(controller.world_renderer.scale.x, 3.0),
+		"F3 сохраняет игровую мышь на новом пределе зума ×3")
+	controller.toggle_follow()
+	_check(not controller.player_controller.follow_controls, "Повторный F3 возвращает управление разработчика")
+	controller.player_controller.free()
 	controller.world_renderer.free()
 	controller.free()
 
