@@ -3,6 +3,7 @@ extends Node2D
 
 const NatureSprites = preload("res://presentation/world/nature_sprites.gd")
 const HumanVisual = preload("res://presentation/characters/human_visual.gd")
+const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
 const MARKER_RADIUS: float = 10.0
 const MIN_SCREEN_RADIUS: float = 3.5
 const MIN_SELECTION_RADIUS: float = 7.0
@@ -14,6 +15,8 @@ const HERO_SELECTION: Color = Color("#e5c365")
 const NPC_SELECTION: Color = Color("#eeeeea")
 
 var nature: NatureSprites
+var early_preview: PreviewViewport
+var show_early_preview: bool = false
 var human_visual: HumanVisual
 var compact_rings: bool = false
 var ground_selection: bool = false
@@ -156,7 +159,12 @@ func _draw_character(character: CharacterData, radius: float, outline_width: flo
 	if ground_selection and _sprite_opacity > 0.0:
 		if selection_color.a > 0.0:
 			human_visual.draw_selection(self, character.position, Color(selection_color, _sprite_opacity * 0.9))
-		human_visual.draw_body(self, character.position, _sprite_opacity)
+		if show_early_preview and is_instance_valid(early_preview):
+			var height: float = human_visual.height() * 1.4
+			var bounds := early_preview.map_bounds(character.position, height)
+			draw_texture_rect(early_preview.get_texture(), bounds, false, Color(1, 1, 1, _sprite_opacity))
+		else:
+			human_visual.draw_body(self, character.position, _sprite_opacity)
 
 
 func _draw_character_marker(character: CharacterData, radius: float, outline_width: float, selection_color: Color) -> void:

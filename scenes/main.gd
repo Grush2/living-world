@@ -1,5 +1,33 @@
 extends Node2D
 
+const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
+const DEFAULT_PREVIEW_GLB := "G:/GameDev/Assets/Characters/ART-PIPE-004.5/godot/Bfitted.glb"
+
+func _setup_early_character_preview() -> void:
+	if not OS.is_debug_build() or DisplayServer.get_name() == "headless":
+		return
+	var path := OS.get_environment("LIVING_WORLD_PREVIEW_GLB")
+	if path.is_empty():
+		path = DEFAULT_PREVIEW_GLB
+	var preview := PreviewViewport.new()
+	character_renderer.add_child(preview)
+	var result := preview.load_model(path)
+	if result != OK:
+		preview.queue_free()
+		push_warning("Не удалось открыть пробную 3D-модель: " + error_string(result))
+		return
+	character_renderer.early_preview = preview
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or event.physical_keycode != KEY_F7:
+		return
+	if not is_instance_valid(character_renderer) or not is_instance_valid(character_renderer.early_preview):
+		return
+	character_renderer.show_early_preview = not character_renderer.show_early_preview
+	character_renderer.queue_redraw()
+	get_viewport().set_input_as_handled()
+
 const WORLD_WIDTH: int = 128
 const WORLD_HEIGHT: int = 128
 @export var world_seed: int = -1
@@ -333,6 +361,7 @@ func _attach_game_view() -> void:
 	character_renderer.setup(character_registry)
 	character_renderer.set_human_visual(_human_visual)
 	character_renderer.ground_selection = true
+	_setup_early_character_preview()
 	var nature := CharacterRenderer.NatureSprites.new()
 	nature.lod_enabled = nature_lod_enabled
 	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true, true)
