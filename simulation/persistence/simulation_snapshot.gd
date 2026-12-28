@@ -297,6 +297,8 @@ func _profile_values(value: Variant, field: String, boolean_values: bool) -> Dic
 			break
 		if boolean_values:
 			result[StringName(name)] = flag(raw[key], field)
+		elif field == "skills":
+			result[StringName(name)] = number(raw[key], field)
 		else:
 			result[StringName(name)] = number(raw[key], field, 0.0, 100.0)
 	return result

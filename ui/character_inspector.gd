@@ -246,6 +246,15 @@ func _show_character(character: CharacterData) -> void:
 	_show_inventory(character.inventory)
 	var lines: Array[String] = []
 
+	lines.append("Навык сбора: " + _amount_text(character.get_skill(CharacterData.GATHERING_SKILL)))
+	if character.last_gather_gain > 0.0:
+		lines.append("Последний сбор: +%s (%s)" % [
+			_amount_text(character.last_gather_gain),
+			ResourceData.RESOURCE_NAMES[character.last_gather_resource].to_lower()
+		])
+	else:
+		lines.append("1 ед. добычи даёт 1 ед. практики")
+	lines.append("")
 	lines.append("ИНФОРМАЦИЯ О ПЕРСОНАЖЕ")
 	lines.append("")
 
@@ -352,18 +361,11 @@ func _show_character(character: CharacterData) -> void:
 
 	lines.clear()
 
-	lines.append("")
-	lines.append("=== НАВЫКИ ===")
-
-	if character.skills.is_empty():
-		lines.append("Нет изученных навыков")
-	else:
-		for skill_id in character.skills:
-			lines.append(
-				str(skill_id)
-				+ ": "
-				+ str(character.get_skill(skill_id))
-			)
+	for skill_id in character.skills:
+		if skill_id != CharacterData.GATHERING_SKILL:
+			if lines.is_empty():
+				lines.append("\n=== ДРУГИЕ НАВЫКИ ===")
+			lines.append(str(skill_id) + ": " + _amount_text(character.get_skill(skill_id)))
 
 	lines.append("")
 	lines.append("=== ЗНАНИЯ ===")
@@ -383,6 +385,11 @@ func _show_character(character: CharacterData) -> void:
 	_panel.show()
 
 
+func _amount_text(value: float) -> String:
+	var amount := String.num_scientific(value) if value > 0.0 and value < 0.000001 else str(value)
+	return amount.trim_suffix(".0").replace(".", ",")
+
+
 func _show_inventory(inventory: InventoryData) -> void:
 	var revision: int = inventory.get_revision()
 	if inventory == _shown_inventory and revision == _shown_inventory_revision:
@@ -399,7 +406,7 @@ func _show_inventory(inventory: InventoryData) -> void:
 	var lines := PackedStringArray()
 	for resource_type in resource_ids:
 		var amount: float = contents[resource_type]
-		var display_amount: String = String.num_scientific(amount) if amount < 0.000001 else str(amount)
+		var display_amount: String = _amount_text(amount)
 		lines.append("%s: %s" % [ResourceData.RESOURCE_NAMES[resource_type], display_amount])
 	_inventory_label.text = "\n".join(lines)
 

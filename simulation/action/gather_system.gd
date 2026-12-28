@@ -56,10 +56,16 @@ func advance(character: CharacterData, action: CharacterAction) -> String:
 		return ""
 
 	var error: String = validate(cell, action.resource_type)
-	if error.is_empty() and resources.collect_into(
-		cell, action.resource_type, action.gather_limit, character.inventory
-	) <= 0.0:
-		error = "Не удалось перенести ресурс в инвентарь"
+	if error.is_empty():
+		var collected: float = resources.collect_into(
+			cell, action.resource_type, action.gather_limit, character.inventory
+		)
+		if collected > 0.0:
+			character.improve_skill(CharacterData.GATHERING_SKILL, collected)
+			character.last_gather_gain = collected
+			character.last_gather_resource = action.resource_type
+		else:
+			error = "Не удалось перенести ресурс в инвентарь"
 	action.phase = CharacterAction.Phase.COMPLETED if error.is_empty() else CharacterAction.Phase.FAILED
 	return error
 

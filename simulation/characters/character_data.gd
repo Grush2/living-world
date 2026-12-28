@@ -2,6 +2,8 @@
 class_name CharacterData
 extends RefCounted
 
+const GATHERING_SKILL: StringName = &"gathering"
+
 enum Sex {
 	MALE,
 	FEMALE
@@ -70,6 +72,9 @@ var inventory := InventoryData.new()
 
 # Приобретённые навыки и знания
 var skills: Dictionary = {}
+# Подсказка текущего сеанса. В снимке хранится только накопленный навык.
+var last_gather_gain: float = 0.0
+var last_gather_resource: int = -1
 var knowledge: Dictionary = {}
 
 
@@ -166,14 +171,12 @@ func improve_skill(
 	amount: float
 ) -> void:
 
-	if not is_alive or amount <= 0.0:
+	if not is_alive or skill_id.is_empty() or not is_finite(amount) or amount <= 0.0:
 		return
 
-	skills[skill_id] = clampf(
-		get_skill(skill_id) + amount,
-		0.0,
-		100.0
-	)
+	var total: float = get_skill(skill_id) + amount
+	if is_finite(total):
+		skills[skill_id] = total
 
 
 # Получение уровня теоретического знания

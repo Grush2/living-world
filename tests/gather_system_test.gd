@@ -36,12 +36,14 @@ func _test_route_and_cycle() -> void:
 	_check(game.hero.position == GatherSystem.cell_center(SOURCE)
 		and game.actions.get_gather_text(game.hero.id) == "Сбор веток — 0%", "Сбор начинается при прибытии")
 	game.step(TICKS - 1)
+	_check(game.hero.get_skill(&"gathering") == 0.0, "До передачи ресурса практики нет")
 	_check(game.actions.get_gather_text(game.hero.id) == "Сбор веток — 95%"
 		and game.hero.inventory.is_empty() and game.stock(SOURCE) == 3.5, "До завершения 20 тиков запасы не меняются")
 	game.step()
 	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5
 		and game.actions.get_action_count(game.hero.id) == 0, "Завершение списывает и зачисляет ровно единицу")
 	game.step(2 * TICKS)
+	_check(game.hero.get_skill(&"gathering") == 1.0, "Завершённый сбор даёт практику один раз")
 	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD],
 		"Завершённое действие не выдаёт ресурс повторно")
 
@@ -109,6 +111,7 @@ func _test_queue_and_cancellation() -> void:
 	_check(game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD]
 		and game.hero.inventory.get_amount(WOOD) == 1.0 and game.hero.position == GatherSystem.cell_center(HOME),
 		"Маршрут заменяет начатый сбор")
+	_check(game.hero.get_skill(&"gathering") == 1.0, "Обе отмены не дают практики")
 
 	game = Fixture.new()
 	game.gather(HOME)
@@ -131,6 +134,7 @@ func _test_stock_contention() -> void:
 	game.step(TICKS + 1)
 	_check(game.stock(HOME, FOOD) == 0.0 and game.hero.inventory.get_amount(FOOD) == before,
 		"Дробный остаток выдаётся точно по фактическому Float32")
+	_check(game.hero.get_skill(&"gathering") == before, "Практика равна фактическому дробному остатку")
 
 	game = Fixture.new()
 	game.resources.set_initial_amount(HOME.x, HOME.y, FOOD, 0.75)
@@ -140,6 +144,7 @@ func _test_stock_contention() -> void:
 	game.step()
 	_check(game.hero.inventory.is_empty() and game.stock(HOME, FOOD) == 0.0
 		and game.errors == ["Источник исчерпан"], "Исчерпание источника во время сбора не даёт бесплатной награды")
+	_check(game.hero.get_skill(&"gathering") == 0.0, "Пустой источник не даёт практики")
 
 	game = Fixture.new()
 	game.hero.inventory.add(WOOD, 1e308)
@@ -147,6 +152,7 @@ func _test_stock_contention() -> void:
 	game.step(TICKS + 1)
 	_check(game.stock(HOME) == 4.0 and game.hero.inventory.get_amount(WOOD) == 1e308
 		and game.errors == ["Не удалось перенести ресурс в инвентарь"], "Отказ инвентаря не уменьшает источник")
+	_check(game.hero.get_skill(&"gathering") == 0.0, "Отказ инвентаря не даёт практики")
 	game.resources.set_initial_amount(HOME.x, HOME.y, WOOD, 1e30)
 	var huge: float = game.stock(HOME)
 	var inventory := InventoryData.new()
@@ -159,6 +165,8 @@ func _test_stock_contention() -> void:
 	game.gather(HOME, FOOD)
 	game.runner.enqueue_command(GatherCommand.new(game.other_player.id, game.other.id, HOME, FOOD))
 	game.step(TICKS + 1)
+	_check(game.hero.get_skill(&"gathering") == 1.0 and game.other.get_skill(&"gathering") == 0.25,
+		"Соперники получают практику только за свою долю")
 	_check(game.hero.inventory.get_amount(FOOD) == 1.0 and game.other.inventory.get_amount(FOOD) == 0.25
 		and game.stock(HOME, FOOD) == 0.0, "Два сборщика делят фактический остаток в порядке исполнения")
 
@@ -208,6 +216,7 @@ class Fixture:
 	var hero: CharacterData
 	var other: CharacterData
 	var player: PlayerData
+	var players := PlayerManager.new(registry)
 	var other_player: PlayerData
 	var movement: PathMovementSystem
 	var actions: ActionQueueSystem
@@ -224,7 +233,6 @@ class Fixture:
 		hero.position = GatherSystem.cell_center(HOME)
 		other = registry.create_character()
 		other.position = GatherSystem.cell_center(Vector2i(5, 5))
-		var players := PlayerManager.new(registry)
 		player = players.create_player()
 		players.assign_character(player.id, hero.id)
 		other_player = players.create_player()
@@ -271,4 +279,4 @@ class Fixture:
 
 	func snapshot() -> Array:
 		return [runner.get_current_tick(), hero.position, hero.inventory.get_contents(), resources.amounts,
-			hero.needs.get_value(CharacterNeeds.Need.SATIETY), targets(), results]
+			hero.needs.get_value(CharacterNeeds.Need.SATIETY), hero.skills, targets(), results]

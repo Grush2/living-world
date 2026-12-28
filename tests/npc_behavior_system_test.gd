@@ -289,6 +289,7 @@ func _test_behavior_system() -> void:
 	)
 
 	# Тест 16. Убираем ресурс из уже начатого приёма пищи.
+	_check(hungry_npc.get_skill(&"gathering") == 1.0, "NPC получает практику за сбор, еда её не дублирует")
 	_advance(ai, commands, GatherSystem.CYCLE_TICKS + 1)
 	var eating: bool = hungry_npc.activity == CharacterData.Activity.EATING
 	hungry_npc.inventory.remove(NpcBehaviorSystem.FOOD, 1.0)

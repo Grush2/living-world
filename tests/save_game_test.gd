@@ -12,6 +12,7 @@ func run() -> bool:
 	passed = 0
 	failed = 0
 	_test_snapshot_and_continuation()
+	_test_last_gather_tick()
 	_test_validation()
 	_test_slot()
 	return failed == 0
@@ -22,6 +23,7 @@ func _test_snapshot_and_continuation() -> void:
 	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
 	var helper: PlayerData = game.players.get_player(game.local_player.id + 1)
 	var worker: CharacterData = game.players.get_controlled_character(helper.id)
+	worker.improve_skill(&"gathering", 99.875)
 	_send_move(game, hero.id, Vector2i(12, 1))
 	game.runner.enqueue_command(GatherCommand.new(game.local_player.id, hero.id, Vector2i(12, 2), WOOD, true))
 	_send_move(game, hero.id, Vector2i(12, 3), true)
@@ -78,6 +80,8 @@ func _test_snapshot_and_continuation() -> void:
 		_send_move(state, hero.id, Vector2i(12, 4), true)
 		_step(state, 17)
 	var live: Dictionary = codec.capture(game)
+	var trained: CharacterData = loaded.registry.get_character(worker.id)
+	_check(trained.get_skill(&"gathering") == 100.25, "Загрузка в середине сбора даёт +0,375 ровно один раз")
 	var replay: Dictionary = codec.capture(loaded)
 	_check(_json(live) == _json(replay) and live_results == loaded_results and not live_results.is_empty(),
 		"Одинаковые тики и команды воспроизводят состояние и результаты после загрузки")
@@ -85,8 +89,34 @@ func _test_snapshot_and_continuation() -> void:
 		and loaded.resources.get_amount(2, 2, WOOD) == loaded.resources.regrowth_totals[WOOD],
 		"Ресурс незавершённого сбора выдаётся один раз")
 	var repeated: SavedSimulation = _roundtrip(loaded)
+	_check(repeated != null and repeated.registry.get_character(worker.id).get_skill(&"gathering") == 100.25,
+		"Навык выше 100 с дробной частью сохраняется после повторной загрузки")
 	_check(repeated != null and _json(codec.capture(repeated)) == _json(replay),
 		"Повторный цикл сохраняет состояние без повторного запуска действий")
+
+
+func _test_last_gather_tick() -> void:
+	var game := _fixture()
+	var helper := game.players.get_player(game.local_player.id + 1)
+	var worker := game.players.get_controlled_character(helper.id)
+	worker.improve_skill(&"gathering", 100.0)
+	game.runner.enqueue_command(GatherCommand.new(helper.id, worker.id, Vector2i(2, 2), WOOD))
+	_step(game, GatherSystem.CYCLE_TICKS)
+	var pending := _roundtrip(game)
+	_check(pending != null and pending.registry.get_character(worker.id).get_skill(&"gathering") == 100.0
+		and pending.commands.action_queue.get_gather_text(worker.id).ends_with("95%"),
+		"Старое значение 100 загружается перед последним тиком без аванса")
+	if pending == null:
+		return
+	_step(pending, 1)
+	var done := _roundtrip(pending)
+	if done == null:
+		_check(false, "Снимок завершённого сбора загружается")
+		return
+	_step(done, 2)
+	var restored := done.registry.get_character(worker.id)
+	_check(restored.get_skill(&"gathering") == 100.375 and restored.last_gather_gain == 0.0
+		and restored.inventory.get_amount(WOOD) == 0.375, "Загрузка до и после последнего тика не дублирует практику")
 
 
 func _test_validation() -> void:
@@ -98,6 +128,13 @@ func _test_validation() -> void:
 	raw = codec.capture(game)
 	raw["world"]["elevation"].pop_back()
 	_check(codec.restore(raw) == null and codec.error.contains("elevation"), "Размер массива карты проверяется")
+	for invalid: float in [-0.1, INF, NAN]:
+		raw = codec.capture(game)
+		raw["characters"][0]["skills"]["gathering"] = invalid
+		_check(codec.restore(raw) == null and codec.error.contains("skills"), "Недопустимый навык отклонён: " + str(invalid))
+	raw = codec.capture(game)
+	raw["characters"][0]["knowledge"]["botany"] = 101.0
+	_check(codec.restore(raw) == null and codec.error.contains("knowledge"), "Знания по-прежнему ограничены 100")
 	raw = codec.capture(game)
 	raw["resources"]["amounts"][0] = -1.0
 	_check(codec.restore(raw) == null and codec.error.contains("amounts"), "Отрицательный запас отклоняется")

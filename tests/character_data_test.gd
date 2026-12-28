@@ -136,6 +136,9 @@ func run() -> bool:
 
 	# Навыки и знания
 	character.improve_skill(&"gathering", 5.0)
+	for invalid: float in [0.0, -1.0, NAN, INF]:
+		character.improve_skill(&"gathering", invalid)
+	_check(character.get_skill(&"gathering") == 5.0, "Некорректная практика не портит навык")
 	character.learn(&"botany", 10.0)
 
 	_check(
