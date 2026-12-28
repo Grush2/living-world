@@ -9,7 +9,7 @@ signal position_changed(character_id: int)
 
 # Базовые параметры движения
 const TILE_SIZE: int = 32
-const BASE_SPEED: float = 64.0
+const BASE_SPEED: float = 48.0
 const ARRIVAL_DISTANCE: float = 0.1
 
 # Максимальный размер шага проверки местности

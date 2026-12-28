@@ -8,6 +8,7 @@ var failed: int
 func run() -> bool:
 	print("\n=== CTRL-005: КОНТЕКСТНЫЕ КОМАНДЫ ===")
 	_test_physical_bindings()
+	_test_visual_interpolation()
 	var game: SavedSimulation = WaterSurvivalTest.new()._fixture()
 	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
 	var controller := PlayerController.new()
@@ -20,12 +21,12 @@ func run() -> bool:
 	var target: Vector2 = GatherSystem.cell_center(source)
 	var results: Array[Array] = []
 	SaveGameTest.new()._record_results(game, results)
-	controller._request_primary(target, false)
+	controller._request_primary(target + Vector2(12, -9), false)
 	var command: SimulationCommand = game.runner._pending[0].command
 	_check(command is MovementCommand and command.character_id == hero.id,
 		"Основное действие на древесине отправляет движение героя")
 	_step(game)
-	_check(game.movement.get_target(hero.id) == target, "Контекстное движение применяется на тике")
+	_check(game.movement.get_target(hero.id) == target, "Клик ближе к краю клетки направляет героя в центр")
 	controller._request_primary(GatherSystem.cell_center(WaterSurvivalTest.FRESH), true)
 	command = game.runner._pending[0].command
 	_check(command is DrinkCommand and command.append_to_queue, "Shift добавляет питьё по пресной воде")
@@ -65,6 +66,23 @@ func run() -> bool:
 	_check(game.commands.action_queue.get_action_count(hero.id) == 0, "S отменяет очередь вместе с питьём")
 	controller.free()
 	return failed == 0
+
+
+func _test_visual_interpolation() -> void:
+	var registry := CharacterRegistry.new()
+	var hero := registry.create_character()
+	var renderer := CharacterRenderer.new()
+	renderer.setup(registry)
+	renderer.sample_simulation_positions()
+	hero.position = Vector2(6, 8)
+	renderer.sample_simulation_positions()
+	renderer.set_visual_fraction(0.5)
+	_check(renderer.visual_position(hero) == Vector2(3, 4) and hero.position == Vector2(6, 8),
+		"Между тиками видна промежуточная позиция, симуляция сохраняет свою")
+	renderer.sample_simulation_positions()
+	_check(renderer.visual_position(hero) == hero.position and renderer.visual_segment(hero.id) == Vector2.ZERO,
+		"Отображение останавливается после последнего участка пути")
+	renderer.free()
 
 
 func _test_physical_bindings() -> void:

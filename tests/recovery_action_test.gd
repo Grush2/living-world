@@ -16,10 +16,23 @@ func run() -> bool:
 	passed = 0
 	failed = 0
 	_test_food_and_rejection()
+	_test_eat_until_full()
 	_test_rest_and_queue()
 	_test_pacing_and_npcs()
 	_test_save_and_legacy()
 	return failed == 0
+
+
+func _test_eat_until_full() -> void:
+	var game: SavedSimulation = SaveGameTest.new()._fixture()
+	var hero := _hero(game)
+	hero.inventory.add(FOOD, 5.0)
+	hero.needs.set_value(SATIETY, 20.0)
+	_request(game, EAT)
+	_step(game, 60)
+	_check(hero.needs.get_value(SATIETY) == 100.0 and hero.activity == CharacterData.Activity.IDLE
+		and _near(hero.inventory.get_amount(FOOD), 2.125),
+		"Одна команда еды насыщает и оставляет неиспользованные порции")
 
 
 func _test_food_and_rejection() -> void:
@@ -91,8 +104,11 @@ func _test_rest_and_queue() -> void:
 		and _near(hero.needs.get_value(ENERGY), 10.0 + 32.0 - 1.75),
 		"Отдых останавливает движение и восстанавливает бодрость порциями")
 	_step(game, 3)
-	_check(hero.activity == CharacterData.Activity.IDLE and _near(hero.needs.get_value(ENERGY), 48.25),
-		"Отдых заканчивается через пять секунд")
+	_check(hero.activity == CharacterData.Activity.SLEEPING and _near(hero.needs.get_value(ENERGY), 48.25),
+		"Отдых продолжается после первых пяти секунд")
+	_step(game, 70)
+	_check(hero.activity == CharacterData.Activity.IDLE and hero.needs.get_value(ENERGY) == 100.0,
+		"Длительный отдых завершается при 100% бодрости")
 	_request(game, REST)
 	_step(game, 4)
 	_stop(game, hero)
@@ -120,7 +136,10 @@ func _test_rest_and_queue() -> void:
 	_check(game.commands.action_queue.get_action_count(hero.id) == 5
 		and game.commands.action_queue.get_queued_targets(hero.id).size() == 3,
 		"Питание и отдых входят в смешанную очередь, но не рисуют ложные цели")
-	_step(game, 250)
+	for tick in range(400):
+		if game.commands.action_queue.get_action_count(hero.id) == 0:
+			break
+		_step(game, 1)
 	_check(seen.has(CharacterData.Activity.EATING) and seen.has(CharacterData.Activity.SLEEPING)
 		and seen.find(CharacterData.Activity.EATING) < seen.find(CharacterData.Activity.SLEEPING)
 		and hero.position == GatherSystem.cell_center(Vector2i(12, 3))

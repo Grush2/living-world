@@ -185,7 +185,30 @@ func run() -> bool:
 	print("========================================")
 	print("")
 
+	_test_follow_zoom()
 	return failed == 0
+
+
+func _test_follow_zoom() -> void:
+	var controller := WorldCameraController.new()
+	var registry := CharacterRegistry.new()
+	var hero := registry.create_character()
+	hero.position = Vector2(500, 500)
+	controller.player_manager = PlayerManager.new(registry)
+	var player := controller.player_manager.create_player()
+	controller.player_id = player.id
+	controller.player_manager.assign_character(player.id, hero.id)
+	controller.world_renderer = WorldRenderer.new()
+	controller._world_size = Vector2(1000, 1000)
+	controller._viewport_size = Vector2(500, 500)
+	controller._fit_scale = 0.5
+	controller.toggle_follow()
+	controller._zoom_at(Vector2(50, 50), 1.2)
+	var center := controller.world_renderer.position + hero.position * controller.world_renderer.scale.x
+	_check(controller._following and center.is_equal_approx(Vector2(250, 250)),
+		"Зум сохраняет слежение и центрирование выбранного героя")
+	controller.world_renderer.free()
+	controller.free()
 
 
 func _check(

@@ -66,8 +66,11 @@ func _test_hero() -> void:
 	_check(_drink(game) != null and hero.needs.get_value(WATER) < 20.0, "До завершения 20 тиков вода не восстанавливается")
 	var before: float = hero.needs.get_value(WATER)
 	_step(game, 1)
-	_check(_drink(game) == null and absf(hero.needs.get_value(WATER) - before - 35.0) < 0.3,
-		"После 20 тиков завершение восстанавливает 35 пунктов")
+	_check(_drink(game) != null and absf(hero.needs.get_value(WATER) - before - 35.0) < 0.3,
+		"Первая порция восстанавливает 35 пунктов и питьё продолжается")
+	_step(game, 40)
+	_check(_drink(game) == null and hero.needs.get_value(WATER) == 100.0,
+		"Питьё завершается при 100%")
 	hero.needs.set_value(WATER, 98.0)
 	_send(game, FRESH)
 	_step(game, 21)
@@ -96,6 +99,7 @@ func _test_queue_and_rejections() -> void:
 	_check_roundtrip(game, "Снимок сохраняет питьё в смешанной очереди")
 	if not _wait_for_drinking(game, hero):
 		return
+	hero.needs.set_value(WATER, 98.0)
 	_step(game, 20)
 	_check(_drink(game) != null and _drink(game).action_type == CharacterAction.ActionType.REST,
 		"После питья запускается следующий отдых")
@@ -189,10 +193,10 @@ func _test_saves() -> void:
 	_check(loaded != null and _snapshot(loaded) == _snapshot(game),
 		"Отдельный тестовый файл сохраняет тип воды и прогресс питья: " + slot.error)
 	if loaded != null:
-		_step(game, 60)
-		_step(loaded, 60)
-		_check(_snapshot(loaded) == _snapshot(game) and _hero(loaded).needs.get_value(WATER) < 55.0,
-			"После загрузки восстановление применяется только один раз")
+		_step(game, 52)
+		_step(loaded, 52)
+		_check(_snapshot(loaded) == _snapshot(game) and _hero(loaded).needs.get_value(WATER) > 99.0
+			and _drink(loaded) == null, "Питьё до полного восстановления после загрузки совпадает с непрерывным")
 	for suffix: String in ["", ".bak", ".tmp", ".bak.tmp"]:
 		if FileAccess.file_exists(path + suffix):
 			DirAccess.remove_absolute(path + suffix)

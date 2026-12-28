@@ -32,7 +32,8 @@ func _test_route_and_cycle() -> void:
 		and game.targets() == PackedVector2Array([GatherSystem.cell_center(SOURCE)]), "Герой строит маршрут A* к источнику")
 	_check(game.actions.get_gather_text(game.hero.id) == "Движение к источнику"
 		and game.hero.inventory.is_empty() and game.stock(SOURCE) == 3.5, "Ресурс нельзя получить удалённо")
-	game.step(9)
+	var route_ticks := ceili((SOURCE.x - HOME.x) * MovementSystem.TILE_SIZE / game.movement.get_movement_speed(game.hero) / SimulationCore.TICK_INTERVAL)
+	game.step(route_ticks - 1)
 	_check(game.hero.position == GatherSystem.cell_center(SOURCE)
 		and game.actions.get_gather_text(game.hero.id) == "Сбор веток — 0%", "Сбор начинается при прибытии")
 	game.step(TICKS - 1)

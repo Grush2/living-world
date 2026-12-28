@@ -16,6 +16,7 @@ const NPC_SELECTION: Color = Color("#eeeeea")
 
 var nature: NatureSprites
 var early_preview: PreviewViewport
+var early_hero_preview: PreviewViewport
 var show_early_preview: bool = false
 var human_visual: HumanVisual
 var compact_rings: bool = false
@@ -27,6 +28,35 @@ var visible_sprite_count: int = 0
 var _selected_id: int = -1
 var _player_character_id: int = -1
 var _sprite_opacity: float = 0.0
+var _previous_positions: Dictionary[int, Vector2] = {}
+var _visual_segments: Dictionary[int, Vector2] = {}
+var _visual_fraction: float = 1.0
+
+
+func sample_simulation_positions() -> void:
+	var had_motion := not _visual_segments.is_empty()
+	_visual_segments.clear()
+	for character in registry.get_living_characters():
+		var before: Vector2 = _previous_positions.get(character.id, character.position)
+		if before != character.position:
+			_visual_segments[character.id] = character.position - before
+		_previous_positions[character.id] = character.position
+	if had_motion or not _visual_segments.is_empty():
+		queue_redraw()
+
+
+func set_visual_fraction(fraction: float) -> void:
+	if fraction != _visual_fraction and not _visual_segments.is_empty():
+		queue_redraw()
+	_visual_fraction = fraction
+
+
+func visual_segment(character_id: int) -> Vector2:
+	return _visual_segments.get(character_id, Vector2.ZERO)
+
+
+func visual_position(character: CharacterData) -> Vector2:
+	return character.position - visual_segment(character.id) * (1.0 - _visual_fraction)
 
 
 func set_human_visual(visual: HumanVisual) -> void:
@@ -90,7 +120,7 @@ func _draw() -> void:
 	var bounds := Rect2(view.position - footprint.end, view.size + footprint.size)
 	var visible: Array[CharacterData] = []
 	for character: CharacterData in registry.get_living_characters():
-		if bounds.has_point(character.position):
+		if bounds.has_point(visual_position(character)):
 			visible.append(character)
 	visible_character_count = visible.size()
 	visible_sprite_count = visible.size() if _sprite_opacity > 0.0 else 0
@@ -115,7 +145,7 @@ func _draw() -> void:
 		var ring: float = radius * 1.9
 		if _sprite_opacity > 0.0:
 			ring = lerpf(ring, human_visual.height() * 0.26, _sprite_opacity)
-		_draw_ring(selected.position, ring, Color.WHITE, outline_width)
+		_draw_ring(visual_position(selected), ring, Color.WHITE, outline_width)
 
 
 func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float, view: Rect2) -> void:
@@ -127,10 +157,10 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 	_draw_foot_shadows(characters)
 	var sprites_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
-		return a.id < b.id if a.position.y == b.position.y else a.position.y < b.position.y)
+		return a.id < b.id if visual_position(a).y == visual_position(b).y else visual_position(a).y < visual_position(b).y)
 	var tree_index: int = 0
 	for character: CharacterData in characters:
-		while tree_index < trees.size() and trees[tree_index].y <= character.position.y:
+		while tree_index < trees.size() and trees[tree_index].y <= visual_position(character).y:
 			nature.draw_tree(self, trees[tree_index])
 			tree_index += 1
 		_draw_character(character, radius, outline_width)
@@ -152,19 +182,22 @@ func _draw_character(character: CharacterData, radius: float, outline_width: flo
 			selection_color = NPC_SELECTION
 	if not ground_selection and _sprite_opacity > 0.0:
 		if character.id == _player_character_id:
-			_draw_ring(character.position, human_visual.height() * 0.20, Color(PLAYER_COLOR, _sprite_opacity), outline_width, 24)
-		human_visual.draw_body(self, character.position, _sprite_opacity)
+			_draw_ring(visual_position(character), human_visual.height() * 0.20, Color(PLAYER_COLOR, _sprite_opacity), outline_width, 24)
+		human_visual.draw_body(self, visual_position(character), _sprite_opacity)
 	if _sprite_opacity < 1.0:
 		_draw_character_marker(character, radius, outline_width, selection_color)
 	if ground_selection and _sprite_opacity > 0.0:
 		if selection_color.a > 0.0:
-			human_visual.draw_selection(self, character.position, Color(selection_color, _sprite_opacity * 0.9))
+			human_visual.draw_selection(self, visual_position(character), Color(selection_color, _sprite_opacity * 0.9))
 		if show_early_preview and is_instance_valid(early_preview):
 			var height: float = human_visual.height() * 1.4
-			var bounds := early_preview.map_bounds(character.position, height)
-			draw_texture_rect(early_preview.get_texture(), bounds, false, Color(1, 1, 1, _sprite_opacity))
+			var preview := early_preview
+			if character.id == _player_character_id and is_instance_valid(early_hero_preview):
+				preview = early_hero_preview
+			var bounds := preview.map_bounds(visual_position(character), height)
+			draw_texture_rect(preview.get_texture(), bounds, false, Color(1, 1, 1, _sprite_opacity))
 		else:
-			human_visual.draw_body(self, character.position, _sprite_opacity)
+			human_visual.draw_body(self, visual_position(character), _sprite_opacity)
 
 
 func _draw_character_marker(character: CharacterData, radius: float, outline_width: float, selection_color: Color) -> void:
@@ -173,13 +206,13 @@ func _draw_character_marker(character: CharacterData, radius: float, outline_wid
 	if selection_color.a > 0.0:
 		marker_color = selection_color
 	if human_visual != null:
-		human_visual.draw_marker(self, character.position, radius + outline_width, Color(OUTLINE_COLOR, marker_opacity))
-		human_visual.draw_marker(self, character.position, radius, Color(marker_color, marker_opacity))
+		human_visual.draw_marker(self, visual_position(character), radius + outline_width, Color(OUTLINE_COLOR, marker_opacity))
+		human_visual.draw_marker(self, visual_position(character), radius, Color(marker_color, marker_opacity))
 	else:
-		draw_circle(character.position, radius + outline_width, OUTLINE_COLOR)
-		draw_circle(character.position, radius, marker_color)
+		draw_circle(visual_position(character), radius + outline_width, OUTLINE_COLOR)
+		draw_circle(visual_position(character), radius, marker_color)
 	if not ground_selection and character.id == _player_character_id:
-		_draw_ring(character.position, radius * 1.45, Color(PLAYER_COLOR, marker_opacity), outline_width * 1.8)
+		_draw_ring(visual_position(character), radius * 1.45, Color(PLAYER_COLOR, marker_opacity), outline_width * 1.8)
 
 
 func _draw_ring(foot: Vector2, radius: float, color: Color, width: float, segments: int = 32) -> void:
@@ -195,7 +228,7 @@ func _draw_foot_shadows(characters: Array[CharacterData]) -> void:
 	if _sprite_opacity <= 0.0:
 		return
 	for character: CharacterData in characters:
-		human_visual.draw_shadow(self, character.position, _sprite_opacity)
+		human_visual.draw_shadow(self, visual_position(character), _sprite_opacity)
 
 
 func find_character_at(local_position: Vector2) -> CharacterData:
@@ -206,13 +239,13 @@ func find_character_at(local_position: Vector2) -> CharacterData:
 	var select_body: bool = human_visual != null and human_visual.opacity(get_screen_scale()) >= 0.5
 	var best_distance: float = get_selection_radius()
 	for character: CharacterData in registry.get_living_characters():
-		var distance: float = character.position.distance_to(local_position)
+		var distance: float = visual_position(character).distance_to(local_position)
 		if distance <= best_distance:
 			best_distance = distance
 			best_character = character
-		elif select_body and human_visual.sprite_rect(character.position).has_point(local_position):
-			if body_character == null or character.position.y > body_character.position.y or (
-				character.position.y == body_character.position.y and character.id > body_character.id
+		elif select_body and human_visual.sprite_rect(visual_position(character)).has_point(local_position):
+			if body_character == null or visual_position(character).y > visual_position(body_character).y or (
+				visual_position(character).y == visual_position(body_character).y and character.id > body_character.id
 			):
 				body_character = character
 	return best_character if best_character != null else body_character

@@ -204,6 +204,9 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 		error = RecoveryActionSystem.advance(pending.character, action, delta)
 	if error.is_empty() and action.phase != CharacterAction.Phase.COMPLETED:
 		return false
+	if error.is_empty() and not pending.autonomous_recovery and _needs_another_recovery_cycle(pending.character, action):
+		RecoveryActionSystem.start(pending.character, action)
+		return false
 	pending.recovery_action = null
 	pending.character.activity = CharacterData.Activity.IDLE
 	_advance_queue(character_id, pending)
@@ -212,6 +215,18 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 	if action.action_type == CharacterAction.ActionType.DRINK:
 		drink_finished.emit(character_id)
 	return true
+
+
+func _needs_another_recovery_cycle(character: CharacterData, action: CharacterAction) -> bool:
+	match action.action_type:
+		CharacterAction.ActionType.REST:
+			return character.needs.get_value(CharacterNeeds.Need.ENERGY) < 100.0
+		CharacterAction.ActionType.DRINK:
+			return character.needs.get_value(CharacterNeeds.Need.HYDRATION) < 100.0
+		CharacterAction.ActionType.EAT:
+			return character.needs.get_value(CharacterNeeds.Need.SATIETY) < 100.0 \
+				and character.inventory.get_amount(RecoveryActionSystem.FOOD) > 0.0
+	return false
 
 
 func _advance_drink(character: CharacterData, action: CharacterAction, delta: float) -> String:

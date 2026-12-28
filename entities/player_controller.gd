@@ -204,7 +204,7 @@ func _default_action(cell: Vector2i) -> int:
 
 func _request_primary(target: Vector2, append: bool) -> void:
 	var cell: Vector2i = _to_cell(target)
-	_request_action(_default_action(cell), cell, target, append)
+	_request_action(_default_action(cell), cell, append)
 
 
 func _preview_error(option: int, cell: Vector2i) -> String:
@@ -259,14 +259,14 @@ func _hover_hint_text(cell: Vector2i) -> String:
 	return label
 
 
-func _request_action(option: int, cell: Vector2i, target: Vector2, append: bool) -> void:
+func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 	var character: CharacterData = player_manager.get_controlled_character(player_id)
 	if character == null:
 		return
 	var command: SimulationCommand
 	match option:
 		MENU_MOVE:
-			command = MovementCommand.new(player_id, character.id, target, MovementCommand.CommandType.MOVE, append)
+			command = MovementCommand.new(player_id, character.id, GatherSystem.cell_center(cell), MovementCommand.CommandType.MOVE, append)
 		MENU_DRINK:
 			command = DrinkCommand.new(player_id, character.id, cell, append)
 		_:
@@ -390,7 +390,7 @@ func _on_menu_input(event: InputEvent) -> void:
 
 func _on_menu_selected(option: int) -> void:
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
-	_request_action(option, _menu_cell, GatherSystem.cell_center(_menu_cell), append)
+	_request_action(option, _menu_cell, append)
 
 
 func _stop_movement() -> void:

@@ -17,6 +17,18 @@ func _setup_early_character_preview() -> void:
 		push_warning("Не удалось открыть пробную 3D-модель: " + error_string(result))
 		return
 	character_renderer.early_preview = preview
+	if path != DEFAULT_PREVIEW_GLB:
+		return
+	var hero_preview := PreviewViewport.new()
+	character_renderer.add_child(hero_preview)
+	result = hero_preview.load_model(path)
+	if result == OK:
+		result = hero_preview.load_locomotion(path.get_base_dir().path_join("Library.glb"))
+	if result != OK:
+		hero_preview.queue_free()
+		push_warning("Не удалось подключить ожидание и ходьбу: " + error_string(result))
+		return
+	character_renderer.early_hero_preview = hero_preview
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -359,6 +371,7 @@ func _attach_game_view() -> void:
 	character_renderer.z_index = 1
 
 	character_renderer.setup(character_registry)
+	character_renderer.sample_simulation_positions()
 	character_renderer.set_human_visual(_human_visual)
 	character_renderer.ground_selection = true
 	_setup_early_character_preview()
@@ -520,9 +533,32 @@ func _print_resource_statistics() -> void:
 func _process(delta: float) -> void:
 	if simulation != null:
 		simulation.update(delta)
+		if is_instance_valid(character_renderer):
+			character_renderer.set_visual_fraction(simulation.get_visual_tick_fraction())
+		_update_early_hero()
+
+
+func _update_early_hero() -> void:
+	if not is_instance_valid(character_renderer) or not is_instance_valid(character_renderer.early_hero_preview):
+		return
+	var hero := player_manager.get_controlled_character(local_player.id)
+	if hero == null:
+		return
+	var direction := character_renderer.visual_segment(hero.id)
+	var moving := not direction.is_zero_approx()
+	var speed := 0.0 if simulation.is_paused() else simulation.get_speed()
+	if moving:
+		var map_speed := direction.length() / SimulationCore.TICK_INTERVAL
+		speed *= character_renderer.early_hero_preview.walk_playback_ratio(
+			direction, map_speed, _human_visual.height() * 1.4
+		)
+	character_renderer.early_hero_preview.update_locomotion(
+		character_renderer.show_early_preview, moving, direction, speed
+	)
 
 
 func _on_tick_completed(tick: int) -> void:
+	character_renderer.sample_simulation_positions()
 	if tick % 10 == 0:
 		character_renderer.queue_redraw()
 	if tick % 100 == 0:

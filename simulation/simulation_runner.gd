@@ -84,6 +84,10 @@ func get_current_tick() -> int:
 	return _clock.current_tick
 
 
+func get_visual_tick_fraction() -> float:
+	return clampf(_clock._accumulator / SimulationCore.TICK_INTERVAL, 0.0, 1.0)
+
+
 func _run_tick(tick: int) -> void:
 	_update_resources(tick)
 	# Отделяем пакет до выполнения команд. Новые заявки попадут в следующий тик.

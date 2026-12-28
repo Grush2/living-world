@@ -175,8 +175,11 @@ func _zoom_at(
 	if is_equal_approx(old_scale, new_scale):
 		return
 
-	_following = false
-
+	if _following:
+		var character := player_manager.get_controlled_character(player_id)
+		if character != null and character.is_alive:
+			_apply_view(new_scale, calculate_center_offset(_follow_position(character), _viewport_size, new_scale))
+			return
 	var new_offset: Vector2 = calculate_zoom_offset(
 		world_renderer.position,
 		anchor,
@@ -267,7 +270,7 @@ func _update_follow() -> void:
 		return
 
 	var new_offset: Vector2 = calculate_center_offset(
-		character.position,
+		_follow_position(character),
 		_viewport_size,
 		world_renderer.scale.x
 	)
@@ -276,6 +279,12 @@ func _update_follow() -> void:
 		world_renderer.scale.x,
 		new_offset
 	)
+
+
+func _follow_position(character: CharacterData) -> Vector2:
+	if is_instance_valid(character_renderer):
+		return character_renderer.visual_position(character)
+	return character.position
 
 
 # Обрабатываем изменение размера окна.
