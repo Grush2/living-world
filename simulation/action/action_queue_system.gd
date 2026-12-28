@@ -8,8 +8,12 @@ signal drink_finished(character_id: int)
 
 const MAX_ACTIONS: int = 32
 const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
+const ItemSystem = preload("res://simulation/characters/item_system.gd")
+const ItemCommand = preload("res://simulation/commands/item_command.gd")
+signal transfer_finished(character_id: int, recipient_id: int)
 
 var movement_system: MovementSystem
+var item_system: ItemSystem
 var gathering: GatherSystem
 var drinking: DrinkSystem
 var _pending: Dictionary[int, PendingQueue] = {}
@@ -20,6 +24,7 @@ class PendingQueue:
 	var expected_target: Vector2
 	var gather_action: CharacterAction
 	var recovery_action: CharacterAction
+	var transfer: ItemCommand
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -44,6 +49,96 @@ func replace_target(character: CharacterData, target: Vector2) -> bool:
 	_discard(character.id)
 	queue_changed.emit(character.id)
 	return true
+
+
+func submit_transfer(actor: CharacterData, command: ItemCommand) -> String:
+	var recipient := movement_system.registry.get_character(command.recipient_id)
+	var error := _validate_transfer(actor, recipient, command)
+	if not error.is_empty():
+		return error
+	if _within_transfer_reach(actor.position, recipient.position):
+		error = _deliver(actor, recipient, command)
+		if error.is_empty():
+			cancel(actor.id)
+		return error
+	var pending := PendingQueue.new(actor, actor.position)
+	pending.transfer = command
+	if not _route_to_recipient(pending, recipient):
+		return "Нет маршрута к получателю"
+	_discard(actor.id)
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return ""
+
+
+func _validate_transfer(actor: CharacterData, recipient: CharacterData, command: ItemCommand) -> String:
+	if recipient == null or not recipient.is_alive or actor.id == recipient.id:
+		return "Получатель недоступен"
+	if command.resource_type != -1:
+		if not actor.inventory.has_amount(command.resource_type, command.amount):
+			return "Не хватает ресурса для передачи"
+	else:
+		var item := item_system.get_item(command.item_id)
+		if item == null or item.owner_id != actor.id:
+			return "Предмет отсутствует у персонажа"
+	return ""
+
+
+func _deliver(actor: CharacterData, recipient: CharacterData, command: ItemCommand) -> String:
+	var error := ""
+	if command.resource_type == -1:
+		error = item_system.apply(actor, command.item_id, ItemSystem.Action.TRANSFER, recipient)
+	elif not actor.inventory.transfer_to(recipient.inventory, command.resource_type, command.amount):
+		error = "Не удалось передать ресурс"
+	if error.is_empty():
+		transfer_finished.emit(actor.id, recipient.id)
+	return error
+
+
+func _within_transfer_reach(origin: Vector2, target: Vector2) -> bool:
+	var distance := origin.distance_to(target)
+	if distance > ItemSystem.TRANSFER_DISTANCE:
+		return false
+	var steps := maxi(1, ceili(distance / MovementSystem.MAX_MOVEMENT_STEP))
+	var previous := origin
+	for index in range(1, steps + 1):
+		var point := origin.lerp(target, float(index) / steps)
+		if not movement_system._is_step_walkable(previous, point):
+			return false
+		previous = point
+	return true
+
+
+func _route_to_recipient(pending: PendingQueue, recipient: CharacterData) -> bool:
+	var cell := recipient.get_cell(MovementSystem.TILE_SIZE)
+	for offset: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN,
+		Vector2i(-1, -1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(1, 1)]:
+		var target := GatherSystem.cell_center(cell + offset)
+		if not movement_system.is_position_walkable(target) or not _within_transfer_reach(target, recipient.position):
+			continue
+		if movement_system.set_target(pending.character.id, target):
+			pending.expected_target = target
+			return true
+	return false
+
+
+func _advance_transfer(id: int, pending: PendingQueue) -> void:
+	var recipient := movement_system.registry.get_character(pending.transfer.recipient_id)
+	var error := _validate_transfer(pending.character, recipient, pending.transfer)
+	if error.is_empty():
+		if _within_transfer_reach(pending.character.position, recipient.position):
+			error = _deliver(pending.character, recipient, pending.transfer)
+		else:
+			if movement_system.is_moving(id) and _within_transfer_reach(pending.expected_target, recipient.position):
+				return
+			if _route_to_recipient(pending, recipient):
+				return
+			error = "Нет маршрута к получателю"
+	movement_system.stop_character(id)
+	pending.transfer = null
+	_advance_queue(id, pending)
+	if not error.is_empty():
+		action_failed.emit(id, error)
 
 
 func append_target(character: CharacterData, target: Vector2) -> bool:
@@ -293,7 +388,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null
+	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -332,6 +427,9 @@ func get_gather_text(character_id: int) -> String:
 
 
 func get_activity_text(character_id: int) -> String:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending != null and pending.transfer != null:
+		return "Идёт передавать предметы"
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
 		if recovery.action_type == CharacterAction.ActionType.DRINK:
@@ -352,6 +450,9 @@ func update() -> void:
 			continue
 		if not pending.character.is_alive:
 			cancel(character_id)
+			continue
+		if pending.transfer != null:
+			_advance_transfer(character_id, pending)
 			continue
 		if pending.recovery_action != null:
 			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:
@@ -416,6 +517,7 @@ func _on_movement_blocked(character_id: int) -> void:
 	var was_gathering: bool = pending != null and pending.gather_action != null
 	var was_drinking: bool = (pending != null and pending.recovery_action != null
 		and pending.recovery_action.action_type == CharacterAction.ActionType.DRINK)
+	var was_transferring := pending != null and pending.transfer != null
 	_discard(character_id)
 	if was_gathering:
 		var error: String = "Маршрут к источнику заблокирован"
@@ -424,4 +526,6 @@ func _on_movement_blocked(character_id: int) -> void:
 	elif was_drinking:
 		action_failed.emit(character_id, "Маршрут к воде заблокирован")
 		drink_finished.emit(character_id)
+	elif was_transferring:
+		action_failed.emit(character_id, "Маршрут к получателю заблокирован")
 	queue_changed.emit(character_id)

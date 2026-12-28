@@ -26,7 +26,7 @@ func run() -> bool:
 		and not _send(game, game.local_player.id + 1, other.id, id, ItemSystem.Action.EQUIP),
 		"Команды за чужого персонажа и с чужим рубилом отклоняются")
 	other.position = hero.position + Vector2(2.0 * MovementSystem.TILE_SIZE, 0)
-	_check(not _send(game, game.local_player.id, hero.id, id, ItemSystem.Action.TRANSFER, other.id)
+	_check(not system.apply(hero, id, ItemSystem.Action.TRANSFER, other).is_empty()
 		and system.equipped_id(hero.id) == id, "Неудачная передача на расстоянии сохраняет предмет и хват")
 	other.position = hero.position + Vector2.ONE
 	game.runner.enqueue_command(ItemCommand.new(game.local_player.id, hero.id, id, ItemSystem.Action.TRANSFER, other.id))
@@ -67,7 +67,56 @@ func run() -> bool:
 	_check(old != null and old.commands.items.item_ids(hero.id).is_empty()
 		and old.registry.get_character(hero.id).inventory.get_contents() == hero.inventory.get_contents(),
 		"Старое сохранение загружается с прежним сырьём и без экземпляров")
+	_test_transfer_approach()
 	return failed == 0
+
+
+func _test_transfer_approach() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var other := game.players.get_controlled_character(game.local_player.id + 1)
+	var stone := ResourceData.ResourceType.STONE
+	other.position = GatherSystem.cell_center(Vector2i(12, 1))
+	hero.inventory.add(stone, 2.5)
+	var command := ItemCommand.new(game.local_player.id, hero.id, -1, ItemSystem.Action.TRANSFER, other.id)
+	command.resource_type = stone
+	command.amount = 0.75
+	game.runner.enqueue_command(command)
+	command.amount = 100.0
+	game.runner.update(SimulationCore.TICK_INTERVAL)
+	_check(game.movement.is_moving(hero.id) and hero.inventory.get_amount(stone) == 2.5
+		and other.inventory.get_amount(stone) == 0.0, "Дальняя передача запускает подход без списания")
+	var codec := SimulationSnapshot.new()
+	var loaded := codec.restore(JSON.parse_string(JSON.stringify(codec.capture(game))))
+	_check(loaded != null, "Передача в пути загружается: " + codec.error)
+	if loaded == null:
+		return
+	var moved := GatherSystem.cell_center(Vector2i(12, 9))
+	other.position = moved
+	loaded.registry.get_character(other.id).position = moved
+	for tick in range(160):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+		loaded.runner.update(SimulationCore.TICK_INTERVAL)
+		if game.commands.action_queue.get_action_count(hero.id) == 0:
+			break
+	var loaded_hero := loaded.registry.get_character(hero.id)
+	var loaded_other := loaded.registry.get_character(other.id)
+	_check(hero.inventory.get_amount(stone) == 1.75 and other.inventory.get_amount(stone) == 0.75
+		and loaded_hero.inventory.get_amount(stone) == 1.75 and loaded_other.inventory.get_amount(stone) == 0.75
+		and hero.position.distance_to(moved) <= ItemSystem.TRANSFER_DISTANCE,
+		"Смена позиции получателя и загрузка сохраняют одну точную дробную передачу")
+	command.amount = 1.0
+	other.position = GatherSystem.cell_center(Vector2i(2, 1))
+	_check(game.commands.execute(command), "Можно начать новый подход")
+	game.commands.action_queue.cancel(hero.id)
+	for tick in range(8):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	_check(hero.inventory.get_amount(stone) == 1.75 and other.inventory.get_amount(stone) == 0.75,
+		"Отмена подхода сохраняет обе стороны")
+	for y in range(game.world.height):
+		game.movement.navigation._grid.set_point_solid(Vector2i(7, y), true)
+	_check(not game.commands.execute(command) and hero.inventory.get_amount(stone) == 1.75,
+		"При недоступном маршруте ресурсы остаются у отправителя")
 
 
 func _send(game: SavedSimulation, player: int, actor: int, id: int, action: int, recipient: int = -1) -> bool:

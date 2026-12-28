@@ -11,6 +11,9 @@ var player_id: int = -1
 const ContextInputTrace = preload("res://entities/context_input_trace.gd")
 var context_trace: ContextInputTrace
 var _cell_menu: PopupMenu
+var _transfer_target_id: int = -1
+var _choosing_transfer_item: bool = false
+var item_system: CommandProcessor.ItemSystem
 var _menu_cell: Vector2i
 var _menu_append: bool
 var _menu_anchor: Vector2
@@ -133,6 +136,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _cell_menu.visible:
 		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		if _open_character_menu(event.position):
+			get_viewport().set_input_as_handled()
+			return
 	if follow_controls and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_request_primary(make_canvas_position_local(event.position), event.shift_pressed)
@@ -318,6 +325,9 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 
 
 func _open_cell_menu(screen_position: Vector2, append: bool) -> void:
+	_transfer_target_id = -1
+	_choosing_transfer_item = false
+	_cell_menu.hide_on_item_selection = true
 	var gathering: GatherSystem = action_queue.gathering
 	_menu_cell = _to_cell(make_canvas_position_local(screen_position))
 	if context_trace != null:
@@ -342,6 +352,62 @@ func _open_cell_menu(screen_position: Vector2, append: bool) -> void:
 			GatherSystem.ACTION_NAMES[resource_type], String.num_scientific(amount)
 		], resource_type)
 	_cell_menu.add_separator("Маршрут проверится после выбора")
+	_show_context_menu(screen_position)
+
+
+func _open_character_menu(screen_position: Vector2) -> bool:
+	if item_system == null or character_renderer == null:
+		return false
+	var target := character_renderer.find_character_at(character_renderer.make_canvas_position_local(screen_position))
+	var actor := player_manager.get_controlled_character(player_id)
+	if actor == null or target == null or actor.id == target.id:
+		return false
+	_transfer_target_id = target.id
+	_choosing_transfer_item = false
+	_cell_menu.hide_on_item_selection = false
+	_cell_menu.clear()
+	_cell_menu.add_separator(target.get_full_name())
+	var label := "Передать"
+	if item_system.item_ids(actor.id).is_empty() and actor.inventory.is_empty():
+		label += " · нет предметов"
+	_cell_menu.add_item(label)
+	_cell_menu.set_item_disabled(_cell_menu.item_count - 1, label != "Передать")
+	_show_context_menu(screen_position)
+	return true
+
+
+func _open_transfer_items(target_id: int) -> void:
+	var actor := player_manager.get_controlled_character(player_id)
+	var target := player_manager.registry.get_character(target_id)
+	if _transfer_target_id != target_id or actor == null or target == null or not target.is_alive:
+		return
+	_choosing_transfer_item = true
+	_cell_menu.clear()
+	_cell_menu.add_separator("Передать · " + target.get_full_name())
+	for id: int in item_system.item_ids(actor.id):
+		var item := item_system.get_item(id)
+		_cell_menu.add_item("Рубило №%d · кач. %d%% · сост. %d%%" % [id, item.quality, item.condition])
+		_cell_menu.set_item_metadata(_cell_menu.item_count - 1, id)
+	var contents := actor.inventory.get_contents()
+	var resources := contents.keys()
+	resources.sort()
+	for resource: int in resources:
+		var amount: float = contents[resource]
+		if amount > 1.0:
+			_add_resource_transfer(resource, 1.0, "1 ед.")
+		_add_resource_transfer(resource, amount, "%s ед. · весь запас" % String.num_scientific(amount))
+	if _cell_menu.item_count == 1:
+		_cell_menu.add_separator("Нет предметов")
+	_cell_menu.reset_size()
+	_place_menu()
+
+
+func _add_resource_transfer(resource: int, amount: float, description: String) -> void:
+	_cell_menu.add_item(ResourceData.RESOURCE_NAMES[resource] + " · " + description)
+	_cell_menu.set_item_metadata(_cell_menu.item_count - 1, [resource, amount])
+
+
+func _show_context_menu(screen_position: Vector2) -> void:
 	_menu_anchor = screen_position
 	_cell_menu.reset_size()
 	_cell_menu.position = _clamped_menu_position()
@@ -429,6 +495,22 @@ func _on_menu_input(event: InputEvent) -> void:
 
 
 func _on_menu_selected(option: int) -> void:
+	if _transfer_target_id >= 0:
+		if not _choosing_transfer_item:
+			_open_transfer_items.call_deferred(_transfer_target_id)
+		else:
+			var actor := player_manager.get_controlled_character(player_id)
+			var index := _cell_menu.get_item_index(option)
+			if actor != null and index > 0:
+				var choice: Variant = _cell_menu.get_item_metadata(index)
+				var command := CommandProcessor.ItemCommand.new(player_id, actor.id,
+					-1 if choice is Array else int(choice), CommandProcessor.ItemSystem.Action.TRANSFER, _transfer_target_id)
+				if choice is Array:
+					command.resource_type = choice[0]
+					command.amount = choice[1]
+				simulation.enqueue_command(command)
+			_cell_menu.hide()
+		return
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
 	if _preview_error(option, _menu_cell).is_empty():
 		_last_context_action = option

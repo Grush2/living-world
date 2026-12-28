@@ -314,6 +314,7 @@ func _create_player_controller() -> void:
 	world_renderer.add_child(player_controller)
 
 	player_controller.z_index = 2
+	player_controller.item_system = command_processor.items
 
 	player_controller.setup(
 		player_manager,

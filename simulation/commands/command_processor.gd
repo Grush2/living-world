@@ -23,6 +23,7 @@ func _init(
 	if resources != null:
 		gathering = GatherSystem.new(resources, movement_system)
 	action_queue = ActionQueueSystem.new(movement_system, gathering)
+	action_queue.item_system = items
 
 
 func execute(command: SimulationCommand) -> bool:
@@ -67,8 +68,10 @@ func execute(command: SimulationCommand) -> bool:
 		return last_error.is_empty()
 
 	if command is ItemCommand:
-		last_error = items.apply(character, command.item_id, command.action,
-			player_manager.registry.get_character(command.recipient_id))
+		if command.action == ItemSystem.Action.TRANSFER:
+			last_error = action_queue.submit_transfer(character, command)
+		else:
+			last_error = items.apply(character, command.item_id, command.action)
 		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"

@@ -27,7 +27,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "recovery", "kind": command.action_type, "append": command.append_to_queue})
 		elif command is ItemCommand:
 			record.merge({"type": "item", "kind": command.action, "item": str(command.item_id),
-				"recipient": str(command.recipient_id), "append": false})
+				"recipient": str(command.recipient_id), "append": false,
+				"resource": command.resource_type, "amount": command.amount})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -54,6 +55,11 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.append({"actor": str(id), "target": pair(pending.expected_target), "waiting": waiting,
 			"gather": null if pending.gather_action == null else _save_action(pending.gather_action),
 			"recovery": null if pending.recovery_action == null else _save_action(pending.recovery_action),
+			"transfer": null if pending.transfer == null else {
+				"player": str(pending.transfer.player_id),
+				"item": str(pending.transfer.item_id), "recipient": str(pending.transfer.recipient_id),
+				"resource": pending.transfer.resource_type, "amount": pending.transfer.amount,
+			},
 			"autonomous_recovery": pending.autonomous_recovery})
 
 	var npc: NpcBehaviorSystem = game.behavior
@@ -248,7 +254,16 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 					reject("queue: некорректное состояние удовлетворения потребности")
 			if pending.autonomous_recovery and (pending.recovery_action == null or not pending.actions.is_empty()):
 				reject("queue: некорректное автономное действие")
-		if pending.gather_action == null and pending.recovery_action == null and pending.actions.is_empty():
+		if _version >= 6 and raw.get("transfer") != null:
+			var transfer := object(raw.get("transfer"), "queue.transfer")
+			var player := identifier(transfer.get("player"), "queue.transfer.player")
+			pending.transfer = _restore_item_command(transfer, player, id, ItemSystem.Action.TRANSFER)
+			if (pending.gather_action != null or pending.recovery_action != null
+				or not game.movement.is_moving(id) or game.players.get_character_owner(id) != player
+				or game.registry.get_character(pending.transfer.recipient_id) == null
+				or pending.transfer.recipient_id == id):
+				reject("queue.transfer: несовместимое действие или получатель")
+		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -376,9 +391,7 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					reject("command.type")
 					return
 				var kind := small_int(raw.get("kind"), "command.kind", ItemSystem.Action.EQUIP, ItemSystem.Action.TRANSFER)
-				var id := identifier(raw.get("item"), "command.item")
-				var recipient := identifier(raw.get("recipient"), "command.recipient", true)
-				command = ItemCommand.new(player, actor, id, kind, recipient)
+				command = _restore_item_command(raw, player, actor, kind)
 			_:
 				reject("command.type")
 				return
@@ -386,6 +399,22 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 			return
 		game.runner._pending.append(SimulationRunner.PendingCommand.new(sequence, command))
 		previous = sequence
+
+
+func _restore_item_command(raw: Dictionary, player: int, actor: int, kind: int) -> ItemCommand:
+	var resource := -1
+	var amount := 0.0
+	if _version >= 6:
+		resource = small_int(raw.get("resource"), "command.resource", -1, ResourceData.RESOURCE_COUNT - 1)
+		amount = number(raw.get("amount"), "command.amount")
+	var id := identifier(raw.get("item"), "command.item", resource != -1)
+	var recipient := identifier(raw.get("recipient"), "command.recipient", kind != ItemSystem.Action.TRANSFER)
+	var command := ItemCommand.new(player, actor, id, kind, recipient)
+	command.resource_type = resource
+	command.amount = amount
+	if resource != -1 and (kind != ItemSystem.Action.TRANSFER or id != -1 or amount <= 0.0):
+		reject("command: некорректная передача ресурса")
+	return command
 
 
 func _actor(raw: Variant, game: SavedSimulation, alive: bool = true) -> int:
