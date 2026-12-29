@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+	game.world_seed = 42
 	root.add_child(game)
 	game.set_process(false)
 	game.npc_behavior_system.trace_actions = false
@@ -36,6 +37,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var scroll: ScrollContainer = game.character_inspector._scroll
+	_key(KEY_HOME)
 	var scale_before: Vector2 = game.world_renderer.scale
 	for count in range(5):
 		_mouse(scroll.get_global_rect().get_center(), MOUSE_BUTTON_WHEEL_DOWN)
@@ -80,6 +82,7 @@ func _run() -> void:
 		runner.update(SimulationCore.TICK_INTERVAL)
 		_check(not game.movement_system.is_moving(hero.id), "S отменяет движение")
 
+	_key(KEY_F2)
 	await _check_water_ui(game, hero)
 	_check_resource_inspector(game, hero)
 
@@ -118,7 +121,7 @@ func _run() -> void:
 	await process_frame
 	_check(game.simulation != runner and game.simulation.is_paused() and game.simulation.get_speed() == 5.0
 		and game.simulation.get_current_tick() == saved_tick, "Загрузка сохраняет паузу, скорость и тик")
-	_check(game.simulation._pending.size() == pending_count and game.simulation._pending[0].command is MovementCommand,
+	_check(pending_count == 1 and game.simulation._pending.size() == pending_count and game.simulation._pending[0].command is MovementCommand,
 		"Загрузка восстанавливает команду ПКМ из очереди")
 	_key(KEY_F4)
 	_check(game.needs_inspector._panel.visible and game.player_controller.simulation == game.simulation,
@@ -393,7 +396,9 @@ func _walkable_screen_target(game: Node2D, hero: CharacterData) -> Vector2:
 		for x in range(390, 750, 20):
 			var screen := Vector2(x, y)
 			var point: Vector2 = game.player_controller.make_canvas_position_local(screen)
-			if point.distance_to(hero.position) > MovementSystem.TILE_SIZE and not 					game.movement_system.navigation.find_path(hero.position, point).is_empty():
+			if game.character_renderer.find_character_at(point) != null:
+				continue
+			if point.distance_to(hero.position) > MovementSystem.TILE_SIZE and not game.movement_system.navigation.find_path(hero.position, point).is_empty():
 				return screen
 	return Vector2.ZERO
 

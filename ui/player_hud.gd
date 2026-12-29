@@ -53,7 +53,7 @@ func _ready() -> void:
 
 	_panel.offset_left = -190.0
 	_panel.offset_right = 190.0
-	_panel.offset_top = -249.0
+	_panel.offset_top = -264.0
 	_panel.offset_bottom = -12.0
 
 	_panel.mouse_filter = (

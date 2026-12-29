@@ -469,6 +469,19 @@ func _test_scheduler_and_time() -> void:
 	for npc in game.npcs:
 		resting += int(npc.activity == CharacterData.Activity.SLEEPING)
 	_check(resting == 100, "Круговой бюджет обслуживает всех 100 готовых NPC за один обход")
+	var crowd := FoodFixture.new(1000)
+	for npc in crowd.npcs:
+		npc.needs.set_value(CharacterNeeds.Need.ENERGY, 5.0)
+	crowd.step()
+	resting = 0
+	for npc in crowd.npcs:
+		resting += int(npc.activity == CharacterData.Activity.SLEEPING)
+	_check(resting > 0 and resting <= 30, "Нагрузка первого тика ограничена при одновременной усталости тысячи NPC")
+	crowd.step(34)
+	resting = 0
+	for npc in crowd.npcs:
+		resting += int(npc.activity == CharacterData.Activity.SLEEPING)
+	_check(resting == 1000, "Все 1000 уставших NPC получили решение за 35 тиков")
 
 	var normal := FoodFixture.new(2)
 	var fast := FoodFixture.new(2)

@@ -66,6 +66,7 @@ func _ready() -> void:
 	_panel.add_child(margin)
 
 	_label = Label.new()
+	_label.add_theme_constant_override("line_spacing", 0)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	_label.add_theme_font_size_override(
@@ -200,3 +201,4 @@ func _show_cell(x: int, y: int) -> void:
 	var description: String = "\n".join(lines)
 	if _label.text != description:
 		_label.text = description
+		_panel.reset_size()

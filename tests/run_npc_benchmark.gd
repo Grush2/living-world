@@ -97,7 +97,7 @@ func _initialize() -> void:
 	samples.resize(measured_updates)
 	_behavior.collect_samples = true
 	_simulation.measure_regrowth = true
-	_simulation.measure_individual_ticks = speed > 1
+	_simulation.measure_individual_ticks = speed > 1 or mode == "settler"
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
 	var initial_failed_routes: int = _movement.failed_requests
@@ -160,6 +160,7 @@ func _initialize() -> void:
 		"settler_sites": _behavior.action_queue.construction.sites.size(),
 		"dry": mode == "dry",
 		"npc_gather_failures": _behavior.gather_failures,
+		"npc_gather_failure_reasons": _behavior.failure_reasons,
 		"npc_gather_duration_seconds": _statistics(_behavior.gather_durations),
 		"regrowth_ms_per_tick": _statistics(_simulation.regrowth_samples),
 		"regrowth_ms_active_batch": _statistics(_simulation.regrowth_batches),
@@ -480,6 +481,7 @@ class ObservedBehavior extends NpcBehaviorSystem:
 	var gather_durations := PackedFloat64Array()
 	var gather_successes: int = 0
 	var gather_failures: int = 0
+	var failure_reasons: Dictionary[String, int] = {}
 	var drink_started: int = 0
 	var food_consumed: float = 0.0
 	var _scan: int = 0
@@ -531,6 +533,7 @@ class ObservedBehavior extends NpcBehaviorSystem:
 					gather_successes += 1
 				else:
 					gather_failures += 1
+					failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
 				gather_durations.append((_scan - _gather_started[character_id]) * SimulationCore.TICK_INTERVAL)
 			_gather_started.erase(character_id)
 		super._on_gather_finished(character_id, reason)

@@ -4,6 +4,8 @@ extends RefCounted
 const DECISIONS_PER_TICK: int = 2
 const EXTRA_DECISION_INTERVAL: int = 2
 const MAX_CANDIDATES_PER_TICK: int = 64
+const RESIDENTS_PER_DECISION: int = 35
+const MAX_DECISIONS_PER_TICK: int = 30
 const SEARCH_RADIUS: int = 4
 const MAX_FOOD_ROUTE_ATTEMPTS: int = 4
 const FOOD_RETRY_DELAY: float = 2.0
@@ -116,6 +118,9 @@ func can_schedule(character: CharacterData) -> bool:
 func _schedule_decisions() -> void:
 	_decision_tick = (_decision_tick + 1) % EXTRA_DECISION_INTERVAL
 	var budget: int = DECISIONS_PER_TICK + int(_decision_tick == 0)
+	# Размер очереди зависит от населения, но не от FPS и положения камеры.
+	var population_budget := ceili(float(character_registry.get_count()) / RESIDENTS_PER_DECISION)
+	budget = clampi(population_budget, budget, MAX_DECISIONS_PER_TICK)
 	_run_decisions(budget, MAX_CANDIDATES_PER_TICK)
 
 
