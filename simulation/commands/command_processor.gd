@@ -3,6 +3,7 @@ extends RefCounted
 
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 var items := ItemSystem.new()
 
 var player_manager: PlayerManager
@@ -72,6 +73,10 @@ func execute(command: SimulationCommand) -> bool:
 			last_error = action_queue.submit_transfer(character, command)
 		else:
 			last_error = items.apply(character, command.item_id, command.action)
+		return last_error.is_empty()
+
+	if command is CraftCommand:
+		last_error = action_queue.submit_craft(character)
 		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"

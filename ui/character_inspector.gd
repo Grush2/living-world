@@ -54,6 +54,7 @@ func setup_items(commands: CommandProcessor, simulation: SimulationRunner) -> vo
 	item_panel = ItemInventoryPanel.new()
 	item_panel.system = commands.items
 	item_panel.runner = simulation
+	item_panel.actions = commands.action_queue
 	item_panel.player_id = player_id
 	_inventory_label.get_parent().add_child(item_panel)
 	_inventory_label.get_parent().move_child(item_panel, _inventory_label.get_index() + 1)

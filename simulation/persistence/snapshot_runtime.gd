@@ -3,6 +3,7 @@ extends SnapshotReader
 
 const MAX_COMMANDS: int = 100000
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 var _version: int
 
@@ -29,6 +30,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "item", "kind": command.action, "item": str(command.item_id),
 				"recipient": str(command.recipient_id), "append": false,
 				"resource": command.resource_type, "amount": command.amount})
+		elif command is CraftCommand:
+			record.merge({"type": "craft_chopper", "append": false})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -61,6 +64,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 				"resource": pending.transfer.resource_type, "amount": pending.transfer.amount,
 			},
 			"autonomous_recovery": pending.autonomous_recovery})
+		queues.back()["craft_ticks_left"] = pending.craft_ticks_left
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -263,7 +267,14 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				or game.registry.get_character(pending.transfer.recipient_id) == null
 				or pending.transfer.recipient_id == id):
 				reject("queue.transfer: несовместимое действие или получатель")
-		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.actions.is_empty():
+		if _version >= 7:
+			pending.craft_ticks_left = small_int(raw.get("craft_ticks_left"), "queue.craft_ticks_left", 0, ActionQueueSystem.CRAFT_TICKS)
+			if pending.craft_ticks_left > 0 and (
+				pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
+				or pending.autonomous_recovery or game.movement.is_moving(id) or expected != pending.character.position
+			):
+				reject("queue.craft_ticks_left: несовместимое действие или позиция")
+		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -392,6 +403,11 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					return
 				var kind := small_int(raw.get("kind"), "command.kind", ItemSystem.Action.EQUIP, ItemSystem.Action.TRANSFER)
 				command = _restore_item_command(raw, player, actor, kind)
+			"craft_chopper":
+				if _version < 7 or append:
+					reject("command.type")
+					return
+				command = CraftCommand.new(player, actor)
 			_:
 				reject("command.type")
 				return

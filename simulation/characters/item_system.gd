@@ -29,13 +29,17 @@ var _equipped: Dictionary[int, int] = {}
 
 
 func create_stone_chopper(owner: CharacterData, quality: int, condition: int = 100) -> int:
-	if owner == null or not owner.is_alive or next_id >= MAX_ID:
+	if owner == null or not owner.is_alive or not can_create_item():
 		return -1
 	var item := Item.new(next_id, owner.id, quality, condition)
 	if not restore_item(item, false):
 		return -1
 	next_id += 1
 	return item.id
+
+
+func can_create_item() -> bool:
+	return next_id > 0 and next_id < MAX_ID and _items.size() < MAX_ITEMS and not _items.has(next_id)
 
 
 func restore_item(item: Item, equipped: bool) -> bool:

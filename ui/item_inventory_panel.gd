@@ -2,9 +2,11 @@ extends VBoxContainer
 
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 
 var system: ItemSystem
 var runner: SimulationRunner
+var actions: ActionQueueSystem
 var player_id: int
 var _actor: CharacterData
 var _may_manage: bool
@@ -14,16 +16,22 @@ var _hand := Label.new()
 var _items := OptionButton.new()
 var _equip := Button.new()
 var _result := Label.new()
+var _craft := Button.new()
+var _recipe := Label.new()
 
 
 func _ready() -> void:
 	_hand.text = "Правая рука пуста"
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for control in [_hand, _items, _equip, _result]:
+	_craft.text = "Изготовить каменное рубило"
+	_recipe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for control in [_hand, _items, _equip, _recipe, _craft, _result]:
 		add_child(control)
 	_equip.pressed.connect(_change_hand)
+	_craft.pressed.connect(_start_craft)
 	_items.item_selected.connect(func(_index: int) -> void: _update_buttons())
 	runner.command_resolved.connect(_on_result)
+	actions.craft_finished.connect(_on_craft_finished)
 
 
 func show_actor(actor: CharacterData, may_manage: bool) -> void:
@@ -52,6 +60,28 @@ func _update_buttons() -> void:
 	_equip.visible = _may_manage and _items.visible
 	_equip.text = "Убрать из руки" if _is_in_hand() else "Взять в правую руку"
 	_equip.disabled = _request >= 0
+	_recipe.visible = _may_manage
+	_craft.visible = _may_manage
+	if not _may_manage:
+		return
+	var available := _actor.inventory.has_amount(ResourceData.ResourceType.STONE, ActionQueueSystem.CHOPPER_STONE)
+	_recipe.text = "Рубило · %s ед. камня · %s игр. с · качество %d%%" % [
+		str(ActionQueueSystem.CHOPPER_STONE).trim_suffix(".0"),
+		str(ActionQueueSystem.CRAFT_TICKS * SimulationCore.TICK_INTERVAL).trim_suffix(".0"),
+		ActionQueueSystem.CHOPPER_QUALITY]
+	_recipe.text += "\nКачество задано рецептом." if available else "\nНе хватает камня."
+	var pending: ActionQueueSystem.PendingQueue = actions._pending.get(_actor.id)
+	var crafting := pending != null and pending.craft_ticks_left > 0
+	_craft.text = actions.get_activity_text(_actor.id) if crafting else "Изготовить каменное рубило"
+	_craft.disabled = not available or crafting or _request >= 0
+
+
+func _start_craft() -> void:
+	if not _may_manage or _craft.disabled:
+		return
+	_request = runner.enqueue_command(CraftCommand.new(player_id, _actor.id))
+	_result.text = "Команда ожидает тика" if _request >= 0 else "Команда не поставлена в очередь"
+	_update_buttons()
 
 
 func _is_in_hand() -> bool:
@@ -73,7 +103,13 @@ func _on_result(sequence: int, _issuer: int, accepted: bool, reason: String, _ti
 		return
 	_request = -1
 	show_actor(_actor, _may_manage)
-	_result.text = "Готово" if accepted else reason
+	_result.text = "" if accepted else reason
+
+
+func _on_craft_finished(actor_id: int, item_id: int) -> void:
+	if _actor != null and _actor.id == actor_id:
+		show_actor(_actor, _may_manage)
+		_result.text = "Изготовлено рубило №%d" % item_id
 
 
 static func _selected_id(options: OptionButton) -> int:

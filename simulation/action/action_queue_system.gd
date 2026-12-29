@@ -10,6 +10,10 @@ const MAX_ACTIONS: int = 32
 const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const CRAFT_TICKS: int = 30
+const CHOPPER_STONE: float = 1.0
+const CHOPPER_QUALITY: int = 50
+signal craft_finished(character_id: int, item_id: int)
 signal transfer_finished(character_id: int, recipient_id: int)
 
 var movement_system: MovementSystem
@@ -25,6 +29,7 @@ class PendingQueue:
 	var gather_action: CharacterAction
 	var recovery_action: CharacterAction
 	var transfer: ItemCommand
+	var craft_ticks_left: int = 0
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -49,6 +54,46 @@ func replace_target(character: CharacterData, target: Vector2) -> bool:
 	_discard(character.id)
 	queue_changed.emit(character.id)
 	return true
+
+
+func submit_craft(actor: CharacterData) -> String:
+	var current: PendingQueue = _pending.get(actor.id)
+	if current != null and current.craft_ticks_left > 0:
+		return "Рубило уже изготавливается"
+	if not actor.inventory.has_amount(ResourceData.ResourceType.STONE, CHOPPER_STONE):
+		return "Для рубила нужна 1 ед. камня"
+	if item_system == null or not item_system.can_create_item():
+		return "Невозможно создать экземпляр рубила"
+	_discard(actor.id)
+	movement_system.stop_character(actor.id)
+	var pending := PendingQueue.new(actor, actor.position)
+	pending.craft_ticks_left = CRAFT_TICKS
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return ""
+
+
+func _advance_craft(id: int, pending: PendingQueue) -> void:
+	pending.craft_ticks_left -= 1
+	if pending.craft_ticks_left > 0:
+		return
+	var error := ""
+	var item_id := -1
+	if not item_system.can_create_item():
+		error = "Невозможно создать экземпляр рубила"
+	elif not pending.character.inventory.remove(ResourceData.ResourceType.STONE, CHOPPER_STONE):
+		error = "Не удалось списать камень для рубила"
+	else:
+		# После проверки вместимости создание синхронно и не вызывает внешних обработчиков.
+		item_id = item_system.create_stone_chopper(pending.character, CHOPPER_QUALITY)
+		if item_id < 0:
+			pending.character.inventory.add(ResourceData.ResourceType.STONE, CHOPPER_STONE)
+			error = "Не удалось изготовить рубило"
+	_advance_queue(id, pending)
+	if error.is_empty():
+		craft_finished.emit(id, item_id)
+	else:
+		action_failed.emit(id, error)
 
 
 func submit_transfer(actor: CharacterData, command: ItemCommand) -> String:
@@ -388,7 +433,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
+	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -430,6 +475,8 @@ func get_activity_text(character_id: int) -> String:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending != null and pending.transfer != null:
 		return "Идёт передавать предметы"
+	if pending != null and pending.craft_ticks_left > 0:
+		return "Изготавливает рубило — %d%%" % (100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS)
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
 		if recovery.action_type == CharacterAction.ActionType.DRINK:
@@ -453,6 +500,9 @@ func update() -> void:
 			continue
 		if pending.transfer != null:
 			_advance_transfer(character_id, pending)
+			continue
+		if pending.craft_ticks_left > 0:
+			_advance_craft(character_id, pending)
 			continue
 		if pending.recovery_action != null:
 			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:
