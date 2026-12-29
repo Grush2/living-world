@@ -552,5 +552,8 @@ func _refresh() -> void:
 			hand.texture = _image("chopper") if items.system.equipped_id(hero.id) > 0 else null
 		Page.BUILD:
 			var count := int(hero.inventory.get_amount(BUNDLE))
-			material_status.text = "Связки в инвентаре · %d / %d\nРабота после доставки · %d с\nПКМ по площадке — доставка и строительство." % [count, Construction.BUNDLES_REQUIRED, roundi(Construction.LABOR_TICKS * SimulationCore.TICK_INTERVAL)]
+			material_status.text = tr("guide.build_steps").format({
+				"count": count, "total": Construction.BUNDLES_REQUIRED,
+				"seconds": roundi(Construction.LABOR_TICKS * SimulationCore.TICK_INTERVAL),
+			})
 

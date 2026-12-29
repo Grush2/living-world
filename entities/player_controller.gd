@@ -389,7 +389,7 @@ func _placement_hint(cell: Vector2i) -> String:
 		queue_redraw()
 	var label := "ЛКМ — разметить шалаш" if _ghost_error.is_empty() else _ghost_error
 	if _suggest:
-		label += "\n" + ("Зелёные клетки — рекомендуемые места" if not recommended.is_empty() else "Рядом нет подходящих мест")
+		label += "\n" + (tr("guide.green_sites") if not recommended.is_empty() else tr("guide.no_sites"))
 	return label + "\nПКМ или Esc — отменить"
 
 

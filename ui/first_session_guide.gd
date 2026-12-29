@@ -1,7 +1,5 @@
 extends RefCounted
 
-const InventoryPanel = preload("res://ui/item_inventory_panel.gd")
-
 const KNOWS_MENU := 1
 const KNOWS_REST := 2
 const DISABLED := 4
@@ -36,18 +34,16 @@ func is_enabled() -> bool:
 func message(energy: float, resting: bool, has_wood: bool, has_bundle: bool, follow_controls: bool) -> String:
 	if not is_enabled():
 		return ""
-	if needs_bundles and not has_bundle:
-		if follow_controls:
-			var gather := "" if has_wood else "ПКМ по клетке с ветками → «Сбор веток». "
-			return gather + "Ремесло → Материалы → «%s». Для шалаша нужны три связки." % InventoryPanel.TIE_BRANCHES_LABEL
-		var next_step := "В инвентаре нажми «%s»." % InventoryPanel.TIE_BRANCHES_LABEL
-		if not has_wood:
-			next_step = "Нажми ПКМ по клетке с ветками, выбери «Сбор веток», затем «%s» в инвентаре." % InventoryPanel.TIE_BRANCHES_LABEL
-		return next_step + " Для стройки нужно три связки. Работу можно отложить."
 	if (flags & KNOWS_REST) == 0 and energy <= REST_THRESHOLD and not resting:
-		return "Чтобы восстановить бодрость, нажми «Отдохнуть» под шкалой."
+		return TranslationServer.translate("guide.rest")
+	if needs_bundles and has_bundle:
+		needs_bundles = false
+	if needs_bundles:
+		if follow_controls:
+			return TranslationServer.translate("guide.tie" if has_wood else "guide.gather_wood")
+		return TranslationServer.translate("guide.tie_inspector" if has_wood else "guide.gather_wood_inspector")
 	if (flags & KNOWS_MENU) == 0:
 		if not follow_controls:
-			return "Нажми F3, чтобы камера следила за героем. Открой ПКМ клетку, чтобы увидеть доступные действия."
-		return "ЛКМ по земле — движение или действие. ПКМ по клетке — список действий. S — остановка."
+			return TranslationServer.translate("guide.enter")
+		return TranslationServer.translate("guide.controls")
 	return ""

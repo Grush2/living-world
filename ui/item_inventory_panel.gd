@@ -86,7 +86,7 @@ func _update_buttons() -> void:
 		str(ActionQueueSystem.CRAFT_TICKS * SimulationCore.TICK_INTERVAL).trim_suffix(".0"),
 		ActionQueueSystem.CHOPPER_QUALITY]
 	if not available:
-		_recipe.text += "\nНе хватает камня."
+		_recipe.text += "\n" + (tr("guide.gather_stone") if play_mode else "Не хватает камня.")
 	elif known:
 		_recipe.text += "\nКачество задано рецептом."
 	else:
@@ -108,9 +108,9 @@ func _update_buttons() -> void:
 	if preparing:
 		_branch_info.text += "\n" + actions.get_activity_text(_actor.id)
 	elif not wood:
-		_branch_info.text += "\nНе хватает веток."
+		_branch_info.text += "\n" + (tr("guide.branch_material") if play_mode else "Не хватает веток.")
 	if not tool and not preparing:
-		_branch_info.text += "\nВозьми рубило в правую руку в разделе «Экипировка»." if owns_tool and play_mode else "\nДля быстрого способа понадобится рубило."
+		_branch_info.text += "\nВозьми рубило в правую руку в разделе «Экипировка»." if owns_tool and play_mode else "\n" + tr("guide.optional_tool")
 	_manual_branches.text = "%s · %d с" % [TIE_BRANCHES_LABEL, roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)]
 	_chopper_branches.text = "Подготовить рубилом · %d с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
 	_manual_branches.disabled = not wood or preparing or _request >= 0
