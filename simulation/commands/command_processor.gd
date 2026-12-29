@@ -93,6 +93,8 @@ func execute(command: SimulationCommand) -> bool:
 				last_error = action_queue.submit_build(character, command.cell)
 			BuildCommand.Action.REMOVE:
 				last_error = action_queue.remove_building(command.cell)
+			BuildCommand.Action.REST:
+				last_error = action_queue.submit_hut_rest(character, command.cell)
 			_:
 				last_error = "Неизвестное строительное действие"
 		return last_error.is_empty()

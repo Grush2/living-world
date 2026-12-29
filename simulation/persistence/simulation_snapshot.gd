@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 12
+const SCHEMA_VERSION: int = 13
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"

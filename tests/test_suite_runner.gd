@@ -23,6 +23,7 @@ static func run() -> bool:
 		preload("res://tests/craft_test.gd").new(),
 		preload("res://tests/tool_test.gd").new(),
 		preload("res://tests/construction_test.gd").new(),
+		preload("res://tests/hut_rest_test.gd").new(),
 		GatherSystemTest.new(),
 		SaveGameTest.new(),
 		RecoveryActionTest.new(),

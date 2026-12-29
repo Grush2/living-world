@@ -16,6 +16,8 @@ func _run() -> void:
 		return
 	var review_dir := args[0]
 	var removal_review := args.size() == 2 and args[1] == "remove"
+	var rest_review := args.size() == 2 and args[1] == "rest"
+	var construction_review := not removal_review and not rest_review
 	var game: Node = load("res://scenes/main.tscn").instantiate()
 	game.world_seed = 42
 	root.add_child(game)
@@ -70,7 +72,7 @@ func _run() -> void:
 	var construction: Construction = game.command_processor.action_queue.construction
 	game.character_inspector.show_player_character()
 	_show_site(game, cell)
-	if not construction.sites.has(cell) or (not removal_review and not await _capture(review_dir.path_join("01_site.png"))):
+	if not construction.sites.has(cell) or (construction_review and not await _capture(review_dir.path_join("01_site.png"))):
 		_fail("Не показана размеченная площадка")
 		return
 	if not _choose_cell_action(controller, site_point, cell, PlayerController.MENU_WORK_HUT):
@@ -83,7 +85,7 @@ func _run() -> void:
 	game.player_hud._refresh()
 	game.character_inspector.show_player_character()
 	_show_site(game, cell)
-	if construction.sites[cell].labor != 25 or (not removal_review and not await _capture(review_dir.path_join("02_in_progress.png"))):
+	if construction.sites[cell].labor != 25 or (construction_review and not await _capture(review_dir.path_join("02_in_progress.png"))):
 		_fail("Не показана работа с доставленными связками")
 		return
 	game._activate_debug_save()
@@ -110,6 +112,9 @@ func _run() -> void:
 	if removal_review:
 		await _review_removal(game, review_dir, cell)
 		return
+	if rest_review:
+		await _review_hut_rest(game, review_dir, cell, source)
+		return
 	if not await _capture(review_dir.path_join("03_finished_hut.png")):
 		_fail("Не сохранился кадр завершённого шалаша")
 		return
@@ -125,6 +130,82 @@ func _run() -> void:
 	}, "\t"))
 	report.close()
 	print("BUILD-001 on-map construction and isolated save: OK")
+	quit(0)
+
+
+func _review_hut_rest(game: Node, review_dir: String, cell: Vector2i, away: Vector2i) -> void:
+	var player: int = game.local_player.id
+	var hero: CharacterData = game.player_manager.get_controlled_character(player)
+	var hero_id := hero.id
+	var energy := CharacterNeeds.Need.ENERGY
+	var runner: SimulationRunner = game.simulation
+	runner.enqueue_command(MovementCommand.new(player, hero_id, GatherSystem.cell_center(away)))
+	for tick in range(90):
+		_step(runner, 1)
+		if hero.position == GatherSystem.cell_center(away):
+			break
+	if hero.position != GatherSystem.cell_center(away):
+		_fail("Для проверки подхода герой должен отойти от шалаша")
+		return
+	hero.needs.set_value(energy, 40.0)
+	var controller: PlayerController = game.player_controller
+	var site_point: Vector2 = controller.get_global_transform_with_canvas() * GatherSystem.cell_center(cell)
+	if not _choose_cell_action(controller, site_point, cell, PlayerController.MENU_REST_HUT):
+		_fail("В меню готового шалаша нет отдыха")
+		return
+	_step(runner, 1)
+	game.player_hud._refresh()
+	_show_site(game, cell)
+	if not game.movement_system.is_moving(hero_id) or not await _capture(review_dir.path_join("01_approach.png")):
+		_fail("Герой не начал подход")
+		return
+	for tick in range(90):
+		_step(runner, 1)
+		if hero.activity == CharacterData.Activity.SLEEPING:
+			break
+	if hero.activity != CharacterData.Activity.SLEEPING or hero.position != GatherSystem.cell_center(cell):
+		_fail("Герой не начал отдых у шалаша")
+		return
+	_step(runner, 10)
+	var at_save := hero.needs.get_value(energy)
+	game.player_hud._refresh()
+	_show_site(game, cell)
+	if not await _capture(review_dir.path_join("02_resting.png")):
+		_fail("Не сохранился кадр отдыха")
+		return
+	game.save_slot = SaveSlot.new(review_dir.get_base_dir().path_join("technical/rest_test_save.json"))
+	game._save_game()
+	if not game.save_slot.error.is_empty():
+		_fail(game.save_slot.error)
+		return
+	game._load_game()
+	var construction: Construction = game.command_processor.action_queue.construction
+	hero = game.player_manager.get_controlled_character(player)
+	if (not game.save_slot.error.is_empty() or construction.rest_user(cell) != hero_id
+		or hero.needs.get_value(energy) != at_save):
+		_fail("После загрузки потеряно место отдыха или значение бодрости")
+		return
+	for tick in range(90):
+		_step(game.simulation, 1)
+		if construction.rest_user(cell) == -1:
+			break
+	game.player_hud._refresh()
+	_show_site(game, cell)
+	if (construction.rest_user(cell) != -1 or hero.needs.get_value(energy) != 100.0
+		or not await _capture(review_dir.path_join("03_recovered.png"))):
+		_fail("Не подтверждены 100% бодрости и освобождение места")
+		return
+	var report := FileAccess.open(review_dir.path_join("04_checks.json"), FileAccess.WRITE)
+	if report == null:
+		_fail("Не сохранился протокол отдыха")
+		return
+	report.store_string(JSON.stringify({
+		"seed": 42, "hut_cell": [cell.x, cell.y], "rest_from_menu": true, "arrival_before_rest": true,
+		"energy_at_start": 40.0, "energy_at_save": at_save, "energy_at_finish": hero.needs.get_value(energy),
+		"restored_occupancy": true, "place_released": true,
+	}, "\t"))
+	report.close()
+	print("BUILD-002 hut rest on map and isolated save: OK")
 	quit(0)
 
 

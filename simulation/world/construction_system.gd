@@ -4,6 +4,7 @@ signal site_changed(cell: Vector2i)
 
 const BUNDLES_REQUIRED: int = 3
 const LABOR_TICKS: int = 60
+const HUT_REST_RATE: float = RecoveryActionSystem.REST_RECOVERY_RATE * 2.0
 const NO_SITE := Vector2i(-1, -1)
 
 class Site:
@@ -16,6 +17,7 @@ class Site:
 
 var movement: MovementSystem
 var sites: Dictionary[Vector2i, Site] = {}
+var _rest_users: Dictionary[Vector2i, int] = {}
 
 
 func _init(path_movement: MovementSystem) -> void:
@@ -73,10 +75,39 @@ func describe(cell: Vector2i) -> String:
 	if site == null:
 		return ""
 	if site.is_complete():
-		return "Шалаш готов"
+		return "Шалаш готов · место отдыха " + ("занято" if rest_user(cell) > 0 else "свободно")
 	return "Шалаш · связки %d/%d · труд %d%%" % [site.bundles, BUNDLES_REQUIRED, floori(100.0 * site.labor / LABOR_TICKS)]
 
 
 func remove_site(cell: Vector2i) -> void:
 	if sites.erase(cell):
+		_rest_users.erase(cell)
+		site_changed.emit(cell)
+
+
+func rest_user(cell: Vector2i) -> int:
+	return _rest_users.get(cell, -1)
+
+
+func hut_rest_error(actor_id: int, cell: Vector2i) -> String:
+	var site := sites.get(cell) as Site
+	if site == null or not site.is_complete() or not is_buildable(cell):
+		return "Нужен готовый доступный шалаш"
+	var user := rest_user(cell)
+	if user > 0 and user != actor_id:
+		return "Место отдыха уже занято"
+	return ""
+
+
+func reserve_rest(actor_id: int, cell: Vector2i) -> bool:
+	if not hut_rest_error(actor_id, cell).is_empty():
+		return false
+	_rest_users[cell] = actor_id
+	site_changed.emit(cell)
+	return true
+
+
+func release_rest(actor_id: int, cell: Vector2i) -> void:
+	if rest_user(cell) == actor_id:
+		_rest_users.erase(cell)
 		site_changed.emit(cell)

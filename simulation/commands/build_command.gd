@@ -1,6 +1,6 @@
 extends SimulationCommand
 
-enum Action { PLACE, WORK, REMOVE }
+enum Action { PLACE, WORK, REMOVE, REST }
 var action: int
 var cell: Vector2i
 

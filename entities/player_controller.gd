@@ -28,6 +28,7 @@ const MENU_DRINK: int = 101
 const MENU_PLACE_HUT: int = 102
 const MENU_WORK_HUT: int = 103
 const MENU_REMOVE_HUT: int = 104
+const MENU_REST_HUT: int = 105
 var _remove_dialog: ConfirmationDialog
 var _remove_cell: Vector2i
 var _remove_site: ActionQueueSystem.ConstructionSystem.Site
@@ -276,6 +277,14 @@ func _preview_error(option: int, cell: Vector2i) -> String:
 		return action_queue.construction.placement_error(cell)
 	if option == MENU_REMOVE_HUT:
 		return "" if action_queue.construction.sites.has(cell) else "Здесь нет постройки"
+	if option == MENU_REST_HUT:
+		var actor := player_manager.get_controlled_character(player_id)
+		if actor == null:
+			return "Нет управляемого персонажа"
+		var reason := action_queue.construction.hut_rest_error(actor.id, cell)
+		if not reason.is_empty():
+			return reason
+		return "Бодрость уже полная" if actor.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0 else ""
 	if option == MENU_WORK_HUT:
 		var site: ActionQueueSystem.ConstructionSystem.Site = action_queue.construction.sites.get(cell)
 		if site == null or site.is_complete():
@@ -352,6 +361,8 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 		MENU_PLACE_HUT, MENU_WORK_HUT:
 			var kind := CommandProcessor.BuildCommand.Action.PLACE if option == MENU_PLACE_HUT else CommandProcessor.BuildCommand.Action.WORK
 			command = CommandProcessor.BuildCommand.new(player_id, character.id, kind, cell)
+		MENU_REST_HUT:
+			command = CommandProcessor.BuildCommand.new(player_id, character.id, CommandProcessor.BuildCommand.Action.REST, cell)
 		_:
 			if not GatherSystem.ACTION_NAMES.has(option):
 				return
@@ -411,6 +422,8 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			if not planned.is_complete():
 				var work := "Продолжить строительство" if planned.bundles >= ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED else "Принести связки и строить"
 				_add_option(work, MENU_WORK_HUT)
+			else:
+				_add_option("Отдохнуть в шалаше", MENU_REST_HUT)
 			_add_option("Удалить постройку", MENU_REMOVE_HUT)
 	_cell_menu.add_separator("Маршрут проверится после выбора")
 	_show_context_menu(screen_position)
@@ -576,7 +589,7 @@ func _on_menu_selected(option: int) -> void:
 		_open_build_removal.call_deferred(_menu_cell)
 		return
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
-	if option != MENU_PLACE_HUT and option != MENU_WORK_HUT and _preview_error(option, _menu_cell).is_empty():
+	if option != MENU_PLACE_HUT and option != MENU_WORK_HUT and option != MENU_REST_HUT and _preview_error(option, _menu_cell).is_empty():
 		_last_context_action = option
 		_invalidate_pointer()
 	_request_action(option, _menu_cell, append)

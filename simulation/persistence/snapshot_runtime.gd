@@ -76,6 +76,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["branch_ticks_left"] = pending.branch_ticks_left
 		queues.back()["branch_tool"] = str(pending.branch_tool_id)
 		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
+		queues.back()["hut_rest"] = null if pending.hut_rest_cell == ConstructionSystem.NO_SITE else cell_pair(pending.hut_rest_cell)
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -314,7 +315,17 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				or expected != GatherSystem.cell_center(pending.build_cell)
 				or not game.movement.is_moving(id) and pending.character.position.distance_to(expected) > GatherSystem.ARRIVAL_DISTANCE):
 				reject("queue.build_cell: несовместимое действие или место")
-		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
+		if _version >= 13 and raw.get("hut_rest") != null:
+			pending.hut_rest_cell = cell(raw.get("hut_rest"), "queue.hut_rest", game.world)
+			var hut_center := GatherSystem.cell_center(pending.hut_rest_cell)
+			if (pending.gather_action != null or pending.transfer != null or pending.craft_ticks_left > 0
+				or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE or pending.autonomous_recovery
+				or expected.distance_to(hut_center) > GatherSystem.ARRIVAL_DISTANCE
+				or (pending.recovery_action != null and pending.recovery_action.action_type != CharacterAction.ActionType.REST)
+				or not game.movement.is_moving(id) and pending.character.position.distance_to(hut_center) > GatherSystem.ARRIVAL_DISTANCE
+				or not queue.construction.reserve_rest(id, pending.hut_rest_cell)):
+				reject("queue.hut_rest: несовместимое действие или место отдыха")
+		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.hut_rest_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -462,7 +473,11 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				if _version < 11 or append:
 					reject("command.type")
 					return
-				var maximum := BuildCommand.Action.REMOVE if _version >= 12 else BuildCommand.Action.WORK
+				var maximum := BuildCommand.Action.WORK
+				if _version >= 13:
+					maximum = BuildCommand.Action.REST
+				elif _version >= 12:
+					maximum = BuildCommand.Action.REMOVE
 				var kind := small_int(raw.get("kind"), "command.kind", BuildCommand.Action.PLACE, maximum)
 				command = BuildCommand.new(player, actor, kind, cell(raw.get("cell"), "command.cell", game.world))
 			_:

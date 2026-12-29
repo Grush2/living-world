@@ -39,6 +39,7 @@ class PendingQueue:
 	var branch_ticks_left: int = 0
 	var branch_tool_id: int = -1
 	var build_cell: Vector2i = ConstructionSystem.NO_SITE
+	var hut_rest_cell: Vector2i = ConstructionSystem.NO_SITE
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -95,10 +96,51 @@ func remove_building(cell: Vector2i) -> String:
 		return "Здесь нет постройки"
 	for id in _pending.keys():
 		var pending: PendingQueue = _pending.get(id)
-		if pending != null and pending.build_cell == cell:
+		if pending != null and (pending.build_cell == cell or pending.hut_rest_cell == cell):
 			cancel(id)
 	construction.remove_site(cell)
 	return ""
+
+
+func submit_hut_rest(actor: CharacterData, cell: Vector2i) -> String:
+	var error := construction.hut_rest_error(actor.id, cell)
+	if not error.is_empty():
+		return error
+	if actor.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0:
+		return "Бодрость уже полная"
+	var current: PendingQueue = _pending.get(actor.id)
+	if current != null and current.hut_rest_cell == cell:
+		return ""
+	var target := GatherSystem.cell_center(cell)
+	if actor.position.distance_to(target) <= GatherSystem.ARRIVAL_DISTANCE:
+		movement_system.stop_character(actor.id)
+	elif not movement_system.set_target(actor.id, target):
+		return "Нет маршрута к шалашу"
+	_discard(actor.id)
+	var pending := PendingQueue.new(actor, target)
+	pending.hut_rest_cell = cell
+	_pending[actor.id] = pending
+	construction.reserve_rest(actor.id, cell)
+	queue_changed.emit(actor.id)
+	return ""
+
+
+func _advance_hut_rest(id: int, pending: PendingQueue) -> void:
+	var error := construction.hut_rest_error(id, pending.hut_rest_cell)
+	if error.is_empty() and construction.rest_user(pending.hut_rest_cell) != id:
+		error = "Место отдыха потеряно"
+	if error.is_empty() and movement_system.is_moving(id) and pending.recovery_action == null:
+		return
+	if error.is_empty() and pending.character.position.distance_to(GatherSystem.cell_center(pending.hut_rest_cell)) > GatherSystem.ARRIVAL_DISTANCE:
+		error = "Персонаж не у шалаша"
+	if not error.is_empty():
+		cancel(id)
+		action_failed.emit(id, error)
+		return
+	if pending.recovery_action == null:
+		_start_recovery(pending, CharacterAction.new(CharacterAction.ActionType.REST, pending.character.position))
+		return
+	_advance_recovery(id, pending, SimulationCore.TICK_INTERVAL)
 
 
 func _advance_build(id: int, pending: PendingQueue) -> void:
@@ -456,7 +498,8 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 	if action.action_type == CharacterAction.ActionType.DRINK:
 		error = _advance_drink(pending.character, action, delta)
 	else:
-		error = RecoveryActionSystem.advance(pending.character, action, delta)
+		var rate := ConstructionSystem.HUT_REST_RATE if pending.hut_rest_cell != ConstructionSystem.NO_SITE else RecoveryActionSystem.REST_RECOVERY_RATE
+		error = RecoveryActionSystem.advance(pending.character, action, delta, rate)
 	if error.is_empty() and action.phase != CharacterAction.Phase.COMPLETED:
 		return false
 	if error.is_empty() and not pending.autonomous_recovery and _needs_another_recovery_cycle(pending.character, action):
@@ -464,6 +507,9 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 		return false
 	pending.recovery_action = null
 	pending.character.activity = CharacterData.Activity.IDLE
+	if pending.hut_rest_cell != ConstructionSystem.NO_SITE:
+		construction.release_rest(character_id, pending.hut_rest_cell)
+		pending.hut_rest_cell = ConstructionSystem.NO_SITE
 	_advance_queue(character_id, pending)
 	if not error.is_empty():
 		action_failed.emit(character_id, error)
@@ -533,6 +579,8 @@ func _discard(character_id: int) -> void:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return
+	if pending.hut_rest_cell != ConstructionSystem.NO_SITE:
+		construction.release_rest(character_id, pending.hut_rest_cell)
 	if pending.gather_action != null:
 		pending.gather_action.phase = CharacterAction.Phase.CANCELLED
 	if pending.recovery_action != null:
@@ -548,7 +596,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE
+	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE or pending.hut_rest_cell != ConstructionSystem.NO_SITE
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -588,6 +636,8 @@ func get_gather_text(character_id: int) -> String:
 
 func get_activity_text(character_id: int) -> String:
 	var pending: PendingQueue = _pending.get(character_id)
+	if pending != null and pending.hut_rest_cell != ConstructionSystem.NO_SITE:
+		return "Идёт отдыхать в шалаш" if pending.recovery_action == null else "Отдых в шалаше"
 	if pending != null and pending.build_cell != ConstructionSystem.NO_SITE:
 		if movement_system.is_moving(character_id):
 			return "Идёт к стройплощадке"
@@ -632,6 +682,9 @@ func update() -> void:
 			continue
 		if pending.build_cell != ConstructionSystem.NO_SITE:
 			_advance_build(character_id, pending)
+			continue
+		if pending.hut_rest_cell != ConstructionSystem.NO_SITE:
+			_advance_hut_rest(character_id, pending)
 			continue
 		if pending.recovery_action != null:
 			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:
@@ -706,6 +759,7 @@ func _on_movement_blocked(character_id: int) -> void:
 		and pending.recovery_action.action_type == CharacterAction.ActionType.DRINK)
 	var was_transferring := pending != null and pending.transfer != null
 	var was_building := pending != null and pending.build_cell != ConstructionSystem.NO_SITE
+	var was_hut_resting := pending != null and pending.hut_rest_cell != ConstructionSystem.NO_SITE
 	_discard(character_id)
 	if was_gathering:
 		var error: String = "Маршрут к источнику заблокирован"
@@ -718,4 +772,6 @@ func _on_movement_blocked(character_id: int) -> void:
 		action_failed.emit(character_id, "Маршрут к получателю заблокирован")
 	elif was_building:
 		action_failed.emit(character_id, "Маршрут к стройплощадке заблокирован")
+	elif was_hut_resting:
+		action_failed.emit(character_id, "Маршрут к шалашу заблокирован")
 	queue_changed.emit(character_id)
