@@ -12,6 +12,7 @@ var _guide_label: Label
 var _guide_button: Button
 var _policy_button: Button
 var _policy_dialog: AcceptDialog
+var policy_content: VBoxContainer
 var _policy_checks: Dictionary[int, CheckBox] = {}
 var _policy_sliders: Dictionary[int, HSlider] = {}
 
@@ -263,6 +264,7 @@ func _create_policy_dialog() -> void:
 	add_child(_policy_dialog)
 	var content := VBoxContainer.new()
 	content.custom_minimum_size.x = 340
+	policy_content = content
 	content.add_theme_constant_override("separation", 6)
 	_policy_dialog.add_child(content)
 	_add_policy_row(content, CharacterAction.ActionType.EAT, "Есть из инвентаря", "Сытость не выше %d%%")
@@ -313,6 +315,11 @@ func _apply_policy_dialog() -> void:
 
 
 func _open_policy_dialog() -> void:
+	load_policy_controls()
+	_policy_dialog.popup_centered()
+
+
+func load_policy_controls() -> void:
 	var player := player_manager.get_player(player_id)
 	if player == null:
 		return
@@ -321,7 +328,16 @@ func _open_policy_dialog() -> void:
 		var deficit := player.policy_deficits[kind - CharacterAction.ActionType.EAT]
 		_policy_sliders[kind].value = 100 - deficit
 	_policy_sliders[PersonalPolicyCommand.PLANT_STOCK].value = player.plant_stock_target
-	_policy_dialog.popup_centered()
+
+
+func attach_policy_controls(parent: Control) -> void:
+	load_policy_controls()
+	policy_content.reparent(parent, false)
+
+
+func release_policy_controls() -> void:
+	_apply_policy_dialog()
+	policy_content.reparent(_policy_dialog, false)
 
 
 # Подключение игрока

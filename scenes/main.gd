@@ -104,6 +104,8 @@ var _human_visual := CharacterRenderer.HumanVisual.new()
 var resource_inspector: ResourceInspector
 var character_inspector: CharacterInspector
 var player_hud: PlayerHUD
+const HeroInterface = preload("res://ui/hero_interface.gd")
+var hero_interface: HeroInterface
 
 var camera_controller: WorldCameraController
 
@@ -432,6 +434,9 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 	_create_player_controller()
 	_create_camera()
 	player_hud.bind_guide(player_controller, tutorial_flags)
+	hero_interface = HeroInterface.new()
+	add_child(hero_interface)
+	hero_interface.setup(player_hud, player_controller, character_inspector, resource_inspector, needs_inspector)
 	if developer_tools != null:
 		developer_tools.bind_view(world_renderer, resources)
 
@@ -544,7 +549,9 @@ func _load_game() -> void:
 		save_controls.show_result(save_slot.error, false)
 		return
 
-	for node: Node in [needs_inspector, character_inspector, resource_inspector,
+	var was_playing := player_controller.follow_controls
+	var was_collapsed := hero_interface.collapsed
+	for node: Node in [hero_interface, needs_inspector, character_inspector, resource_inspector,
 		player_hud, camera_controller, time_controls, world_renderer]:
 		node.free()
 	world = game.world
@@ -561,6 +568,9 @@ func _load_game() -> void:
 	npc_behavior_system.trace_actions = OS.is_debug_build()
 	simulation = game.runner
 	_attach_game_view(game.tutorial_flags)
+	hero_interface.set_collapsed(was_collapsed)
+	if was_playing:
+		camera_controller.toggle_follow()
 	save_controls.show_result("Отладочное сохранение загружено" if _debug_save_active else "Сохранение загружено", true)
 
 

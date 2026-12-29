@@ -34,9 +34,14 @@ const MENU_REST_HUT: int = 105
 var _remove_dialog: ConfirmationDialog
 var _remove_cell: Vector2i
 var _remove_site: ActionQueueSystem.ConstructionSystem.Site
+signal play_mode_changed(active: bool)
+
 var follow_controls: bool = false:
 	set(value):
+		var changed := follow_controls != value
 		follow_controls = value
+		if changed:
+			play_mode_changed.emit(value)
 		if is_instance_valid(character_renderer):
 			character_renderer.use_playtest_mouse_controls = value
 		_invalidate_pointer()

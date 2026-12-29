@@ -37,6 +37,9 @@ func message(energy: float, resting: bool, has_wood: bool, has_bundle: bool, fol
 	if not is_enabled():
 		return ""
 	if needs_bundles and not has_bundle:
+		if follow_controls:
+			var gather := "" if has_wood else "ПКМ по клетке с ветками → «Сбор веток». "
+			return gather + "Ремесло → Материалы → «%s». Для шалаша нужны три связки." % InventoryPanel.TIE_BRANCHES_LABEL
 		var next_step := "В инвентаре нажми «%s»." % InventoryPanel.TIE_BRANCHES_LABEL
 		if not has_wood:
 			next_step = "Нажми ПКМ по клетке с ветками, выбери «Сбор веток», затем «%s» в инвентаре." % InventoryPanel.TIE_BRANCHES_LABEL

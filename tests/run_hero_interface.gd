@@ -1,0 +1,124 @@
+extends SceneTree
+
+var game: Node
+var failures := 0
+var checks := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error(label)
+
+func _click(button: Button) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		event.position = button.get_global_rect().get_center()
+		root.push_input(event, true)
+
+func _f3() -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = KEY_F3
+		event.keycode = KEY_F3
+		event.pressed = down
+		root.push_input(event, true)
+
+func _step(count: int) -> void:
+	for tick in count:
+		game.simulation.update(SimulationCore.TICK_INTERVAL)
+	game.player_hud._refresh()
+	game.hero_interface._refresh()
+
+func _capture(file: String) -> void:
+	for frame in 5:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var ui: CanvasLayer = game.hero_interface
+	var bounds := root.get_visible_rect()
+	_check(bounds.encloses(ui.card.get_global_rect()) and bounds.encloses(ui.buttons.front().get_global_rect())
+		and bounds.encloses(ui.buttons.back().get_global_rect())
+		and (not ui.sidebar.visible or bounds.encloses(ui.sidebar.get_global_rect())), "Границы " + file)
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		_check(root.get_texture().get_image().save_png(args[0].path_join(file + ".png")) == OK, file)
+
+func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		quit(2)
+		return
+	game = load("res://scenes/main.tscn").instantiate()
+	game.world_seed = 42
+	root.add_child(game)
+	game.set_process(false)
+	var ui: CanvasLayer = game.hero_interface
+	var hero: CharacterData = game.player_manager.get_controlled_character(game.local_player.id)
+	hero.inventory.add(ResourceData.ResourceType.WOOD, 3)
+	hero.inventory.add(ResourceData.ResourceType.STONE, 2)
+	hero.inventory.add(ResourceData.ResourceType.WILD_FOOD, 4)
+	_f3()
+	await _capture("01_hud")
+	_check(ui.visible and not game.character_inspector.visible, "F3")
+	_check(ui.portrait.texture != null and ui.details.visible, "Портрет")
+	var height: float = ui.card.size.y
+	_click(ui.fold)
+	await _capture("02_folded")
+	_check(ui.collapsed and ui.card.size.y < height and not ui.details.visible, "Сворачивание")
+	_click(ui.fold)
+	_click(ui.buttons[0])
+	await _capture("03_hero")
+	_check(not ui.collapsed and ui.page == 0, "Раскрытие и герой")
+	_click(ui.buttons[3])
+	await _capture("04_craft")
+	_click(ui.items._craft)
+	_step(ActionQueueSystem.CRAFT_TICKS + 1)
+	_check(hero.knows_stone_chopper and ui.items._items.item_count == 1, "Рубило")
+	_click(ui.buttons[2])
+	for frame in 5:
+		await process_frame
+	_click(ui.items._equip)
+	_step(1)
+	ui._rotate(PI / 4)
+	await _capture("05_gear")
+	_check(ui.items.system.equipped_id(hero.id) > 0 and is_instance_valid(ui.preview), "Экипировка")
+	_click(ui.buttons[1])
+	await _capture("06_inventory")
+	_check(ui.grid.get_child_count() == 4, "Предметы")
+	ui._recipe(true)
+	for frame in 5:
+		await process_frame
+	_click(ui.items._chopper_branches)
+	_step(ActionQueueSystem.CHOPPER_BRANCH_TICKS + 1)
+	_check(hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 1, "Связка")
+	_click(ui.buttons[4])
+	await _capture("07_build")
+	_click(ui.buttons[5])
+	await _capture("08_policy")
+	_click(ui.fold)
+	_check(ui.collapsed and ui.page == 5 and ui.sidebar.visible, "Карточка независима от бокового окна")
+	var hud: PlayerHUD = game.player_hud
+	hud._policy_sliders[hud.PersonalPolicyCommand.PLANT_STOCK].value = 7
+	ui.open_page(-1)
+	_step(1)
+	_check(game.local_player.plant_stock_target == 7, "Поведение")
+	_f3()
+	_f3()
+	_check(ui.collapsed and ui.visible, "Повтор F3")
+	var path := "user://ui13-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
+	game.save_slot = SaveSlot.new(path)
+	game._save_game()
+	var old: SimulationRunner = game.simulation
+	game._load_game()
+	_check(game.simulation != old and game.hero_interface.collapsed and game.hero_interface.visible, "Загрузка")
+	_f3()
+	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	print("UI13 checks ", checks, " failures ", failures)
+	quit(int(failures != 0))
+
