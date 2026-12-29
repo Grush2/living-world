@@ -10,6 +10,7 @@ var system: ItemSystem
 var runner: SimulationRunner
 var actions: ActionQueueSystem
 var player_id: int
+var play_mode := false
 var _actor: CharacterData
 var _may_manage: bool
 var _revision := -1
@@ -100,13 +101,16 @@ func _update_buttons() -> void:
 	var preparing := pending != null and pending.branch_ticks_left > 0
 	var wood := _actor.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0)
 	var tool := actions.get_usable_chopper_id(_actor) > 0
+	var owns_tool := _items.item_count > 0
+	if play_mode:
+		_chopper_branches.visible = owns_tool
 	_branch_info.text = "Расход веток на связку: 1"
 	if preparing:
 		_branch_info.text += "\n" + actions.get_activity_text(_actor.id)
 	elif not wood:
 		_branch_info.text += "\nНе хватает веток."
-	elif not tool:
-		_branch_info.text += "\nДля быстрого способа возьми рубило в руку."
+	if not tool and not preparing:
+		_branch_info.text += "\nВозьми рубило в правую руку в разделе «Экипировка»." if owns_tool and play_mode else "\nДля быстрого способа понадобится рубило."
 	_manual_branches.text = "%s · %d с" % [TIE_BRANCHES_LABEL, roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)]
 	_chopper_branches.text = "Подготовить рубилом · %d с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
 	_manual_branches.disabled = not wood or preparing or _request >= 0
@@ -156,12 +160,14 @@ func _on_craft_finished(actor_id: int, item_id: int) -> void:
 		var discovered := not _recipe_known_before and _actor.knows_stone_chopper
 		show_actor(_actor, _may_manage)
 		_result.text = ("Открыт рецепт. " if discovered else "") + ("Изготовлено рубило №%d" % item_id)
+		if play_mode:
+			_result.text += ". Возьми его в «Экипировке». В «Материалах» доступна подготовка рубилом."
 
 
 func _on_branch_finished(actor_id: int) -> void:
 	if _actor != null and _actor.id == actor_id:
 		show_actor(_actor, _may_manage)
-		_result.text = "Подготовлена связка"
+		_result.text = "" if play_mode else "Подготовлена связка"
 
 
 static func _selected_id(options: OptionButton) -> int:

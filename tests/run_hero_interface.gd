@@ -14,11 +14,14 @@ func _check(ok: bool, label: String) -> void:
 		push_error(label)
 
 func _click(button: Button) -> void:
+	_mouse(button.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+
+func _mouse(point: Vector2, key: MouseButton) -> void:
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_index = key
 		event.pressed = down
-		event.position = button.get_global_rect().get_center()
+		event.position = point
 		root.push_input(event, true)
 
 func _f3() -> void:
@@ -58,7 +61,8 @@ func _run() -> void:
 	game.set_process(false)
 	var ui: CanvasLayer = game.hero_interface
 	var hero: CharacterData = game.player_manager.get_controlled_character(game.local_player.id)
-	hero.inventory.add(ResourceData.ResourceType.WOOD, 3)
+	hero.inventory.add(ResourceData.ResourceType.WOOD, 83.45260006132364)
+	hero.improve_skill(CharacterData.GATHERING_SKILL, 30.6969974786043)
 	hero.inventory.add(ResourceData.ResourceType.STONE, 2)
 	hero.inventory.add(ResourceData.ResourceType.WILD_FOOD, 4)
 	_f3()
@@ -69,15 +73,20 @@ func _run() -> void:
 	_click(ui.fold)
 	await _capture("02_folded")
 	_check(ui.collapsed and ui.card.size.y < height and not ui.details.visible, "Сворачивание")
+	_check(not ui.title.visible and ui.card.size.x < 60, "В свёрнутом виде только стрелка")
 	_click(ui.fold)
 	_click(ui.buttons[0])
 	await _capture("03_hero")
 	_check(not ui.collapsed and ui.page == 0, "Раскрытие и герой")
+	_check("30,7" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
 	_click(ui.buttons[3])
 	await _capture("04_craft")
+	_check(not ui.items._chopper_branches.visible, "Нет рубила — нет кнопки")
 	_click(ui.items._craft)
 	_step(ActionQueueSystem.CRAFT_TICKS + 1)
 	_check(hero.knows_stone_chopper and ui.items._items.item_count == 1, "Рубило")
+	_check(ui.items._chopper_branches.visible and "Экипировке" in ui.items._result.text, "Подсказка после изготовления")
+	await _capture("04_tip")
 	_click(ui.buttons[2])
 	for frame in 5:
 		await process_frame
@@ -87,16 +96,51 @@ func _run() -> void:
 	await _capture("05_gear")
 	_check(ui.items.system.equipped_id(hero.id) > 0 and is_instance_valid(ui.preview), "Экипировка")
 	_click(ui.buttons[1])
+	for frame in 5:
+		await process_frame
+	_click(ui.grid.get_child(0))
 	await _capture("06_inventory")
 	_check(ui.grid.get_child_count() == 4, "Предметы")
+	_check("83,45" in ui.inventory_text.text and ui.grid.get_child(0).text == "83,45", "Точность количества в обеих надписях")
+	_check(PlayerController.quantity(5.0) == "5" and PlayerController.quantity(0.001) == "<0,01", "Целые числа и малый остаток")
 	ui._recipe(true)
 	for frame in 5:
 		await process_frame
 	_click(ui.items._chopper_branches)
 	_step(ActionQueueSystem.CHOPPER_BRANCH_TICKS + 1)
 	_check(hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 1, "Связка")
+	_check(ui.items._result.text.is_empty(), "Нет устаревшего сообщения о связке")
 	_click(ui.buttons[4])
 	await _capture("07_build")
+	var controls: PlayerController = game.player_controller
+	var point := Vector2(560, 355)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	_click(ui.place_button)
+	root.push_input(motion, true)
+	await _capture("07_ghost")
+	_check(controls.placing_hut and controls._show_ghost and controls.recommended.is_empty(), "Свободная разметка")
+	var invalid := Vector2(420, 345)
+	motion.position = invalid
+	root.push_input(motion, true)
+	await _capture("07_water")
+	_mouse(invalid, MOUSE_BUTTON_LEFT)
+	_check(controls.placing_hut and not controls._ghost_error.is_empty() and game.simulation._pending.is_empty(), "Не строим на воде")
+	_mouse(point, MOUSE_BUTTON_RIGHT)
+	_check(not controls.placing_hut and game.simulation._pending.is_empty(), "Отмена без передачи команды")
+	_click(ui.buttons[4])
+	for frame in 5:
+		await process_frame
+	_click(ui.suggest_button)
+	motion.position = point
+	root.push_input(motion, true)
+	await _capture("07_choices")
+	_check(controls.placing_hut and not controls.recommended.is_empty(), "Зелёные рекомендации")
+	if not controls.recommended.is_empty():
+		var target := controls.recommended[0]
+		_mouse(controls.get_global_transform_with_canvas() * GatherSystem.cell_center(target), MOUSE_BUTTON_LEFT)
+		_step(1)
+		_check(not controls.placing_hut and controls.action_queue.construction.sites.has(target), "Разметка щелчком по карте")
 	_click(ui.buttons[5])
 	await _capture("08_policy")
 	_click(ui.fold)
@@ -119,6 +163,6 @@ func _run() -> void:
 	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	print("UI13 checks ", checks, " failures ", failures)
+	print("UI14 checks ", checks, " failures ", failures)
 	quit(int(failures != 0))
 

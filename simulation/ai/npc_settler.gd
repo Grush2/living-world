@@ -32,8 +32,10 @@ func try_work(actor: CharacterData, now: float, offsets: Array[Vector2i]) -> boo
 	var remaining := bundles - carried
 	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
 	if remaining == 0:
-		if site == null and actions.construction.place(actor, origin).is_empty():
-			site_cell = origin
+		if site == null:
+			var choices := actions.construction.recommend_huts(actor, actions.gathering.resources, actions.drinking)
+			if not choices.is_empty() and actions.construction.place(actor, choices[0]).is_empty():
+				site_cell = choices[0]
 		if site_cell != Construction.NO_SITE and actions.submit_build(actor, site_cell).is_empty():
 			reason = "Строит свой шалаш"
 			return true

@@ -40,13 +40,85 @@ func placement_error(cell: Vector2i) -> String:
 	return ""
 
 
-func place(actor: CharacterData, cell: Vector2i) -> String:
+func route_error(actor: CharacterData, cell: Vector2i) -> String:
 	var error := placement_error(cell)
 	if not error.is_empty():
 		return error
 	var path := movement as PathMovementSystem
 	if path == null or path.navigation.find_path(actor.position, GatherSystem.cell_center(cell)).is_empty():
 		return "Нет маршрута к стройплощадке"
+	return ""
+
+
+# Общая локальная оценка. Обход запускается только при выборе участка.
+func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkSystem) -> Array[Vector2i]:
+	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
+	var frontier: Array[Vector2i] = [origin]
+	var steps: Dictionary[Vector2i, int] = {origin: 0}
+	var food: Array[Vector2i] = []
+	var wood: Array[Vector2i] = []
+	var neighbors: Array[Vector2i] = []
+	var cursor := 0
+	while cursor < frontier.size():
+		var cell := frontier[cursor]
+		cursor += 1
+		if sites.has(cell):
+			neighbors.append(cell)
+		if resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) >= 1.0:
+			food.append(cell)
+		if resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WOOD) >= 1.0:
+			wood.append(cell)
+		if steps[cell] >= 7:
+			continue
+		for offset: Vector2i in WaterMap.DIRECTIONS:
+			var next := cell + offset
+			if not steps.has(next) and is_buildable(next):
+				steps[next] = steps[cell] + 1
+				frontier.append(next)
+
+	var scores: Dictionary[Vector2i, int] = {}
+	for cell in frontier:
+		if steps[cell] > 5 or not placement_error(cell).is_empty():
+			continue
+		var shore := water.nearest_shore(GatherSystem.cell_center(cell)) if water != null else NO_SITE
+		var score := -steps[cell] * 2
+		if shore != NO_SITE:
+			score += maxi(0, 10 - _distance(cell, shore)) * 4
+		score += _nearby(cell, food) * 3 + _nearby(cell, wood) * 2
+		var adjacent := _nearby(cell, neighbors)
+		if adjacent >= 5:
+			score -= 24
+		elif adjacent > 0:
+			score += 4
+		scores[cell] = score
+
+	var result: Array[Vector2i] = []
+	while result.size() < 3 and not scores.is_empty():
+		var best := NO_SITE
+		for cell in scores:
+			if best == NO_SITE or scores[cell] > scores[best]:
+				best = cell
+		scores.erase(best)
+		if _nearby(best, result) < 5 and route_error(actor, best).is_empty():
+			result.append(best)
+	return result
+
+
+static func _distance(a: Vector2i, b: Vector2i) -> int:
+	return absi(a.x - b.x) + absi(a.y - b.y)
+
+
+static func _nearby(cell: Vector2i, targets: Array[Vector2i]) -> int:
+	var distance := 6
+	for target in targets:
+		distance = mini(distance, _distance(cell, target))
+	return 6 - distance
+
+
+func place(actor: CharacterData, cell: Vector2i) -> String:
+	var error := route_error(actor, cell)
+	if not error.is_empty():
+		return error
 	var site := Site.new()
 	site.builder_id = actor.id
 	sites[cell] = site

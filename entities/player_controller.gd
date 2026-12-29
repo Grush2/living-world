@@ -3,6 +3,14 @@ extends Node2D
 
 signal cell_actions_opened(missing_bundles: bool)
 
+var placing_hut := false
+var recommended: Array[Vector2i] = []
+var _ghost := Vector2i(-1, -1)
+var _ghost_error := ""
+var _show_ghost := false
+var _suggest := false
+var _origin := Vector2i(-1, -1)
+
 var player_manager: PlayerManager
 var simulation: SimulationRunner
 var action_queue: ActionQueueSystem
@@ -41,6 +49,7 @@ var follow_controls: bool = false:
 		var changed := follow_controls != value
 		follow_controls = value
 		if changed:
+			cancel_placement()
 			play_mode_changed.emit(value)
 		if is_instance_valid(character_renderer):
 			character_renderer.use_playtest_mouse_controls = value
@@ -131,7 +140,12 @@ func _input(event: InputEvent) -> void:
 				"text_or_modal_focus" if keyboard_is_blocked(get_viewport()) else "ctrl_alt_or_meta")
 			context_trace.record("KEY_DECISION", {"result": reason})
 		return
+	if placing_hut and event.pressed and keyboard_position(event) == KEY_ESCAPE:
+		cancel_placement()
+		get_viewport().set_input_as_handled()
+		return
 	if is_keyboard_action_pressed(event, &"world_context_menu"):
+		cancel_placement()
 		var point: Vector2 = _pointer_position()
 		if get_viewport().get_visible_rect().has_point(point) and not _pointer_over_ui(point):
 			if context_trace != null:
@@ -155,6 +169,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if player_manager == null:
 		return
 	if _cell_menu.visible:
+		return
+	if placing_hut and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			cancel_placement()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			var target_cell := _to_cell(make_canvas_position_local(event.position))
+			var builder := player_manager.get_controlled_character(player_id)
+			if builder != null and action_queue.construction.route_error(builder, target_cell).is_empty():
+				cancel_placement()
+				_request_action(MENU_PLACE_HUT, target_cell, false)
+		else:
+			return
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		var cell := _building_cell_at(make_canvas_position_local(event.position))
@@ -244,6 +271,12 @@ func _to_cell(target: Vector2) -> Vector2i:
 	return Vector2i((target / MovementSystem.TILE_SIZE).floor())
 
 
+static func quantity(value: float) -> String:
+	if value > 0 and value < 0.01:
+		return "<0,01"
+	return String.num(value, 2).trim_suffix(".0").replace(".", ",")
+
+
 func _default_action(cell: Vector2i) -> int:
 	if action_queue.drinking != null and action_queue.drinking.world.get_water_type(cell) != WorldData.WaterType.NONE:
 		return MENU_DRINK
@@ -314,6 +347,70 @@ func _preview_error(option: int, cell: Vector2i) -> String:
 	return action_queue.gathering.validate(cell, option)
 
 
+func begin_placement(suggest: bool) -> void:
+	if not follow_controls:
+		return
+	placing_hut = true
+	_suggest = suggest
+	_origin = Vector2i(-1, -1)
+	_show_ghost = false
+	if not action_queue.construction.site_changed.is_connected(_site_changed):
+		action_queue.construction.site_changed.connect(_site_changed)
+
+
+func _site_changed(_cell: Vector2i) -> void:
+	_origin = Vector2i(-1, -1)
+
+
+func cancel_placement() -> void:
+	if not placing_hut:
+		return
+	placing_hut = false
+	recommended.clear()
+	_show_ghost = false
+	queue_redraw()
+
+
+func _placement_hint(cell: Vector2i) -> String:
+	var actor := player_manager.get_controlled_character(player_id)
+	if actor == null:
+		cancel_placement()
+		return ""
+	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
+	if origin != _origin:
+		_origin = origin
+		_show_ghost = false
+		if _suggest:
+			recommended = action_queue.construction.recommend_huts(actor, action_queue.gathering.resources, action_queue.drinking)
+	if not _show_ghost or cell != _ghost:
+		_ghost = cell
+		_show_ghost = true
+		_ghost_error = action_queue.construction.route_error(actor, cell)
+		queue_redraw()
+	var label := "ЛКМ — разметить шалаш" if _ghost_error.is_empty() else _ghost_error
+	if _suggest:
+		label += "\n" + ("Зелёные клетки — рекомендуемые места" if not recommended.is_empty() else "Рядом нет подходящих мест")
+	return label + "\nПКМ или Esc — отменить"
+
+
+func _draw_placement() -> void:
+	if not placing_hut:
+		return
+	for cell in recommended:
+		var rect := Rect2(GatherSystem.cell_center(cell) - Vector2(15, 15), Vector2(30, 30))
+		draw_rect(rect, Color("#55ef6380"))
+		draw_rect(rect, Color("#abff88"), false, 2.0)
+	if _show_ghost:
+		var foot := GatherSystem.cell_center(_ghost)
+		var color := Color("#ffe4a3") if _ghost_error.is_empty() else Color("#ff5146")
+		var roof := foot + Vector2(0, -20)
+		var left := foot + Vector2(-13, 6)
+		var right := foot + Vector2(13, 6)
+		draw_colored_polygon(PackedVector2Array([left, roof, right]), Color(color, 0.56))
+		draw_polyline(PackedVector2Array([left, roof, right, left]), color, 1.6)
+		draw_polyline(PackedVector2Array([foot + Vector2(-5, 6), foot + Vector2(0, -10), foot + Vector2(5, 6)]), color, 1.2)
+
+
 func _process(_delta: float) -> void:
 	if _context_hint == null:
 		return
@@ -322,6 +419,9 @@ func _process(_delta: float) -> void:
 	var viewport: Viewport = get_viewport()
 	if (_cell_menu.visible or _pointer_over_ui(point)
 		or not viewport.get_visible_rect().has_point(point)):
+		if _show_ghost:
+			_show_ghost = false
+			queue_redraw()
 		panel.hide()
 		return
 	var cell: Vector2i = _to_cell(make_canvas_position_local(point))
@@ -334,12 +434,16 @@ func _process(_delta: float) -> void:
 				MENU_MOVE: _hover_action = "Переместиться"
 				MENU_DRINK: _hover_action = "Попить воды"
 				_: _hover_action = GatherSystem.ACTION_NAMES[option]
-	var label: String = _hover_hint_text(cell)
+	var label: String = _placement_hint(cell) if placing_hut else _hover_hint_text(cell)
 	if _context_hint.text != label:
 		_context_hint.text = label
 		panel.reset_size()
 	var end: Vector2 = viewport.get_visible_rect().end - panel.get_combined_minimum_size()
 	panel.position = (point + Vector2(16, 20)).clamp(Vector2.ZERO, end.max(Vector2.ZERO))
+	if placing_hut:
+		panel.position = Vector2(end.x - 12, end.y - 86)
+		if panel.get_global_rect().grow(28).has_point(point):
+			panel.position.y = TimeControls.HEADER_BOTTOM
 	panel.show()
 
 
@@ -418,7 +522,7 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			continue
 		var amount: float = gathering.resources.get_amount(_menu_cell.x, _menu_cell.y, resource_type)
 		_add_option("%s · запас %s" % [
-			GatherSystem.ACTION_NAMES[resource_type], String.num_scientific(amount)
+			GatherSystem.ACTION_NAMES[resource_type], quantity(amount)
 		], resource_type)
 	if not append and action_queue.construction.is_buildable(_menu_cell):
 		var site := action_queue.construction.describe(_menu_cell)
@@ -482,7 +586,7 @@ func _open_transfer_items(target_id: int) -> void:
 		var amount: float = contents[resource]
 		if amount > 1.0:
 			_add_resource_transfer(resource, 1.0, "1 ед.")
-		_add_resource_transfer(resource, amount, "%s ед. · весь запас" % String.num_scientific(amount))
+		_add_resource_transfer(resource, amount, "%s ед. · весь запас" % quantity(amount))
 	if _cell_menu.item_count == 1:
 		_cell_menu.add_separator("Нет предметов")
 	_cell_menu.reset_size()
@@ -682,6 +786,7 @@ func _on_movement_blocked(character_id: int) -> void:
 
 
 func _draw() -> void:
+	_draw_placement()
 	if player_manager == null or action_queue == null:
 		return
 

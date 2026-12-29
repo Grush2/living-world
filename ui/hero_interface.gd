@@ -3,7 +3,7 @@ extends CanvasLayer
 const Items = preload("res://ui/item_inventory_panel.gd")
 const Preview = preload("res://presentation/characters/early_character_preview.gd")
 const Construction = preload("res://simulation/world/construction_system.gd")
-const TABS := ["Герой", "Инвентарь", "Экипировка", "Ремесло", "Стройка", "Поведение"]
+const TABS := ["Герой", "Инвентарь", "Экипировка", "Ремесло", "Строительство", "Поведение"]
 const ICONS := ["hero", "bag", "gear", "craft", "build", "policy"]
 const GOLD := Color("#ecca87")
 const BUNDLE := InventoryData.PREPARED_BRANCHES
@@ -41,6 +41,8 @@ var inventory_key := ""
 var branch_page := VBoxContainer.new()
 var tool_page := VBoxContainer.new()
 var material_status := Label.new()
+var place_button: Button
+var suggest_button: Button
 var hand := TextureRect.new()
 var preview: Preview
 var display := SubViewportContainer.new()
@@ -60,6 +62,7 @@ func setup(source: PlayerHUD, controls: PlayerController, inspector: CharacterIn
 	items.runner = inspector.item_panel.runner
 	items.actions = hud.action_queue
 	items.player_id = hud.player_id
+	items.play_mode = true
 	items.hide()
 	add_child(items)
 	_build_card()
@@ -163,9 +166,12 @@ func _build_card() -> void:
 
 func set_collapsed(value: bool) -> void:
 	collapsed = value
+	title.visible = not value
+	card.custom_minimum_size.x = 0 if value else 280
+	card.add_theme_stylebox_override("panel", _style(Color("#142620fa"), 2 if value else 12))
 	portrait.visible = not value and portrait.texture != null
 	details.visible = not value
-	fold.text = "＋" if value else "−"
+	fold.text = "▼" if value else "▲"
 	fold.tooltip_text = "Развернуть" if value else "Свернуть"
 	card.reset_size()
 
@@ -211,7 +217,6 @@ func _build_sidebar() -> void:
 	items._result.reparent(stack, false)
 	hero_text = _label(pages[Page.HERO], "")
 	hero_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_button(pages[Page.HERO], "Настроить поведение", open_page.bind(Page.POLICY))
 	_build_inventory()
 	_build_gear()
 	_build_work()
@@ -326,7 +331,6 @@ func _build_work() -> void:
 	_card_text(branch_page, "bundle", "Связка веток", "Для шалаша нужны три связки.")
 	for node: Control in [items._recipe, items._craft]:
 		node.reparent(tool_page, false)
-	_button(tool_page, "В экипировку", open_page.bind(Page.GEAR))
 	for node: Control in [items._branch_info, items._manual_branches, items._chopper_branches]:
 		node.reparent(branch_page, false)
 	for button: Button in [items._manual_branches, items._chopper_branches, items._craft]:
@@ -339,8 +343,15 @@ func _build_work() -> void:
 	_card_text(build, "hut", "Шалаш", "Внутри бодрость восстанавливается вдвое быстрее.")
 	material_status = _label(build, "")
 	material_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	place_button = _button(build, "Выбрать место", _place.bind(false))
+	suggest_button = _button(build, "Рекомендуемые места", _place.bind(true))
+	suggest_button.tooltip_text = "Учитываются пресная вода, еда, ветки, соседние шалаши и расстояние до героя."
 	_button(build, "Подготовить связки", _recipe.bind(true))
-	_button(build, "В инвентарь", open_page.bind(Page.BAG))
+
+
+func _place(suggest: bool) -> void:
+	open_page(-1)
+	controller.begin_placement(suggest)
 
 
 func _card_text(parent: Control, key: String, name_text: String, description: String) -> void:
@@ -397,6 +408,8 @@ func _toggle(index: int) -> void:
 
 
 func open_page(index: int) -> void:
+	controller.cancel_placement()
+	items._result.text = ""
 	if page == Page.POLICY and index != page:
 		hud.release_policy_controls()
 	if index == Page.POLICY and page != index:
@@ -466,7 +479,7 @@ func _inventory(hero: CharacterData) -> void:
 			var tool := kind < 0
 			var key_name: String = "chopper" if tool else IMAGES.get(kind, "bag")
 			var name_text := "Рубило №%d" % -kind if tool else InventoryData.kind_name(kind)
-			var amount := str(hero.inventory.get_amount(kind)).trim_suffix(".0") if not tool else "№%d" % -kind
+			var amount := PlayerController.quantity(hero.inventory.get_amount(kind)) if not tool else "№%d" % -kind
 			var cell := _button(grid, amount, _choose.bind(kind))
 			cell.custom_minimum_size = Vector2(72, 73)
 			cell.icon = _image(key_name)
@@ -493,7 +506,7 @@ func _inventory(hero: CharacterData) -> void:
 				items._items.select(i)
 				items._update_buttons()
 	else:
-		inventory_text.text = "%s · %s" % [InventoryData.kind_name(selected), str(hero.inventory.get_amount(selected)).trim_suffix(".0")]
+		inventory_text.text = "%s · %s" % [InventoryData.kind_name(selected), PlayerController.quantity(hero.inventory.get_amount(selected))]
 		use_item.visible = IMAGES.has(selected)
 		use_item.text = "К рецепту"
 		if selected == BUNDLE:
@@ -517,7 +530,7 @@ func _refresh() -> void:
 		details.hide()
 		return
 	details.visible = not collapsed
-	eat.text = hud._eat_button.text
+	eat.text = "Поесть (%s)" % PlayerController.quantity(hero.inventory.get_amount(RecoveryActionSystem.FOOD))
 	var sources := [hud._health_bar, hud._food_bar, hud._water_bar, hud._energy_bar]
 	for i in bars.size():
 		bars[i].value = sources[i].value
@@ -529,10 +542,9 @@ func _refresh() -> void:
 	match page:
 		Page.HERO:
 			var lines := PackedStringArray([hero.get_full_name() + " · %d лет" % hero.age,
-				"Настроение · %s" % hero.mood, "Навык сбора · %s" % hero.get_skill(CharacterData.GATHERING_SKILL),
-				"Рубило · " + ("рецепт известен" if hero.knows_stone_chopper else "рецепт не изучен"), ""])
+				"Настроение · %d" % roundi(hero.mood), "Навык сбора · %s" % PlayerController.quantity(hero.get_skill(CharacterData.GATHERING_SKILL)), ""])
 			for i in CharacterAttributes.ATTRIBUTE_COUNT:
-				lines.append("%s · %s" % [CharacterAttributes.ATTRIBUTE_NAMES[i], hero.attributes.get_value(i)])
+				lines.append("%s · %d" % [CharacterAttributes.ATTRIBUTE_NAMES[i], roundi(hero.attributes.get_value(i))])
 			hero_text.text = "\n".join(lines)
 		Page.BAG:
 			_inventory(hero)
@@ -540,5 +552,5 @@ func _refresh() -> void:
 			hand.texture = _image("chopper") if items.system.equipped_id(hero.id) > 0 else null
 		Page.BUILD:
 			var count := int(hero.inventory.get_amount(BUNDLE))
-			material_status.text = "Связки в инвентаре · %d / %d\nРабота после доставки · %d с\n\nПКМ по свободной земле — разметка. ПКМ по площадке — доставка и строительство." % [count, Construction.BUNDLES_REQUIRED, roundi(Construction.LABOR_TICKS * SimulationCore.TICK_INTERVAL)]
+			material_status.text = "Связки в инвентаре · %d / %d\nРабота после доставки · %d с\nПКМ по площадке — доставка и строительство." % [count, Construction.BUNDLES_REQUIRED, roundi(Construction.LABOR_TICKS * SimulationCore.TICK_INTERVAL)]
 

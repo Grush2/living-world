@@ -16,7 +16,30 @@ func run() -> bool:
 	_test_shortage()
 	_test_thirst_priority()
 	_test_hut_ownership()
+	_test_locations()
 	return failed == 0
+
+
+func _test_locations() -> void:
+	var game := _fixture()
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	var queue := game.commands.action_queue
+	var system := queue.construction
+	var choices := system.recommend_huts(actor, game.resources, queue.drinking)
+	_check(not choices.is_empty() and choices.size() <= 3 and choices == system.recommend_huts(actor, game.resources, queue.drinking),
+		"Локальный подбор площадок воспроизводим и ограничен тремя местами")
+	if choices.is_empty():
+		return
+	var valid := true
+	for cell in choices:
+		valid = valid and system.route_error(actor, cell).is_empty()
+	_check(valid and system.sites.is_empty(), "Предпросмотр рекомендует достижимые места и не создаёт постройки")
+	actor.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
+	var offsets: Array[Vector2i] = []
+	_check(game.behavior.settler.try_work(actor, 0.0, offsets) and game.behavior.settler.site_cell == choices[0],
+		"Строитель использует первое место из общей оценки")
+	_check(not system.recommend_huts(actor, game.resources, queue.drinking).has(choices[0]),
+		"Занятый участок больше не предлагается")
 
 
 func _test_build(with_recipe: bool) -> void:
