@@ -403,7 +403,7 @@ func _open_transfer_items(target_id: int) -> void:
 
 
 func _add_resource_transfer(resource: int, amount: float, description: String) -> void:
-	_cell_menu.add_item(ResourceData.RESOURCE_NAMES[resource] + " · " + description)
+	_cell_menu.add_item(InventoryData.kind_name(resource) + " · " + description)
 	_cell_menu.set_item_metadata(_cell_menu.item_count - 1, [resource, amount])
 
 

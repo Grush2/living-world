@@ -60,7 +60,7 @@ func _test_invalid_operations() -> void:
 		_check(not source.add(WOOD, amount) and not source.remove(WOOD, amount)
 			and not source.transfer_to(target, WOOD, amount) and not source.has_amount(WOOD, amount),
 			"Недопустимое количество отвергается: %s" % str(amount))
-	for resource_type: int in [-1, ResourceData.RESOURCE_COUNT]:
+	for resource_type: int in [-1, InventoryData.KIND_COUNT]:
 		_check(not source.add(resource_type, 1.0) and not source.remove(resource_type, 1.0)
 			and not source.transfer_to(target, resource_type, 1.0) and not source.has_amount(resource_type, 1.0)
 			and source.get_amount(resource_type) == 0.0, "Неизвестный идентификатор не создаёт запись")

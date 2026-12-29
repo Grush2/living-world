@@ -21,6 +21,7 @@ static func run() -> bool:
 		InventoryDataTest.new(),
 		preload("res://tests/item_system_test.gd").new(),
 		preload("res://tests/craft_test.gd").new(),
+		preload("res://tests/tool_test.gd").new(),
 		GatherSystemTest.new(),
 		SaveGameTest.new(),
 		RecoveryActionTest.new(),

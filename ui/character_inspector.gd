@@ -423,7 +423,7 @@ func _show_inventory(inventory: InventoryData) -> void:
 	for resource_type in resource_ids:
 		var amount: float = contents[resource_type]
 		var display_amount: String = _amount_text(amount)
-		lines.append("%s: %s" % [ResourceData.RESOURCE_NAMES[resource_type], display_amount])
+		lines.append("%s: %s" % [InventoryData.kind_name(resource_type), display_amount])
 	_inventory_label.text = "\n".join(lines)
 
 

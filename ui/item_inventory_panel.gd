@@ -3,6 +3,7 @@ extends VBoxContainer
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
+const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
 
 var system: ItemSystem
 var runner: SimulationRunner
@@ -19,6 +20,9 @@ var _result := Label.new()
 var _craft := Button.new()
 var _recipe := Label.new()
 var _recipe_known_before: bool = false
+var _branch_info := Label.new()
+var _manual_branches := Button.new()
+var _chopper_branches := Button.new()
 
 
 func _ready() -> void:
@@ -26,13 +30,17 @@ func _ready() -> void:
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_craft.text = "Изготовить каменное рубило"
 	_recipe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for control in [_hand, _items, _equip, _recipe, _craft, _result]:
+	_branch_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for control in [_hand, _items, _equip, _recipe, _craft, _branch_info, _manual_branches, _chopper_branches, _result]:
 		add_child(control)
 	_equip.pressed.connect(_change_hand)
 	_craft.pressed.connect(_start_craft)
+	_manual_branches.pressed.connect(_start_branches.bind(false))
+	_chopper_branches.pressed.connect(_start_branches.bind(true))
 	_items.item_selected.connect(func(_index: int) -> void: _update_buttons())
 	runner.command_resolved.connect(_on_result)
 	actions.craft_finished.connect(_on_craft_finished)
+	actions.branch_work_finished.connect(_on_branch_finished)
 
 
 func show_actor(actor: CharacterData, may_manage: bool) -> void:
@@ -63,6 +71,9 @@ func _update_buttons() -> void:
 	_equip.disabled = _request >= 0
 	_recipe.visible = _may_manage
 	_craft.visible = _may_manage
+	_branch_info.visible = _may_manage
+	_manual_branches.visible = _may_manage
+	_chopper_branches.visible = _may_manage
 	if not _may_manage:
 		return
 	var available := _actor.inventory.has_amount(ResourceData.ResourceType.STONE, ActionQueueSystem.CHOPPER_STONE)
@@ -85,6 +96,28 @@ func _update_buttons() -> void:
 		_craft.text = actions.get_activity_text(_actor.id)
 	_recipe_known_before = known
 	_craft.disabled = not available or crafting or _request >= 0
+	var preparing := pending != null and pending.branch_ticks_left > 0
+	var wood := _actor.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0)
+	var tool := actions.get_usable_chopper_id(_actor) > 0
+	_branch_info.text = "1 ед. древесины → 1 связка"
+	if preparing:
+		_branch_info.text += "\n" + actions.get_activity_text(_actor.id)
+	elif not wood:
+		_branch_info.text += "\nНе хватает древесины."
+	elif not tool:
+		_branch_info.text += "\nДля быстрого способа возьми рубило в руку."
+	_manual_branches.text = "Руками · %d игр. с" % roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
+	_chopper_branches.text = "Рубилом · %d игр. с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
+	_manual_branches.disabled = not wood or preparing or _request >= 0
+	_chopper_branches.disabled = _manual_branches.disabled or not tool
+
+
+func _start_branches(with_chopper: bool) -> void:
+	if not _may_manage or (_chopper_branches.disabled if with_chopper else _manual_branches.disabled):
+		return
+	_request = runner.enqueue_command(PrepareBranchesCommand.new(player_id, _actor.id, with_chopper))
+	_result.text = "Команда ожидает тика" if _request >= 0 else "Команда не поставлена в очередь"
+	_update_buttons()
 
 
 func _start_craft() -> void:
@@ -122,6 +155,12 @@ func _on_craft_finished(actor_id: int, item_id: int) -> void:
 		var discovered := not _recipe_known_before and _actor.knows_stone_chopper
 		show_actor(_actor, _may_manage)
 		_result.text = ("Открыт рецепт. " if discovered else "") + ("Изготовлено рубило №%d" % item_id)
+
+
+func _on_branch_finished(actor_id: int) -> void:
+	if _actor != null and _actor.id == actor_id:
+		show_actor(_actor, _may_manage)
+		_result.text = "Подготовлена связка"
 
 
 static func _selected_id(options: OptionButton) -> int:

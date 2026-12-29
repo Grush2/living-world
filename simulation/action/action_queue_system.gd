@@ -13,6 +13,9 @@ const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CRAFT_TICKS: int = 30
 const CHOPPER_STONE: float = 1.0
 const CHOPPER_QUALITY: int = 50
+const MANUAL_BRANCH_TICKS: int = 50
+const CHOPPER_BRANCH_TICKS: int = 20
+signal branch_work_finished(character_id: int)
 signal craft_finished(character_id: int, item_id: int)
 signal transfer_finished(character_id: int, recipient_id: int)
 
@@ -31,6 +34,8 @@ class PendingQueue:
 	var transfer: ItemCommand
 	var craft_ticks_left: int = 0
 	var craft_is_probe: bool = false
+	var branch_ticks_left: int = 0
+	var branch_tool_id: int = -1
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -55,6 +60,50 @@ func replace_target(character: CharacterData, target: Vector2) -> bool:
 	_discard(character.id)
 	queue_changed.emit(character.id)
 	return true
+
+
+func get_usable_chopper_id(actor: CharacterData) -> int:
+	if item_system == null:
+		return -1
+	var id := item_system.equipped_id(actor.id)
+	var item := item_system.get_item(id)
+	return id if item != null and item.owner_id == actor.id and item.condition > 0 else -1
+
+
+func submit_branch_work(actor: CharacterData, use_chopper: bool) -> String:
+	var current: PendingQueue = _pending.get(actor.id)
+	if current != null and current.branch_ticks_left > 0:
+		return "Подготовка веток уже идёт"
+	if not actor.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0):
+		return "Нужна 1 ед. древесины"
+	var tool := get_usable_chopper_id(actor) if use_chopper else -1
+	if use_chopper and tool < 0:
+		return "Возьми исправное рубило в правую руку"
+	_discard(actor.id)
+	movement_system.stop_character(actor.id)
+	var pending := PendingQueue.new(actor, actor.position)
+	pending.branch_ticks_left = CHOPPER_BRANCH_TICKS if use_chopper else MANUAL_BRANCH_TICKS
+	pending.branch_tool_id = tool
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return ""
+
+
+func _advance_branch_work(id: int, pending: PendingQueue) -> void:
+	if pending.branch_tool_id > 0 and get_usable_chopper_id(pending.character) != pending.branch_tool_id:
+		pending.branch_ticks_left = 0
+		_advance_queue(id, pending)
+		action_failed.emit(id, "Подготовка остановлена: рубило больше не в руке")
+		return
+	pending.branch_ticks_left -= 1
+	if pending.branch_ticks_left > 0:
+		return
+	var completed := pending.character.inventory.prepare_branch_bundle()
+	_advance_queue(id, pending)
+	if completed:
+		branch_work_finished.emit(id)
+	else:
+		action_failed.emit(id, "Не удалось обменять древесину на связку")
 
 
 func submit_craft(actor: CharacterData, probe: bool = false) -> String:
@@ -442,7 +491,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0
+	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -487,6 +536,9 @@ func get_activity_text(character_id: int) -> String:
 	if pending != null and pending.craft_ticks_left > 0:
 		var title := "Пробует обработать камень" if pending.craft_is_probe else "Изготавливает рубило"
 		return "%s — %d%%" % [title, 100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS]
+	if pending != null and pending.branch_ticks_left > 0:
+		var duration := CHOPPER_BRANCH_TICKS if pending.branch_tool_id > 0 else MANUAL_BRANCH_TICKS
+		return "Подготовка веток — %d%%" % (100.0 * (duration - pending.branch_ticks_left) / duration)
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
 		if recovery.action_type == CharacterAction.ActionType.DRINK:
@@ -513,6 +565,9 @@ func update() -> void:
 			continue
 		if pending.craft_ticks_left > 0:
 			_advance_craft(character_id, pending)
+			continue
+		if pending.branch_ticks_left > 0:
+			_advance_branch_work(character_id, pending)
 			continue
 		if pending.recovery_action != null:
 			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:

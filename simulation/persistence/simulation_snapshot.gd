@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 8
+const SCHEMA_VERSION: int = 9
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
 const LEGACY_GAME_VERSION: String = "0.0.1"
@@ -277,13 +277,14 @@ func _restore_people(game: SavedSimulation, data: Dictionary, version: int) -> v
 		person.skills = _profile_values(raw.get("skills"), "skills", false)
 		person.knowledge = _profile_values(raw.get("knowledge"), "knowledge", false)
 		var inventory: Dictionary = object(raw.get("inventory"), "inventory")
-		if inventory.size() > ResourceData.RESOURCE_COUNT:
+		var kind_count := InventoryData.KIND_COUNT if version >= 9 else ResourceData.RESOURCE_COUNT
+		if inventory.size() > kind_count:
 			reject("inventory")
 			return
 		for key in inventory:
 			var resource_id: int = integer_text(str(key), "inventory.resource")
 			var amount: float = number(inventory[key], "inventory.amount")
-			if not person.inventory.add(resource_id, amount):
+			if resource_id < 0 or resource_id >= kind_count or not person.inventory.add(resource_id, amount):
 				reject("inventory")
 				return
 		if not error.is_empty():

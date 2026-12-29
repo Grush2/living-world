@@ -4,6 +4,7 @@ extends SnapshotReader
 const MAX_COMMANDS: int = 100000
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
+const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 var _version: int
 
@@ -32,6 +33,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 				"resource": command.resource_type, "amount": command.amount})
 		elif command is CraftCommand:
 			record.merge({"type": "craft_chopper", "append": false, "probe": command.is_probe})
+		elif command is PrepareBranchesCommand:
+			record.merge({"type": "prepare_branches", "append": false, "chopper": command.use_chopper})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -66,6 +69,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"autonomous_recovery": pending.autonomous_recovery})
 		queues.back()["craft_ticks_left"] = pending.craft_ticks_left
 		queues.back()["craft_is_probe"] = pending.craft_is_probe
+		queues.back()["branch_ticks_left"] = pending.branch_ticks_left
+		queues.back()["branch_tool"] = str(pending.branch_tool_id)
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -282,7 +287,17 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				or pending.autonomous_recovery or game.movement.is_moving(id) or expected != pending.character.position
 			):
 				reject("queue.craft_ticks_left: несовместимое действие или позиция")
-		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.actions.is_empty():
+		if _version >= 9:
+			pending.branch_tool_id = identifier(raw.get("branch_tool"), "queue.branch_tool", true)
+			var duration := ActionQueueSystem.CHOPPER_BRANCH_TICKS if pending.branch_tool_id > 0 else ActionQueueSystem.MANUAL_BRANCH_TICKS
+			pending.branch_ticks_left = small_int(raw.get("branch_ticks_left"), "queue.branch_ticks_left", 0, duration)
+			if (pending.branch_ticks_left == 0 and pending.branch_tool_id > 0) or (pending.branch_ticks_left > 0 and (
+				pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
+				or pending.craft_ticks_left > 0 or pending.autonomous_recovery or game.movement.is_moving(id)
+				or expected != pending.character.position or (pending.branch_tool_id > 0 and game.commands.items.get_item(pending.branch_tool_id) == null)
+			)):
+				reject("queue.branch: несовместимое действие или инструмент")
+		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -417,6 +432,11 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					return
 				var probe := flag(raw.get("probe"), "command.probe") if _version >= 8 else true
 				command = CraftCommand.new(player, actor, probe)
+			"prepare_branches":
+				if _version < 9 or append:
+					reject("command.type")
+					return
+				command = PrepareBranchesCommand.new(player, actor, flag(raw.get("chopper"), "command.chopper"))
 			_:
 				reject("command.type")
 				return
@@ -430,7 +450,8 @@ func _restore_item_command(raw: Dictionary, player: int, actor: int, kind: int) 
 	var resource := -1
 	var amount := 0.0
 	if _version >= 6:
-		resource = small_int(raw.get("resource"), "command.resource", -1, ResourceData.RESOURCE_COUNT - 1)
+		var kind_count := InventoryData.KIND_COUNT if _version >= 9 else ResourceData.RESOURCE_COUNT
+		resource = small_int(raw.get("resource"), "command.resource", -1, kind_count - 1)
 		amount = number(raw.get("amount"), "command.amount")
 	var id := identifier(raw.get("item"), "command.item", resource != -1)
 	var recipient := identifier(raw.get("recipient"), "command.recipient", kind != ItemSystem.Action.TRANSFER)

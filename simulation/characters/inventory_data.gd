@@ -3,6 +3,8 @@ extends RefCounted
 
 # Допуск относительной погрешности операции с float.
 const DELTA_TOLERANCE: float = 1e-12
+const PREPARED_BRANCHES: int = ResourceData.RESOURCE_COUNT
+const KIND_COUNT: int = PREPARED_BRANCHES + 1
 
 var _amounts: Dictionary[int, float] = {}
 var _revision: int = 0
@@ -50,6 +52,24 @@ func get_revision() -> int:
 	return _revision
 
 
+func prepare_branch_bundle() -> bool:
+	var source := get_amount(ResourceData.ResourceType.WOOD)
+	var destination := get_amount(PREPARED_BRANCHES)
+	if not _matches_amount(source - (source - 1.0), 1.0) or source < 1.0:
+		return false
+	if not _can_credit(destination, 1.0, destination + 1.0):
+		return false
+	_set_amount(ResourceData.ResourceType.WOOD, source - 1.0)
+	_set_amount(PREPARED_BRANCHES, destination + 1.0)
+	return true
+
+
+static func kind_name(id: int) -> String:
+	if id == PREPARED_BRANCHES:
+		return "Подготовленные связки"
+	return ResourceData.RESOURCE_NAMES[id]
+
+
 func transfer_to(destination: InventoryData, resource_type: int, amount: float) -> bool:
 	if destination == null or destination == self or not has_amount(resource_type, amount):
 		return false
@@ -80,7 +100,7 @@ func _set_amount(resource_type: int, amount: float) -> void:
 
 
 static func _is_valid_request(resource_type: int, amount: float) -> bool:
-	return ResourceData.is_valid_resource(resource_type) and is_finite(amount) and amount > 0.0
+	return resource_type >= 0 and resource_type < KIND_COUNT and is_finite(amount) and amount > 0.0
 
 
 static func _can_credit(current: float, amount: float, updated: float) -> bool:
