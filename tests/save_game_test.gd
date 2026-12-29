@@ -170,8 +170,14 @@ func _test_slot() -> void:
 	var first: String = FileAccess.get_file_as_string(path)
 	var initial: SavedSimulation = slot.load_game()
 	_check(initial != null and _json(codec.capture(initial)) == _json(codec.capture(game)), "Файл читается обратно без потерь")
+	_check(initial != null and initial.tutorial_flags == 0 and not first.contains("tutorial_flags"),
+		"Сохранение без данных обучения загружается с подсказками по умолчанию")
 	_step(game, 5)
+	game.tutorial_flags = 7
 	_check(slot.save(game) and FileAccess.get_file_as_string(path + ".bak") == first, "Предыдущая версия хранится в резервной копии")
+	var with_guide := slot.load_game()
+	_check(with_guide != null and with_guide.tutorial_flags == 7
+		and _json(codec.capture(with_guide)) == _json(codec.capture(game)), "Прогресс подсказок сохраняется отдельно от снимка симуляции")
 	var current: String = FileAccess.get_file_as_string(path)
 	DirAccess.make_dir_absolute(path + ".tmp")
 	_check(not slot.save(game) and FileAccess.get_file_as_string(path) == current

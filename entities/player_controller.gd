@@ -1,6 +1,8 @@
 class_name PlayerController
 extends Node2D
 
+signal cell_actions_opened(missing_bundles: bool)
+
 var player_manager: PlayerManager
 var simulation: SimulationRunner
 var action_queue: ActionQueueSystem
@@ -366,7 +368,7 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 		_:
 			if not GatherSystem.ACTION_NAMES.has(option):
 				return
-			command = GatherCommand.new(player_id, character.id, cell, option, append)
+			command = GatherCommand.new(player_id, character.id, cell, option, append, not append)
 	var sequence: int = simulation.enqueue_command(command)
 	print("Команда №%d поставлена в очередь обработки" % sequence)
 
@@ -427,6 +429,8 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			_add_option("Удалить постройку", MENU_REMOVE_HUT)
 	_cell_menu.add_separator("Маршрут проверится после выбора")
 	_show_context_menu(screen_position)
+	var build_index := _cell_menu.get_item_index(MENU_WORK_HUT)
+	cell_actions_opened.emit(build_index >= 0 and _cell_menu.is_item_disabled(build_index))
 
 
 func _open_character_menu(screen_position: Vector2) -> bool:

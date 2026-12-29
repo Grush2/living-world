@@ -23,6 +23,8 @@ func save(game: SavedSimulation) -> bool:
 	if snapshot.is_empty():
 		error = codec.error
 		return false
+	if game.tutorial_flags != 0:
+		snapshot["tutorial_flags"] = game.tutorial_flags
 
 	start = Time.get_ticks_usec()
 	var payload: PackedByteArray = JSON.stringify(snapshot, "", true, true).to_utf8_buffer()
@@ -116,4 +118,8 @@ func _read(path: String) -> SavedSimulation:
 	var codec := SimulationSnapshot.new()
 	var result: SavedSimulation = codec.restore(json.data)
 	error = codec.error
+	if result != null:
+		var flags: Variant = json.data.get("tutorial_flags", 0)
+		if (flags is float or flags is int) and flags >= 0 and flags <= 255 and flags == floorf(flags):
+			result.tutorial_flags = int(flags)
 	return result

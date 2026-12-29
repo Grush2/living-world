@@ -2,6 +2,16 @@
 class_name PlayerHUD
 extends CanvasLayer
 
+const FirstSessionGuide = preload("res://ui/first_session_guide.gd")
+const Construction = preload("res://simulation/world/construction_system.gd")
+const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
+var guide := FirstSessionGuide.new()
+var _guide_controls: PlayerController
+var _guide_panel: PanelContainer
+var _guide_label: Label
+var _guide_button: Button
+var _policy_button: MenuButton
+
 var player_manager: PlayerManager
 var action_queue: ActionQueueSystem
 var _simulation: SimulationRunner
@@ -40,7 +50,7 @@ func _ready() -> void:
 
 	_panel.offset_left = -190.0
 	_panel.offset_right = 190.0
-	_panel.offset_top = -219.0
+	_panel.offset_top = -249.0
 	_panel.offset_bottom = -12.0
 
 	_panel.mouse_filter = (
@@ -118,10 +128,10 @@ func _ready() -> void:
 
 	_water_bar = _create_stat_row(
 		content,
-		"Утоление жажды",
+		CharacterNeeds.NEED_NAMES[CharacterNeeds.Need.HYDRATION],
 		Color("#4d91c9")
 	)
-	_water_bar.tooltip_text = "100% — жажда полностью утолена"
+	_water_bar.tooltip_text = "Жажда растёт со временем и уменьшается после питья"
 
 	_energy_bar = _create_stat_row(
 		content,
@@ -134,6 +144,23 @@ func _ready() -> void:
 	content.add_child(actions)
 	_eat_button = _create_action_button(actions, "Поесть", CharacterAction.ActionType.EAT)
 	_rest_button = _create_action_button(actions, "Отдохнуть", CharacterAction.ActionType.REST)
+	_guide_button = Button.new()
+	_guide_button.toggle_mode = true
+	_guide_button.text = "Подсказки"
+	_guide_button.tooltip_text = "Показывать подсказки для первой игры"
+	_guide_button.toggled.connect(_on_guide_toggled)
+	actions.add_child(_guide_button)
+	_policy_button = MenuButton.new()
+	_policy_button.text = "Автоматизация потребностей"
+	_policy_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	content.add_child(_policy_button)
+	var policies := _policy_button.get_popup()
+	policies.add_check_item("Есть из инвентаря", CharacterAction.ActionType.EAT)
+	policies.add_check_item("Пить у ближайшей пресной воды", CharacterAction.ActionType.DRINK)
+	policies.add_check_item("Отдыхать при усталости", CharacterAction.ActionType.REST)
+	policies.id_pressed.connect(_request_policy)
+	policies.about_to_popup.connect(_refresh_policy)
+	_policy_button.tooltip_text = "Переключатели еды, питья и отдыха героя. S отменяет текущее действие."
 
 	_hint_label = Label.new()
 
@@ -151,6 +178,67 @@ func _ready() -> void:
 	)
 
 	content.add_child(_hint_label)
+	_create_guide_panel()
+
+
+func _create_guide_panel() -> void:
+	_guide_panel = PanelContainer.new()
+	add_child(_guide_panel)
+	_guide_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_guide_panel.offset_left = -192.0
+	_guide_panel.offset_right = 192.0
+	_guide_panel.offset_top = 92.0
+	_guide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guide_panel.hide()
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 12)
+	_guide_panel.add_child(margin)
+	_guide_label = Label.new()
+	_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(_guide_label)
+
+
+func bind_guide(controller: PlayerController, saved_flags: int) -> void:
+	_guide_controls = controller
+	guide.flags = saved_flags & FirstSessionGuide.SAVED_FLAGS
+	_guide_button.set_pressed_no_signal(guide.is_enabled())
+	controller.cell_actions_opened.connect(_on_cell_actions_opened)
+	_refresh()
+
+
+func _on_cell_actions_opened(missing_bundles: bool) -> void:
+	guide.menu_opened(missing_bundles)
+	_refresh()
+
+
+func _on_guide_toggled(enabled: bool) -> void:
+	guide.set_enabled(enabled)
+	_refresh()
+
+
+func _on_rest_completed(character_id: int) -> void:
+	var hero := player_manager.get_controlled_character(player_id)
+	if hero != null and hero.id == character_id:
+		guide.rest_completed()
+
+
+func _show_guide(character: CharacterData) -> void:
+	if character == null or _guide_controls == null:
+		_guide_panel.hide()
+		return
+	var recovery := action_queue.get_recovery_action(character.id)
+	var resting := recovery != null and recovery.action_type == CharacterAction.ActionType.REST
+	var hint := guide.message(
+		character.needs.get_value(CharacterNeeds.Need.ENERGY), resting,
+		character.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0),
+		character.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0), _guide_controls.follow_controls
+	)
+	if _guide_label.text != hint:
+		_guide_label.text = hint
+	_guide_panel.visible = not hint.is_empty()
 
 
 func _create_action_button(row: HBoxContainer, title: String, kind: int) -> Button:
@@ -168,6 +256,22 @@ func _request_recovery(kind: int, append: bool) -> void:
 		_simulation.enqueue_command(RecoveryCommand.new(player_id, hero.id, kind, append))
 
 
+func _request_policy(kind: int) -> void:
+	var hero := player_manager.get_controlled_character(player_id)
+	var player := player_manager.get_player(player_id)
+	if hero != null and player != null:
+		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, (player.personal_policy & (1 << kind)) == 0))
+
+
+func _refresh_policy() -> void:
+	var player := player_manager.get_player(player_id)
+	if player == null:
+		return
+	var popup := _policy_button.get_popup()
+	for index in range(popup.item_count):
+		popup.set_item_checked(index, (player.personal_policy & (1 << popup.get_item_id(index))) != 0)
+
+
 # Подключение игрока
 func setup(
 	new_player_manager: PlayerManager,
@@ -182,6 +286,7 @@ func setup(
 	action_queue = actions
 	_simulation = simulation
 	action_queue.action_failed.connect(_on_action_failed)
+	action_queue.rest_completed.connect(_on_rest_completed)
 	simulation.command_resolved.connect(_on_command_resolved)
 
 	_refresh()
@@ -192,6 +297,8 @@ func _on_action_failed(character_id: int, reason: String) -> void:
 	if hero != null and hero.id == character_id:
 		_last_action_error = reason
 		_last_failure_tick = _simulation.get_current_tick()
+		if reason.begins_with(Construction.NEED_MORE_BUNDLES):
+			guide.needs_bundles = true
 
 
 func _on_command_resolved(_sequence: int, issuer: int, accepted: bool, reason: String, tick: int) -> void:
@@ -199,6 +306,8 @@ func _on_command_resolved(_sequence: int, issuer: int, accepted: bool, reason: S
 		return
 	if not accepted:
 		_last_action_error = reason
+		if reason == Construction.NEED_FIRST_BUNDLE:
+			guide.needs_bundles = true
 	elif _last_failure_tick != tick:
 		_last_action_error = ""
 
@@ -304,8 +413,10 @@ func _refresh() -> void:
 			player_id
 		)
 	)
+	_show_guide(character)
 
 	if character == null:
+		_policy_button.disabled = true
 
 		_name_label.text = (
 			"Нет живого управляемого персонажа"
@@ -334,7 +445,7 @@ func _refresh() -> void:
 		CharacterNeeds.Need.SATIETY
 	)
 
-	_water_bar.value = character.needs.get_value(
+	_water_bar.value = character.needs.get_display_value(
 		CharacterNeeds.Need.HYDRATION
 	)
 
@@ -343,6 +454,7 @@ func _refresh() -> void:
 	)
 	_eat_button.disabled = false
 	_rest_button.disabled = false
+	_policy_button.disabled = false
 	var food: float = character.inventory.get_amount(RecoveryActionSystem.FOOD)
 	_eat_button.text = "Поесть (%s)" % String.num_scientific(food)
 	var activity: String = action_queue.get_activity_text(character.id)

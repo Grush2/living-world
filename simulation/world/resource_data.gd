@@ -21,7 +21,7 @@ const RESOURCE_COUNT: int = 11
 
 # Названия ресурсов
 const RESOURCE_NAMES: Array[String] = [
-	"Древесина",
+	"Ветки",
 	"Камень",
 	"Глина",
 	"Песок",

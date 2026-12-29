@@ -394,7 +394,7 @@ func _create_needs_inspector() -> void:
 	)
 
 
-func _attach_game_view() -> void:
+func _attach_game_view(tutorial_flags: int = 0) -> void:
 	_create_world_view()
 	resource_inspector.construction = command_processor.action_queue.construction
 	var construction_view := ConstructionView.new()
@@ -407,6 +407,7 @@ func _attach_game_view() -> void:
 	character_renderer.z_index = 1
 
 	character_renderer.setup(character_registry)
+	character_renderer.action_queue = command_processor.action_queue
 	character_renderer.sample_simulation_positions()
 	character_renderer.set_human_visual(_human_visual)
 	character_renderer.ground_selection = true
@@ -429,6 +430,7 @@ func _attach_game_view() -> void:
 	time_controls.setup(simulation)
 	_create_player_controller()
 	_create_camera()
+	player_hud.bind_guide(player_controller, tutorial_flags)
 	if developer_tools != null:
 		developer_tools.bind_view(world_renderer, resources)
 
@@ -529,6 +531,7 @@ func _save_game() -> void:
 	game.needs = needs_system
 	game.behavior = npc_behavior_system
 	game.runner = simulation
+	game.tutorial_flags = player_hud.guide.flags
 	var saved: bool = save_slot.save(game)
 	var message: String = "Отладочный мир сохранён" if _debug_save_active else "Мир сохранён"
 	save_controls.show_result(message if saved else save_slot.error, saved)
@@ -555,7 +558,7 @@ func _load_game() -> void:
 	npc_behavior_system = game.behavior
 	npc_behavior_system.trace_actions = OS.is_debug_build()
 	simulation = game.runner
-	_attach_game_view()
+	_attach_game_view(game.tutorial_flags)
 	save_controls.show_result("Отладочное сохранение загружено" if _debug_save_active else "Сохранение загружено", true)
 
 

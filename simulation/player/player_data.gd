@@ -13,6 +13,8 @@ var controlled_character_id: int = -1
 
 # Открытые возможности автоматизации
 var unlocked_automation: Dictionary = {}
+var personal_policy: int = 0
+var policy_retry_tick: int = 0
 
 
 # Создание данных игрока

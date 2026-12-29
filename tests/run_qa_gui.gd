@@ -380,7 +380,7 @@ func _check_resource_inspector(game: Node2D, hero: CharacterData) -> void:
 	resources.extract(cell.x, cell.y, food, 0.5)
 	game.resource_inspector._show_cell(cell.x, cell.y)
 	var description: String = game.resource_inspector._label.text
-	_check("Съедобные растения: 0.000 / 0.500" in description and "Возобновляемый · +0.005" in description,
+	_check("Съедобные растения: 0.000 / 0.500" in description and "Восстанавливается на 0.005 в секунду" in description,
 		"Инспектор сохраняет строку истощённого источника и показывает скорость")
 	for i in range(ResourceData.REGROWTH_INTERVAL * 3):
 		game.simulation.update(SimulationCore.TICK_INTERVAL)

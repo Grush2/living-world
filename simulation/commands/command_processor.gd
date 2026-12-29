@@ -6,6 +6,9 @@ const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
 const BuildCommand = preload("res://simulation/commands/build_command.gd")
+const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
+const MANUAL_POLICY_DELAY := 50
+const POLICY_CHECK_INTERVAL := 20
 var items := ItemSystem.new()
 
 var player_manager: PlayerManager
@@ -27,6 +30,22 @@ func _init(
 		gathering = GatherSystem.new(resources, movement_system)
 	action_queue = ActionQueueSystem.new(movement_system, gathering)
 	action_queue.item_system = items
+	player_manager.character_owner_changed.connect(_on_policy_owner_changed)
+
+
+func _on_policy_owner_changed(character_id: int) -> void:
+	var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(character_id)
+	if pending != null and pending.policy_recovery:
+		action_queue.cancel(character_id)
+
+
+func execute_at_tick(command: SimulationCommand, tick: int) -> bool:
+	var accepted := execute(command)
+	if accepted and command != null and not command is PersonalPolicyCommand:
+		var player := player_manager.get_player(command.player_id)
+		if player != null:
+			player.policy_retry_tick = tick + MANUAL_POLICY_DELAY
+	return accepted
 
 
 func execute(command: SimulationCommand) -> bool:
@@ -53,12 +72,25 @@ func execute(command: SimulationCommand) -> bool:
 		last_error = "Персонаж мёртв"
 		return false
 
+	if command is PersonalPolicyCommand:
+		if not RecoveryActionSystem.supports(command.action_type):
+			last_error = "Неизвестная настройка автоматизации"
+			return false
+		var bit: int = 1 << command.action_type
+		if command.enabled:
+			player.personal_policy |= bit
+		else:
+			player.personal_policy &= ~bit
+			action_queue.disable_policy_recovery(character.id, command.action_type)
+		return true
+
 	if command is MovementCommand:
 		return _execute_movement(command, character)
 
 	if command is GatherCommand:
 		last_error = action_queue.submit_gather(
-			character, command.cell, command.resource_type, command.append_to_queue
+			character, command.cell, command.resource_type, command.append_to_queue,
+			GatherSystem.MAX_AMOUNT, command.repeat
 		)
 		return last_error.is_empty()
 
@@ -152,3 +184,47 @@ func _execute_move(
 
 func update() -> void:
 	action_queue.update()
+
+
+func update_personal_policies(tick: int) -> void:
+	for player: PlayerData in player_manager._players.values():
+		if player.personal_policy == 0 or tick < player.policy_retry_tick:
+			continue
+		var actor := player_manager.get_controlled_character(player.id)
+		if actor == null or not action_queue.can_start_policy_recovery(actor.id):
+			continue
+		player.policy_retry_tick = tick + POLICY_CHECK_INTERVAL
+		var available := player.personal_policy
+		while available != 0:
+			var kind := _choose_policy_recovery(actor, available)
+			if kind == -1 or action_queue.start_policy_recovery(actor, kind):
+				break
+			available &= ~(1 << kind)
+
+
+func _choose_policy_recovery(actor: CharacterData, mask: int) -> int:
+	var kind := -1
+	var greatest_deficit := 0.0
+	for candidate in [CharacterAction.ActionType.DRINK, CharacterAction.ActionType.EAT, CharacterAction.ActionType.REST]:
+		if (mask & (1 << candidate)) == 0:
+			continue
+		var deficit: float
+		var threshold: float
+		match candidate:
+			CharacterAction.ActionType.DRINK:
+				deficit = actor.needs.get_deficit(CharacterNeeds.Need.HYDRATION)
+				threshold = NpcUtilityAI.THIRST_THRESHOLD
+				if action_queue.drinking == null or action_queue.drinking.nearest_shore(actor.position) == DrinkSystem.NO_SHORE:
+					continue
+			CharacterAction.ActionType.EAT:
+				deficit = actor.needs.get_deficit(CharacterNeeds.Need.SATIETY)
+				threshold = NpcUtilityAI.HUNGER_THRESHOLD
+				if actor.inventory.get_amount(RecoveryActionSystem.FOOD) <= 0.0:
+					continue
+			_:
+				deficit = actor.needs.get_deficit(CharacterNeeds.Need.ENERGY)
+				threshold = NpcUtilityAI.REST_THRESHOLD
+		if deficit >= threshold and deficit > greatest_deficit:
+			kind = candidate
+			greatest_deficit = deficit
+	return kind

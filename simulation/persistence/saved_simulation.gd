@@ -12,3 +12,4 @@ var commands: CommandProcessor
 var needs: NeedsSystem
 var behavior: NpcBehaviorSystem
 var runner: SimulationRunner
+var tutorial_flags: int = 0

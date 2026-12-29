@@ -28,6 +28,7 @@ var human_visual: HumanVisual
 var compact_rings: bool = false
 var ground_selection: bool = false
 var registry: CharacterRegistry
+var action_queue: ActionQueueSystem
 var visible_tree_count: int = 0
 var visible_character_count: int = 0
 var visible_sprite_count: int = 0
@@ -37,18 +38,23 @@ var _sprite_opacity: float = 0.0
 var _previous_positions: Dictionary[int, Vector2] = {}
 var _visual_segments: Dictionary[int, Vector2] = {}
 var _visual_fraction: float = 1.0
+var _inside_huts: Dictionary[int, bool] = {}
 
 
 func sample_simulation_positions() -> void:
 	var had_motion := not _visual_segments.is_empty()
 	_visual_segments.clear()
+	var inside_huts: Dictionary[int, bool] = {}
 	for character in registry.get_living_characters():
+		if action_queue != null and action_queue.is_inside_hut(character.id):
+			inside_huts[character.id] = true
 		var before: Vector2 = _previous_positions.get(character.id, character.position)
 		if before != character.position:
 			_visual_segments[character.id] = character.position - before
 		_previous_positions[character.id] = character.position
-	if had_motion or not _visual_segments.is_empty():
+	if had_motion or not _visual_segments.is_empty() or inside_huts != _inside_huts:
 		queue_redraw()
+	_inside_huts = inside_huts
 
 
 func set_visual_fraction(fraction: float) -> void:
@@ -71,7 +77,7 @@ func update_early_actors(movement: MovementSystem, simulation_speed: float, delt
 	var active: Dictionary[int, bool] = {}
 	if show_early_preview and _sprite_opacity > 0.0:
 		for character in _visible_actors:
-			if character.is_alive:
+			if character.is_alive and not _inside_huts.has(character.id):
 				active[character.id] = true
 	for id in _actor_previews.keys():
 		if not active.has(id):
@@ -172,7 +178,7 @@ func _draw() -> void:
 	var bounds := Rect2(view.position - footprint.end, view.size + footprint.size)
 	var visible: Array[CharacterData] = []
 	for character: CharacterData in registry.get_living_characters():
-		if bounds.has_point(visual_position(character)):
+		if not _inside_huts.has(character.id) and bounds.has_point(visual_position(character)):
 			visible.append(character)
 	visible_character_count = visible.size()
 	_visible_actors = visible
@@ -194,7 +200,7 @@ func _draw() -> void:
 	if ground_selection:
 		return
 	var selected: CharacterData = registry.get_character(_selected_id)
-	if selected != null and selected.is_alive:
+	if selected != null and selected.is_alive and not _inside_huts.has(selected.id):
 		var ring: float = radius * 1.9
 		if _sprite_opacity > 0.0:
 			ring = lerpf(ring, human_visual.height() * 0.26, _sprite_opacity)
@@ -290,6 +296,8 @@ func find_character_at(local_position: Vector2) -> CharacterData:
 	var select_body: bool = human_visual != null and human_visual.opacity(get_screen_scale()) >= 0.5
 	var best_distance: float = get_selection_radius()
 	for character: CharacterData in registry.get_living_characters():
+		if _inside_huts.has(character.id):
+			continue
 		var distance: float = visual_position(character).distance_to(local_position)
 		if distance <= best_distance:
 			best_distance = distance

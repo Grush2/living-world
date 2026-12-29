@@ -132,7 +132,7 @@ func _add_resource_section(tabs: TabContainer) -> void:
 		buttons.add_child(button)
 		button.pressed.connect(_set_fraction.bind(FRACTIONS[index]))
 	_growth = Button.new()
-	_growth.text = "Ускорить восстановление · 60 игр. с"
+	_growth.text = "Добавить 60 секунд восстановления"
 	_growth.add_theme_font_size_override("font_size", 12)
 	_actions.add_child(_growth)
 	_growth.pressed.connect(_advance)
@@ -213,7 +213,7 @@ func _refresh() -> void:
 	for kind: int in _buttons:
 		var capacity: float = _resources.get_capacity(_selected.x, _selected.y, kind)
 		var renewable: bool = _resources.is_renewable(kind)
-		var growth: String = "Возобновляемый · +%.3f / игр. с" % (capacity * ResourceData.REGROWTH_RATES[kind]) 			if renewable else "Невозобновляемый · 0 / игр. с"
+		var growth: String = "Восстанавливается на %.3f в секунду" % (capacity * ResourceData.REGROWTH_RATES[kind]) if renewable else "Запас не восстанавливается"
 		var summary: String = "%s: %.3f / %.3f\n%s" % [
 			ResourceData.RESOURCE_NAMES[kind], _resources.get_amount(_selected.x, _selected.y, kind), capacity, growth,
 		]

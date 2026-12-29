@@ -405,7 +405,7 @@ func _refresh_panel() -> void:
 
 	# Обновляем значения и цвет шкал.
 	for need in range(CharacterNeeds.NEED_COUNT):
-		_bars[need].value = needs.get_value(need)
+		_bars[need].value = needs.get_display_value(need)
 
 		var bar_color := Color.WHITE
 

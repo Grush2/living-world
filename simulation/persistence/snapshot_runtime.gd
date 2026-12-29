@@ -6,6 +6,7 @@ const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
 const BuildCommand = preload("res://simulation/commands/build_command.gd")
+const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 var _version: int
@@ -24,7 +25,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 				"target": pair(command.target_position), "append": command.append_to_queue})
 		elif command is GatherCommand:
 			record.merge({"type": "gather", "cell": cell_pair(command.cell),
-				"resource": command.resource_type, "append": command.append_to_queue})
+				"resource": command.resource_type, "append": command.append_to_queue, "repeat": command.repeat})
 		elif command is DrinkCommand:
 			record.merge({"type": "drink", "cell": cell_pair(command.source), "append": command.append_to_queue})
 		elif command is RecoveryCommand:
@@ -39,6 +40,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "prepare_branches", "append": false, "chopper": command.use_chopper})
 		elif command is BuildCommand:
 			record.merge({"type": "build", "append": false, "kind": command.action, "cell": cell_pair(command.cell)})
+		elif command is PersonalPolicyCommand:
+			record.merge({"type": "personal_policy", "append": false, "kind": command.action_type, "enabled": command.enabled})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -77,6 +80,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["branch_tool"] = str(pending.branch_tool_id)
 		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
 		queues.back()["hut_rest"] = null if pending.hut_rest_cell == ConstructionSystem.NO_SITE else cell_pair(pending.hut_rest_cell)
+		queues.back()["policy_recovery"] = pending.policy_recovery
+		queues.back()["resume_build"] = null if pending.resume_build == ConstructionSystem.NO_SITE else cell_pair(pending.resume_build)
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -178,7 +183,7 @@ func _save_action(action: CharacterAction) -> Dictionary:
 	return {
 		"type": action.action_type, "target": pair(action.target_position), "phase": action.phase,
 		"cell": cell_pair(action.source_cell), "resource": action.resource_type,
-		"limit": action.gather_limit, "progress": action.gather_ticks,
+		"limit": action.gather_limit, "progress": action.gather_ticks, "repeat": action.repeat_gather,
 	}
 
 
@@ -208,6 +213,8 @@ func _restore_action(value: Variant, game: SavedSimulation, active: bool) -> Cha
 	action.resource_type = small_int(raw.get("resource"), "action.resource", 0, ResourceData.RESOURCE_COUNT - 1)
 	action.gather_limit = number(raw.get("limit"), "action.limit", 0.0, GatherSystem.MAX_AMOUNT)
 	action.gather_ticks = small_int(raw.get("progress"), "action.progress", 0, GatherSystem.CYCLE_TICKS - 1)
+	if _version >= 14 and kind == CharacterAction.ActionType.GATHER:
+		action.repeat_gather = flag(raw.get("repeat"), "action.repeat")
 	if not game.movement.is_position_walkable(target):
 		reject("action.target: непроходимая позиция")
 	if (not active and action.phase != CharacterAction.Phase.WAITING) or (
@@ -327,6 +334,17 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				reject("queue.hut_rest: несовместимое действие или место отдыха")
 		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.hut_rest_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
+		if _version >= 15:
+			pending.policy_recovery = flag(raw.get("policy_recovery"), "queue.policy_recovery")
+			if raw.get("resume_build") != null:
+				pending.resume_build = cell(raw.get("resume_build"), "queue.resume_build", game.world)
+				if not pending.policy_recovery or not queue.construction.is_buildable(pending.resume_build):
+					reject("queue.resume_build")
+			if pending.policy_recovery:
+				var owner := game.players.get_player(game.players.get_character_owner(id))
+				if (pending.recovery_action == null or pending.autonomous_recovery or pending.hut_rest_cell != ConstructionSystem.NO_SITE
+					or owner == null or (owner.personal_policy & (1 << pending.recovery_action.action_type)) == 0):
+					reject("queue.policy_recovery: нет действующей настройки")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
 		if not error.is_empty():
@@ -445,7 +463,14 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					command = DrinkCommand.new(player, actor, point, append)
 				else:
 					var resource_id: int = small_int(raw.get("resource"), "command.resource", 0, ResourceData.RESOURCE_COUNT - 1)
-					command = GatherCommand.new(player, actor, point, resource_id, append)
+					var repeat := _version >= 14 and flag(raw.get("repeat"), "command.repeat")
+					command = GatherCommand.new(player, actor, point, resource_id, append, repeat)
+			"personal_policy":
+				if _version < 15 or append:
+					reject("command.type")
+					return
+				var kind := small_int(raw.get("kind"), "command.kind", CharacterAction.ActionType.EAT, CharacterAction.ActionType.DRINK)
+				command = PersonalPolicyCommand.new(player, actor, kind, flag(raw.get("enabled"), "command.enabled"))
 			"recovery":
 				if _version == 1:
 					reject("command.type")

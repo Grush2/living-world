@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 13
+const SCHEMA_VERSION: int = 15
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
@@ -25,6 +25,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		players.append({
 			"id": str(player.id), "name": player.player_name, "controlled": str(player.controlled_character_id),
 			"automation": player.unlocked_automation.duplicate(true),
+			"personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
 		})
 	var runtime := SnapshotRuntime.new()
 	var runtime_data: Dictionary = runtime.capture(game)
@@ -82,7 +83,7 @@ func restore(raw: Variant) -> SavedSimulation:
 	_restore_people(game, data, version)
 	if not error.is_empty():
 		return null
-	_restore_players(game, data)
+	_restore_players(game, data, version)
 	var rng_state: int = integer_text(data.get("character_rng"), "character_rng")
 	if not error.is_empty():
 		return null
@@ -332,7 +333,7 @@ func _restore_people(game: SavedSimulation, data: Dictionary, version: int) -> v
 				return
 
 
-func _restore_players(game: SavedSimulation, data: Dictionary) -> void:
+func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> void:
 	game.players = PlayerManager.new(game.registry)
 	var highest: int = 0
 	for entry in items(data.get("players"), "players", MAX_PLAYERS):
@@ -346,6 +347,12 @@ func _restore_players(game: SavedSimulation, data: Dictionary) -> void:
 			return
 		var player := PlayerData.new(id, string(raw.get("name"), "player.name"))
 		player.unlocked_automation = _profile_values(raw.get("automation"), "automation", true)
+		if version >= 15:
+			const POLICY_BITS := (1 << CharacterAction.ActionType.EAT) | (1 << CharacterAction.ActionType.REST) | (1 << CharacterAction.ActionType.DRINK)
+			player.personal_policy = small_int(raw.get("personal_policy"), "player.personal_policy", 0, POLICY_BITS)
+			player.policy_retry_tick = integer_text(raw.get("policy_retry_tick"), "player.policy_retry_tick")
+			if (player.personal_policy & ~POLICY_BITS) != 0 or player.policy_retry_tick < 0:
+				reject("player.personal_policy: флаги или задержка")
 		player.controlled_character_id = controlled
 		game.players._players[id] = player
 		if controlled != -1:

@@ -30,6 +30,8 @@ static func run() -> bool:
 		WaterSurvivalTest.new(),
 		ResourceRegrowthTest.new(),
 		ContextCommandTest.new(),
+		preload("res://tests/first_session_guide_test.gd").new(),
+		preload("res://tests/personal_policy_test.gd").new(),
 		preload("res://tests/terrain_surface_test.gd").new()
 	]
 

@@ -184,7 +184,7 @@ func _show_cell(x: int, y: int) -> void:
 		var amount: float = resources.get_amount(x, y, i)
 		lines.append("%s: %.3f / %.3f" % [ResourceData.RESOURCE_NAMES[i], amount, capacity])
 		if resources.is_renewable(i):
-			lines.append("  Возобновляемый · +%.3f / игр. с" % (capacity * ResourceData.REGROWTH_RATES[i]))
+			lines.append("  Восстанавливается на %.3f в секунду" % (capacity * ResourceData.REGROWTH_RATES[i]))
 		else:
 			lines.append("  Невозобновляемый")
 

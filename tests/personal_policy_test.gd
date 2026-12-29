@@ -1,0 +1,135 @@
+extends RefCounted
+
+const Policy = preload("res://simulation/commands/personal_policy_command.gd")
+const Build = preload("res://simulation/commands/build_command.gd")
+const ENERGY := CharacterNeeds.Need.ENERGY
+const FOOD := ResourceData.ResourceType.WILD_FOOD
+const WOOD := ResourceData.ResourceType.WOOD
+const REST := CharacterAction.ActionType.REST
+const EAT := CharacterAction.ActionType.EAT
+const DRINK := CharacterAction.ActionType.DRINK
+const SOURCE := Vector2i(12, 2)
+
+var passed: int = 0
+var failed: int = 0
+
+
+func run() -> bool:
+	_test_food_and_water()
+	_test_interrupted_gather()
+	_test_build_and_manual_priority()
+	return failed == 0
+
+
+func _test_food_and_water() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var codec := SimulationSnapshot.new()
+	var previous := codec.capture(game)
+	previous["schema_version"] = 14
+	for player: Dictionary in previous["players"]:
+		player.erase("personal_policy")
+		player.erase("policy_retry_tick")
+	var legacy := codec.restore(previous)
+	_check(legacy != null and legacy.local_player.personal_policy == 0, "Схема 14 загружается с выключенной автоматизацией")
+	hero.needs.set_value(CharacterNeeds.Need.SATIETY, 45.0)
+	_step(game, 25)
+	_check(hero.inventory.get_amount(FOOD) == 0.125, "Старые и новые игры начинают с выключенной автоматизацией")
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id + 1, EAT, true))
+	_step(game, 1)
+	_check(game.local_player.personal_policy == 0, "Чужой персонаж не может получить настройку игрока")
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, EAT, true))
+	var fixture := SaveGameTest.new()._roundtrip(game)
+	_check(fixture != null and fixture.runner._pending.size() == 1, "Ожидающий переключатель восстанавливается")
+	_step(game, 25)
+	_check(hero.inventory.get_amount(FOOD) == 0.0 and game.commands.action_queue.get_recovery_action(hero.id) == null,
+		"Автоеда использует реальный запас и останавливается без еды")
+
+	game = WaterSurvivalTest.new()._fixture()
+	hero = game.players.get_controlled_character(game.local_player.id)
+	hero.needs.set_value(CharacterNeeds.Need.HYDRATION, 45.0)
+	_enable(game, hero, DRINK)
+	var recovery := game.commands.action_queue.get_recovery_action(hero.id)
+	_check(recovery != null and recovery.action_type == DRINK
+		and game.world.get_water_type(recovery.source_cell) == WorldData.WaterType.FRESH, "Автопитьё выбирает пресную воду")
+	_step(game, 100)
+	_check(hero.needs.get_value(CharacterNeeds.Need.HYDRATION) > 85.0, "Автопитьё восстанавливает воду у берега")
+
+
+func _test_interrupted_gather() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	hero.needs.set_value(ENERGY, 40.0)
+	game.commands.execute(GatherCommand.new(game.local_player.id, hero.id, SOURCE, WOOD))
+	_enable(game, hero, REST)
+	var queue := game.commands.action_queue
+	_check(queue._pending[hero.id].policy_recovery and hero.inventory.get_amount(WOOD) == 0.0,
+		"Сбор отложен на время отдыха без списания запаса")
+	var saved := SaveGameTest.new()._roundtrip(game)
+	_check(saved != null and saved.local_player.personal_policy == (1 << REST), "Сохранение хранит настройки и прерванную работу")
+	if saved == null:
+		return
+	var saved_hero := saved.registry.get_character(hero.id)
+	_step(saved, 240)
+	_check(saved_hero.inventory.get_amount(WOOD) == 1.0, "После загрузки отдых завершается и сбор возобновляется один раз")
+
+	game.resources.extract(SOURCE.x, SOURCE.y, WOOD, game.resources.get_amount(SOURCE.x, SOURCE.y, WOOD))
+	game.resources.set_initial_amount(SOURCE.x, SOURCE.y, WOOD, 0.0)
+	var errors: Array[String] = []
+	queue.action_failed.connect(func(id: int, reason: String) -> void:
+		if id == hero.id:
+			errors.append(reason)
+	)
+	_step(game, 90)
+	_check(hero.inventory.get_amount(WOOD) == 0.0 and errors.has("Источник исчерпан")
+		and queue.get_action_count(hero.id) == 0, "Исчезнувший источник объяснён, сбор не возобновляется")
+
+
+func _test_build_and_manual_priority() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var cell := hero.get_cell(MovementSystem.TILE_SIZE)
+	var queue := game.commands.action_queue
+	game.commands.execute(Build.new(game.local_player.id, hero.id, Build.Action.PLACE, cell))
+	hero.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
+	game.commands.execute(Build.new(game.local_player.id, hero.id, Build.Action.WORK, cell))
+	_step(game, 5)
+	var site := queue.construction.sites[cell]
+	hero.needs.set_value(ENERGY, 40.0)
+	_enable(game, hero, REST)
+	_check(queue._pending[hero.id].resume_build == cell and site.labor == 5,
+		"Отдых сохраняет положение и уже выполненную работу на стройплощадке")
+	_step(game, 140)
+	_check(site.is_complete() and hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 0.0,
+		"Возобновлённая стройка завершается без повторного расхода")
+	hero.needs.set_value(ENERGY, 35.0)
+	_step(game, 25)
+	game.runner.enqueue_command(MovementCommand.new(game.local_player.id, hero.id, Vector2.ZERO, MovementCommand.CommandType.STOP))
+	_step(game, 30)
+	_check(queue.get_action_count(hero.id) == 0 and hero.needs.get_value(ENERGY) < 60.0,
+		"S прекращает автоматическое действие и удерживает ручной приоритет")
+	_step(game, 25)
+	_check(queue.get_recovery_action(hero.id) != null, "Автоматизация возвращается после паузы ручного приоритета")
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, REST, false))
+	_step(game, 1)
+	_check(queue.get_action_count(hero.id) == 0 and game.local_player.personal_policy == 0,
+		"Выключение переключателя прекращает текущий автоотдых")
+
+
+func _enable(game: SavedSimulation, hero: CharacterData, kind: int) -> void:
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, kind, true))
+	_step(game, 1)
+
+
+func _step(game: SavedSimulation, count: int) -> void:
+	for index in range(count):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+		print("[OK] ", label)
+	else:
+		failed += 1
+		push_error(label)

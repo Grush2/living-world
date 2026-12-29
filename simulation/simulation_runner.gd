@@ -96,10 +96,11 @@ func _run_tick(tick: int) -> void:
 	if has_commands:
 		_pending = []
 		for entry in batch:
-			entry.accepted = _commands.execute(entry.command)
+			entry.accepted = _commands.execute_at_tick(entry.command, tick)
 			entry.reason = _commands.last_error
 
 	_needs.update(SimulationCore.TICK_INTERVAL)
+	_commands.update_personal_policies(tick)
 	_behavior.update(SimulationCore.TICK_INTERVAL)
 	_movement.update(SimulationCore.TICK_INTERVAL)
 	_commands.update()

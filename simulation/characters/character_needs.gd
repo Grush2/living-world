@@ -23,7 +23,7 @@ const NO_NEED: int = -1
 
 const NEED_NAMES: Array[String] = [
 	"Сытость",
-	"Утоление жажды",
+	"Жажда",
 	"Бодрость",
 	"Безопасность",
 	"Социализация",
@@ -57,6 +57,10 @@ func get_value(need: int) -> float:
 		return 0.0
 
 	return values[need]
+
+
+func get_display_value(need: int) -> float:
+	return get_deficit(need) if need == Need.HYDRATION else get_value(need)
 
 
 func set_value(need: int, value: float) -> void:

@@ -18,6 +18,7 @@ var source_cell: Vector2i
 var resource_type: int
 var gather_limit: float = GatherSystem.MAX_AMOUNT
 var gather_ticks: int = 0
+var repeat_gather: bool = false
 var remaining: float = 0.0
 var rest_elapsed: float = 0.0
 

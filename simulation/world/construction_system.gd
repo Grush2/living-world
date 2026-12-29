@@ -6,6 +6,8 @@ const BUNDLES_REQUIRED: int = 3
 const LABOR_TICKS: int = 60
 const HUT_REST_RATE: float = RecoveryActionSystem.REST_RECOVERY_RATE * 2.0
 const NO_SITE := Vector2i(-1, -1)
+const NEED_FIRST_BUNDLE := "Принеси хотя бы одну подготовленную связку"
+const NEED_MORE_BUNDLES := "Не хватает связок: нужно ещё"
 
 class Site:
 	var bundles: int = 0
@@ -64,7 +66,7 @@ func contribute(actor: CharacterData, cell: Vector2i) -> String:
 			site.bundles += available
 			site_changed.emit(cell)
 		if site.bundles < BUNDLES_REQUIRED:
-			return "Не хватает связок: нужно ещё %d" % (BUNDLES_REQUIRED - site.bundles)
+			return "%s %d" % [NEED_MORE_BUNDLES, BUNDLES_REQUIRED - site.bundles]
 	site.labor += 1
 	site_changed.emit(cell)
 	return ""

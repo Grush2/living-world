@@ -5,8 +5,10 @@ signal queue_changed(character_id: int)
 signal action_failed(character_id: int, reason: String)
 signal gather_finished(character_id: int, reason: String)
 signal drink_finished(character_id: int)
+signal rest_completed(character_id: int)
 
 const MAX_ACTIONS: int = 32
+const GATHER_SEARCH_RADIUS: int = 4
 const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
@@ -41,6 +43,8 @@ class PendingQueue:
 	var build_cell: Vector2i = ConstructionSystem.NO_SITE
 	var hut_rest_cell: Vector2i = ConstructionSystem.NO_SITE
 	var autonomous_recovery: bool = false
+	var policy_recovery: bool = false
+	var resume_build: Vector2i = ConstructionSystem.NO_SITE
 	var actions: Array[CharacterAction] = []
 
 	func _init(actor: CharacterData, target: Vector2) -> void:
@@ -77,7 +81,7 @@ func submit_build(actor: CharacterData, cell: Vector2i) -> String:
 	if current != null and current.build_cell == cell:
 		return ""
 	if site.bundles < ConstructionSystem.BUNDLES_REQUIRED and not actor.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0):
-		return "Принеси хотя бы одну подготовленную связку"
+		return ConstructionSystem.NEED_FIRST_BUNDLE
 	var target := GatherSystem.cell_center(cell)
 	if actor.position.distance_to(target) <= GatherSystem.ARRIVAL_DISTANCE:
 		movement_system.stop_character(actor.id)
@@ -123,6 +127,74 @@ func submit_hut_rest(actor: CharacterData, cell: Vector2i) -> String:
 	construction.reserve_rest(actor.id, cell)
 	queue_changed.emit(actor.id)
 	return ""
+
+
+func is_inside_hut(character_id: int) -> bool:
+	var pending: PendingQueue = _pending.get(character_id)
+	return pending != null and pending.hut_rest_cell != ConstructionSystem.NO_SITE and pending.recovery_action != null
+
+
+func can_start_policy_recovery(character_id: int) -> bool:
+	var pending: PendingQueue = _pending.get(character_id)
+	return pending == null or (pending.recovery_action == null and pending.transfer == null
+		and pending.hut_rest_cell == ConstructionSystem.NO_SITE and pending.craft_ticks_left == 0
+		and pending.branch_ticks_left == 0 and pending.actions.size() < MAX_ACTIONS - 1)
+
+
+func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
+	var previous: PendingQueue = _pending.get(actor.id)
+	var pending := PendingQueue.new(actor, actor.position)
+	var resume: CharacterAction
+	if previous != null:
+		pending.actions.assign(previous.actions)
+		pending.resume_build = previous.build_cell
+		if previous.gather_action != null:
+			resume = previous.gather_action
+	if resume == null and pending.resume_build == ConstructionSystem.NO_SITE and movement_system.is_moving(actor.id):
+		resume = CharacterAction.new(CharacterAction.ActionType.MOVE, movement_system.get_target(actor.id))
+	var action := CharacterAction.new(kind, actor.position)
+	if kind == CharacterAction.ActionType.DRINK:
+		var shore := drinking.nearest_shore(actor.position)
+		action.source_cell = drinking.source_for_shore(shore)
+		action.target_position = GatherSystem.cell_center(shore)
+		if not _start_drink(pending, action).is_empty():
+			return false
+	else:
+		_start_recovery(pending, action)
+	if resume != null:
+		resume.phase = CharacterAction.Phase.WAITING
+		resume.gather_ticks = 0
+		pending.actions.push_front(resume)
+	pending.policy_recovery = true
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return true
+
+
+func disable_policy_recovery(character_id: int, kind: int) -> void:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null or not pending.policy_recovery or pending.recovery_action.action_type != kind:
+		return
+	movement_system.stop_character(character_id)
+	pending.recovery_action = null
+	pending.character.activity = CharacterData.Activity.IDLE
+	_resume_policy_work(character_id, pending)
+
+
+func _resume_policy_work(character_id: int, pending: PendingQueue) -> void:
+	pending.policy_recovery = false
+	var build_cell := pending.resume_build
+	pending.resume_build = ConstructionSystem.NO_SITE
+	if build_cell != ConstructionSystem.NO_SITE:
+		var waiting := pending.actions.duplicate()
+		pending.actions.clear()
+		var error := submit_build(pending.character, build_cell)
+		if error.is_empty():
+			_pending[character_id].actions.assign(waiting)
+			return
+		pending.actions.assign(waiting)
+		action_failed.emit(character_id, "Стройка не возобновлена: " + error)
+	_advance_queue(character_id, pending)
 
 
 func _advance_hut_rest(id: int, pending: PendingQueue) -> void:
@@ -174,7 +246,7 @@ func submit_branch_work(actor: CharacterData, use_chopper: bool) -> String:
 	if current != null and current.branch_ticks_left > 0:
 		return "Подготовка веток уже идёт"
 	if not actor.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0):
-		return "Нужна 1 ед. древесины"
+		return "Не хватает веток для связки"
 	var tool := get_usable_chopper_id(actor) if use_chopper else -1
 	if use_chopper and tool < 0:
 		return "Возьми исправное рубило в правую руку"
@@ -202,7 +274,7 @@ func _advance_branch_work(id: int, pending: PendingQueue) -> void:
 	if completed:
 		branch_work_finished.emit(id)
 	else:
-		action_failed.emit(id, "Не удалось обменять древесину на связку")
+		action_failed.emit(id, "Не удалось сделать связку из веток")
 
 
 func submit_craft(actor: CharacterData, probe: bool = false) -> String:
@@ -357,7 +429,7 @@ func append_target(character: CharacterData, target: Vector2) -> bool:
 
 func submit_gather(
 	character: CharacterData, cell: Vector2i, resource_type: int, append: bool,
-	limit: float = GatherSystem.MAX_AMOUNT
+	limit: float = GatherSystem.MAX_AMOUNT, repeat_collection: bool = false
 ) -> String:
 	if character == null or not character.is_alive:
 		return "Персонаж мёртв"
@@ -372,6 +444,7 @@ func submit_gather(
 	action.source_cell = cell
 	action.resource_type = resource_type
 	action.gather_limit = minf(limit, GatherSystem.MAX_AMOUNT)
+	action.repeat_gather = repeat_collection
 
 	if append and get_action_count(character.id) > 0:
 		if get_action_count(character.id) >= MAX_ACTIONS:
@@ -510,9 +583,14 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 	if pending.hut_rest_cell != ConstructionSystem.NO_SITE:
 		construction.release_rest(character_id, pending.hut_rest_cell)
 		pending.hut_rest_cell = ConstructionSystem.NO_SITE
-	_advance_queue(character_id, pending)
+	if pending.policy_recovery:
+		_resume_policy_work(character_id, pending)
+	else:
+		_advance_queue(character_id, pending)
 	if not error.is_empty():
 		action_failed.emit(character_id, error)
+	elif action.action_type == CharacterAction.ActionType.REST:
+		rest_completed.emit(character_id)
 	if action.action_type == CharacterAction.ActionType.DRINK:
 		drink_finished.emit(character_id)
 	return true
@@ -567,6 +645,32 @@ func _start_gather(pending: PendingQueue, action: CharacterAction) -> String:
 	pending.expected_target = action.target_position
 	action.phase = CharacterAction.Phase.TRAVEL
 	return ""
+
+
+func _continue_gather(pending: PendingQueue, action: CharacterAction) -> bool:
+	var origin := action.source_cell
+	if (action.phase == CharacterAction.Phase.COMPLETED
+		and gathering.resources.get_amount(origin.x, origin.y, action.resource_type) > 0.0):
+		action.gather_ticks = 0
+		action.phase = CharacterAction.Phase.GATHER
+		return true
+	var next := CharacterAction.new(CharacterAction.ActionType.GATHER, action.target_position)
+	next.resource_type = action.resource_type
+	next.gather_limit = action.gather_limit
+	next.repeat_gather = true
+	# Check only nearby deposits so exhausting one cell cannot trigger a map-wide search.
+	for radius in range(1, GATHER_SEARCH_RADIUS + 1):
+		for dy in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				next.source_cell = origin + Vector2i(dx, dy)
+				if gathering.resources.get_amount(next.source_cell.x, next.source_cell.y, next.resource_type) <= 0.0:
+					continue
+				next.target_position = GatherSystem.cell_center(next.source_cell)
+				if _start_gather(pending, next).is_empty():
+					return true
+	return false
 
 
 func cancel(character_id: int) -> void:
@@ -652,11 +756,12 @@ func get_activity_text(character_id: int) -> String:
 		return "Подготовка веток — %d%%" % (100.0 * (duration - pending.branch_ticks_left) / duration)
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
+		var prefix := "Авто: " if pending.policy_recovery else ""
 		if recovery.action_type == CharacterAction.ActionType.DRINK:
 			if recovery.phase == CharacterAction.Phase.TRAVEL:
-				return "Идёт к воде"
-			return "Пьёт воду — %d%%" % clampi(roundi(100.0 * (1.0 - recovery.remaining / RecoveryActionSystem.DRINK_DURATION)), 0, 100)
-		return "Приём пищи" if recovery.action_type == CharacterAction.ActionType.EAT else "Отдых"
+				return prefix + "Идёт к воде"
+			return prefix + ("Пьёт воду — %d%%" % clampi(roundi(100.0 * (1.0 - recovery.remaining / RecoveryActionSystem.DRINK_DURATION)), 0, 100))
+		return prefix + ("Приём пищи" if recovery.action_type == CharacterAction.ActionType.EAT else "Отдых")
 	return get_gather_text(character_id)
 
 
@@ -702,6 +807,10 @@ func update() -> void:
 				error = gathering.advance(pending.character, action)
 			if error.is_empty() and pending.gather_action.phase != CharacterAction.Phase.COMPLETED:
 				continue
+			if action.repeat_gather and pending.actions.is_empty() and (error.is_empty() or error == "Источник исчерпан"):
+				if _continue_gather(pending, action):
+					continue
+				error = "Поблизости больше нет доступных источников"
 			pending.gather_action = null
 			_advance_queue(character_id, pending)
 			if not error.is_empty():
@@ -754,6 +863,10 @@ func _advance_queue(character_id: int, pending: PendingQueue) -> void:
 
 func _on_movement_blocked(character_id: int) -> void:
 	var pending: PendingQueue = _pending.get(character_id)
+	if pending != null and pending.policy_recovery:
+		action_failed.emit(character_id, "Авто: маршрут к воде заблокирован")
+		disable_policy_recovery(character_id, CharacterAction.ActionType.DRINK)
+		return
 	var was_gathering: bool = pending != null and pending.gather_action != null
 	var was_drinking: bool = (pending != null and pending.recovery_action != null
 		and pending.recovery_action.action_type == CharacterAction.ActionType.DRINK)

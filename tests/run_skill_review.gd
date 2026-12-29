@@ -22,7 +22,7 @@ func _run() -> void:
 	inspector.show_player_character()
 	var sheet := Image.create_empty(1080, 492, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color("#202329"))
-	var expected := ["Навык сбора: 0", "Последний сбор: +1 (древесина)", "Последний сбор: +0,25 (съедобные растения)"]
+	var expected := ["Навык сбора: 0", "Последний сбор: +1 (ветки)", "Последний сбор: +0,25 (съедобные растения)"]
 	for index in range(3):
 		if index == 1:
 			game.gather(GatherSystemTest.HOME)

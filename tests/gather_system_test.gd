@@ -15,6 +15,7 @@ func run() -> bool:
 	passed = 0
 	failed = 0
 	_test_route_and_cycle()
+	_test_repeat_and_migration()
 	_test_rejections()
 	_test_queue_and_cancellation()
 	_test_stock_contention()
@@ -47,6 +48,50 @@ func _test_route_and_cycle() -> void:
 	_check(game.hero.get_skill(&"gathering") == 1.0, "Завершённый сбор даёт практику один раз")
 	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5 + game.resources.regrowth_totals[WOOD],
 		"Завершённое действие не выдаёт ресурс повторно")
+
+
+func _test_repeat_and_migration() -> void:
+	var local := Fixture.new()
+	local.resources.set_initial_amount(HOME.x, HOME.y, ResourceData.ResourceType.STONE, 2.0)
+	local.resources.set_initial_amount(SOURCE.x, SOURCE.y, ResourceData.ResourceType.STONE, 6.0)
+	local.runner.enqueue_command(GatherCommand.new(local.player.id, local.hero.id, HOME, ResourceData.ResourceType.STONE, false, true))
+	local.step(2 * TICKS + 1)
+	_check(local.hero.inventory.get_amount(ResourceData.ResourceType.STONE) == 2.0
+		and local.targets() == PackedVector2Array([GatherSystem.cell_center(SOURCE)]),
+		"Длительный сбор повторяет цикл и выбирает доступный источник того же сырья")
+	local.step(3 * TICKS)
+	local.stop()
+	local.step()
+	var stopped_stock := local.stock(SOURCE, ResourceData.ResourceType.STONE)
+	local.step(2 * TICKS)
+	_check(stopped_stock < 6.0 and local.stock(SOURCE, ResourceData.ResourceType.STONE) == stopped_stock
+		and local.actions.get_action_count(local.hero.id) == 0, "Остановка прерывает длительный сбор")
+
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var home := hero.get_cell(MovementSystem.TILE_SIZE)
+	game.resources.set_initial_amount(home.x, home.y, WOOD, 5.0)
+	game.commands.execute(GatherCommand.new(game.local_player.id, hero.id, home, WOOD, false, true))
+	for tick in range(5):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	var codec := SimulationSnapshot.new()
+	var snapshot := codec.capture(game)
+	var legacy := snapshot.duplicate(true)
+	legacy["schema_version"] = 13
+	for queue: Dictionary in legacy["runtime"]["queues"]:
+		if queue["gather"] != null:
+			queue["gather"].erase("repeat")
+	var restored := codec.restore(snapshot)
+	var old := codec.restore(legacy)
+	_check(restored != null and old != null, "Загружаются текущая схема и сохранение до длительного сбора")
+	if restored == null or old == null:
+		return
+	for tick in range(2 * TICKS):
+		restored.runner.update(SimulationCore.TICK_INTERVAL)
+		old.runner.update(SimulationCore.TICK_INTERVAL)
+	_check(restored.registry.get_character(hero.id).inventory.get_amount(WOOD) == 2.0
+		and old.registry.get_character(hero.id).inventory.get_amount(WOOD) == 1.0,
+		"Длительный сбор продолжается после загрузки; начатая старая команда остаётся разовой")
 
 
 func _test_rejections() -> void:

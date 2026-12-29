@@ -156,7 +156,8 @@ func _review_hut_rest(game: Node, review_dir: String, cell: Vector2i, away: Vect
 	_step(runner, 1)
 	game.player_hud._refresh()
 	_show_site(game, cell)
-	if not game.movement_system.is_moving(hero_id) or not await _capture(review_dir.path_join("01_approach.png")):
+	if (not game.movement_system.is_moving(hero_id) or not await _capture(review_dir.path_join("01_approach.png"))
+		or not game.character_renderer._visible_actors.has(hero)):
 		_fail("Герой не начал подход")
 		return
 	for tick in range(90):
@@ -170,8 +171,9 @@ func _review_hut_rest(game: Node, review_dir: String, cell: Vector2i, away: Vect
 	var at_save := hero.needs.get_value(energy)
 	game.player_hud._refresh()
 	_show_site(game, cell)
-	if not await _capture(review_dir.path_join("02_resting.png")):
-		_fail("Не сохранился кадр отдыха")
+	if (not await _capture(review_dir.path_join("02_resting.png")) or game.character_renderer._visible_actors.has(hero)
+		or game.character_renderer._actor_previews.has(hero_id)):
+		_fail("Модель героя видна во время отдыха или не сохранился кадр")
 		return
 	game.save_slot = SaveSlot.new(review_dir.get_base_dir().path_join("technical/rest_test_save.json"))
 	game._save_game()
@@ -182,7 +184,7 @@ func _review_hut_rest(game: Node, review_dir: String, cell: Vector2i, away: Vect
 	var construction: Construction = game.command_processor.action_queue.construction
 	hero = game.player_manager.get_controlled_character(player)
 	if (not game.save_slot.error.is_empty() or construction.rest_user(cell) != hero_id
-		or hero.needs.get_value(energy) != at_save):
+		or hero.needs.get_value(energy) != at_save or not game.character_renderer._inside_huts.has(hero_id)):
 		_fail("После загрузки потеряно место отдыха или значение бодрости")
 		return
 	for tick in range(90):
@@ -192,17 +194,40 @@ func _review_hut_rest(game: Node, review_dir: String, cell: Vector2i, away: Vect
 	game.player_hud._refresh()
 	_show_site(game, cell)
 	if (construction.rest_user(cell) != -1 or hero.needs.get_value(energy) != 100.0
-		or not await _capture(review_dir.path_join("03_recovered.png"))):
+		or not await _capture(review_dir.path_join("03_recovered.png")) or not game.character_renderer._visible_actors.has(hero)):
 		_fail("Не подтверждены 100% бодрости и освобождение места")
 		return
-	var report := FileAccess.open(review_dir.path_join("04_checks.json"), FileAccess.WRITE)
+	var energy_at_finish := hero.needs.get_value(energy)
+	var wood_before := hero.inventory.get_amount(WOOD)
+	controller = game.player_controller
+	site_point = controller.get_global_transform_with_canvas() * GatherSystem.cell_center(cell)
+	if not _choose_cell_action(controller, site_point, cell, WOOD):
+		_fail("В меню клетки нет сбора веток")
+		return
+	_step(game.simulation, 2 * GatherSystem.CYCLE_TICKS + 3)
+	var wood_collected := hero.inventory.get_amount(WOOD) - wood_before
+	if wood_collected != 2.0 or game.command_processor.action_queue.get_action_count(hero_id) != 1:
+		_fail("Одна команда должна запустить несколько циклов сбора")
+		return
+	_show_site(game, cell)
+	game.player_hud._refresh()
+	if not await _capture(review_dir.path_join("04_repeat.png")):
+		_fail("Не сохранился кадр длительного сбора")
+		return
+	game.simulation.enqueue_command(MovementCommand.new(player, hero_id, Vector2.ZERO, MovementCommand.CommandType.STOP))
+	_step(game.simulation, 2 * GatherSystem.CYCLE_TICKS)
+	if game.command_processor.action_queue.get_action_count(hero_id) != 0 or hero.inventory.get_amount(WOOD) != wood_before + wood_collected:
+		_fail("Сбор продолжился после остановки")
+		return
+	var report := FileAccess.open(review_dir.path_join("05_checks.json"), FileAccess.WRITE)
 	if report == null:
 		_fail("Не сохранился протокол отдыха")
 		return
 	report.store_string(JSON.stringify({
 		"seed": 42, "hut_cell": [cell.x, cell.y], "rest_from_menu": true, "arrival_before_rest": true,
-		"energy_at_start": 40.0, "energy_at_save": at_save, "energy_at_finish": hero.needs.get_value(energy),
-		"restored_occupancy": true, "place_released": true,
+		"energy_at_start": 40.0, "energy_at_save": at_save, "energy_at_finish": energy_at_finish,
+		"restored_occupancy": true, "place_released": true, "model_hidden_at_rest": true,
+		"model_visible_after_rest": true, "wood_from_one_command": wood_collected, "gather_stopped": true,
 	}, "\t"))
 	report.close()
 	print("BUILD-002 hut rest on map and isolated save: OK")

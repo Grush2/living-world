@@ -4,6 +4,7 @@ const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
+const TIE_BRANCHES_LABEL := "Связать ветки"
 
 var system: ItemSystem
 var runner: SimulationRunner
@@ -78,7 +79,7 @@ func _update_buttons() -> void:
 		return
 	var available := _actor.inventory.has_amount(ResourceData.ResourceType.STONE, ActionQueueSystem.CHOPPER_STONE)
 	var known := _actor.knows_stone_chopper
-	_recipe.text = "%s · %s ед. камня · %s игр. с · качество %d%%" % [
+	_recipe.text = "%s · Камень: %s · %s с · Качество: %d%%" % [
 		"Рубило" if known else "Пробная обработка",
 		str(ActionQueueSystem.CHOPPER_STONE).trim_suffix(".0"),
 		str(ActionQueueSystem.CRAFT_TICKS * SimulationCore.TICK_INTERVAL).trim_suffix(".0"),
@@ -99,15 +100,15 @@ func _update_buttons() -> void:
 	var preparing := pending != null and pending.branch_ticks_left > 0
 	var wood := _actor.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0)
 	var tool := actions.get_usable_chopper_id(_actor) > 0
-	_branch_info.text = "1 ед. древесины → 1 связка"
+	_branch_info.text = "Расход веток на связку: 1"
 	if preparing:
 		_branch_info.text += "\n" + actions.get_activity_text(_actor.id)
 	elif not wood:
-		_branch_info.text += "\nНе хватает древесины."
+		_branch_info.text += "\nНе хватает веток."
 	elif not tool:
 		_branch_info.text += "\nДля быстрого способа возьми рубило в руку."
-	_manual_branches.text = "Руками · %d игр. с" % roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
-	_chopper_branches.text = "Рубилом · %d игр. с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
+	_manual_branches.text = "%s · %d с" % [TIE_BRANCHES_LABEL, roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)]
+	_chopper_branches.text = "Подготовить рубилом · %d с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
 	_manual_branches.disabled = not wood or preparing or _request >= 0
 	_chopper_branches.disabled = _manual_branches.disabled or not tool
 
