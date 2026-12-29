@@ -574,7 +574,15 @@ func update() -> void:
 				_advance_recovery(character_id, pending, SimulationCore.TICK_INTERVAL)
 			continue
 		if pending.gather_action != null:
-			var error: String = gathering.advance(pending.character, pending.gather_action)
+			var action := pending.gather_action
+			var error := ""
+			if (action.phase == CharacterAction.Phase.TRAVEL
+				and gathering.resources.get_amount(action.source_cell.x, action.source_cell.y, action.resource_type) <= 0.0):
+				action.phase = CharacterAction.Phase.FAILED
+				movement_system.stop_character(character_id)
+				error = "Источник исчерпан"
+			else:
+				error = gathering.advance(pending.character, action)
 			if error.is_empty() and pending.gather_action.phase != CharacterAction.Phase.COMPLETED:
 				continue
 			pending.gather_action = null

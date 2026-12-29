@@ -87,6 +87,9 @@ func capture(game: SavedSimulation) -> Dictionary:
 	var retry: Dictionary = {}
 	for id in npc._food_retry_at:
 		retry[str(id)] = npc._food_retry_at[id]
+	var water_retry: Dictionary = {}
+	for id in npc._water_retry_at:
+		water_retry[str(id)] = npc._water_retry_at[id]
 	var errors: Dictionary = {}
 	for id in npc._gather_errors:
 		errors[str(id)] = npc._gather_errors[id]
@@ -97,7 +100,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"needs_elapsed": game.needs._elapsed, "next_sequence": str(game.runner._next_sequence),
 		"commands": commands, "routes": routes, "segments": segments, "queues": queues,
 		"npc": {"rng": str(npc._rng.state), "time": npc._time, "cursor": npc._decision_cursor,
-			"decision_tick": npc._decision_tick, "jobs": jobs, "search": search, "retry": retry, "errors": errors},
+			"decision_tick": npc._decision_tick, "jobs": jobs, "search": search, "retry": retry,
+			"water_retry": water_retry, "errors": errors},
 	}
 
 
@@ -373,6 +377,10 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 	var errors: Dictionary = object(raw.get("errors"), "npc.errors")
 	for key in retry:
 		npc._food_retry_at[_actor(key, game, false)] = number(retry[key], "npc.retry")
+	if _version >= 10:
+		var water_retry := object(raw.get("water_retry"), "npc.water_retry")
+		for key in water_retry:
+			npc._water_retry_at[_actor(key, game, false)] = number(water_retry[key], "npc.water_retry")
 	for key in errors:
 		npc._gather_errors[_actor(key, game, false)] = string(errors[key], "npc.error")
 

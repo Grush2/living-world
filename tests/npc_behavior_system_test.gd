@@ -16,6 +16,7 @@ func run() -> bool:
 	_test_behavior_system()
 	_test_food_inventory_and_routes()
 	_test_reserve_and_competition()
+	_test_depletion_during_approach()
 	_test_task_cancellation()
 	_test_scheduler_and_time()
 	_test_meal_in_needs_inspector()
@@ -404,6 +405,25 @@ func _test_reserve_and_competition() -> void:
 	_check(game.npcs[1].inventory.is_empty() and game.food(game.home) == 0.0
 		and game.ai.get_activity_text(game.npcs[1].id).contains("Источник исчерпан"),
 		"NPC получает причину отказа, когда соперник забирает последнюю порцию")
+
+
+func _test_depletion_during_approach() -> void:
+	var game := FoodFixture.new()
+	var npc := game.npcs[0]
+	var source := game.home + Vector2i.LEFT * 2
+	game.stock(source, 1.0)
+	game.step()
+	_check(game.movement.is_moving(npc.id) and game.queue.get_gather_text(npc.id) == "Движение к источнику",
+		"NPC вышел за пищей на удалённую клетку")
+	game.resources.extract(source.x, source.y, NpcBehaviorSystem.FOOD, 1.0)
+	game.step()
+	_check(not game.movement.is_moving(npc.id) and game.queue.get_action_count(npc.id) == 0
+		and npc.inventory.is_empty() and game.ai.get_activity_text(npc.id).contains("Источник исчерпан"),
+		"Истощение по пути сразу освобождает цель и сохраняет причину")
+	npc.needs.set_value(CharacterNeeds.Need.ENERGY, 5.0)
+	game.step()
+	_check(npc.activity == CharacterData.Activity.SLEEPING,
+		"После истощения NPC переключается на отдых без повторной попытки идти к пустому месту")
 
 
 func _test_task_cancellation() -> void:

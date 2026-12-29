@@ -7,6 +7,7 @@ const MAX_CANDIDATES_PER_TICK: int = 64
 const SEARCH_RADIUS: int = 4
 const MAX_FOOD_ROUTE_ATTEMPTS: int = 4
 const FOOD_RETRY_DELAY: float = 2.0
+const WATER_RETRY_DELAY: float = 2.0
 const EXPLORE_ATTEMPTS: int = 8
 
 # Временная величина запаса для прототипа.
@@ -37,6 +38,7 @@ var _decision_tick: int = 0
 var _roster: Array[CharacterData] = []
 var _jobs: Dictionary[int, ActiveJob] = {}
 var _food_retry_at: Dictionary[int, float] = {}
+var _water_retry_at: Dictionary[int, float] = {}
 var _food_search: Dictionary[int, FoodSearch] = {}
 var _gather_errors: Dictionary[int, String] = {}
 
@@ -77,6 +79,7 @@ func _init(
 	trace_actions = enable_trace
 	action_queue.gather_finished.connect(_on_gather_finished)
 	action_queue.drink_finished.connect(_on_drink_finished)
+	action_queue.action_failed.connect(_on_action_failed)
 	player_manager.character_owner_changed.connect(_on_owner_changed)
 
 
@@ -132,30 +135,38 @@ func _decide(character: CharacterData) -> void:
 	var curiosity: float = character.personality.get_value(CharacterPersonality.Trait.CURIOSITY)
 	var shore: Vector2i = INVALID_CELL
 	if (action_queue.drinking != null
+		and _time + 0.000001 >= _water_retry_at.get(character.id, 0.0)
 		and character.needs.get_deficit(CharacterNeeds.Need.HYDRATION) >= NpcUtilityAI.THIRST_THRESHOLD):
 		shore = action_queue.drinking.nearest_shore(character.position)
-	var action: int = NpcUtilityAI.choose_action(
-		character.needs, curiosity, explore_cell != INVALID_CELL,
-		food > 0.0 or can_search, can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON,
-		shore != INVALID_CELL
-	)
-	if action == NpcUtilityAI.Action.FORAGE:
-		if hungry and food > 0.0:
-			_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
-			return
-		var amount: float = FOOD_AMOUNT if hungry else minf(FOOD_AMOUNT, FOOD_RESERVE_TARGET - food)
-		if _try_gather_food(character, amount):
-			return
-		_food_retry_at[character.id] = _time + FOOD_RETRY_DELAY
+	var can_forage := food > 0.0 or can_search
+	var can_stock := can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
+	var action: int
+	# В одном решении каждый недоступный способ проверяем не более одного раза.
+	while true:
 		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL,
-			false, false, shore != INVALID_CELL)
-
-	if action == NpcUtilityAI.Action.DRINK:
-		var source: Vector2i = action_queue.drinking.source_for_shore(shore)
-		if action_queue.submit_drink(character, source, false, shore).is_empty():
-			_jobs[character.id] = ActiveJob.new(character, Phase.DRINKING)
-			return
-		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL, false)
+			can_forage, can_stock, shore != INVALID_CELL)
+		if action == NpcUtilityAI.Action.FORAGE:
+			if hungry and food > 0.0:
+				_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
+				return
+			var amount: float = FOOD_AMOUNT if hungry else minf(FOOD_AMOUNT, FOOD_RESERVE_TARGET - food)
+			if _try_gather_food(character, amount):
+				return
+			_food_retry_at[character.id] = _time + FOOD_RETRY_DELAY
+			can_forage = false
+			can_stock = false
+		elif action == NpcUtilityAI.Action.DRINK:
+			var source: Vector2i = action_queue.drinking.source_for_shore(shore)
+			var error := action_queue.submit_drink(character, source, false, shore)
+			if error.is_empty():
+				_water_retry_at.erase(character.id)
+				_jobs[character.id] = ActiveJob.new(character, Phase.DRINKING)
+				return
+			_water_retry_at[character.id] = _time + WATER_RETRY_DELAY
+			_log(character, error)
+			shore = INVALID_CELL
+		else:
+			break
 
 	match action:
 		NpcUtilityAI.Action.REST:
@@ -225,6 +236,13 @@ func _on_drink_finished(character_id: int) -> void:
 		_finish_job(job.character)
 
 
+func _on_action_failed(character_id: int, reason: String) -> void:
+	var job: ActiveJob = _jobs.get(character_id)
+	if job != null and job.phase == Phase.DRINKING:
+		_water_retry_at[character_id] = _time + WATER_RETRY_DELAY
+		_log(job.character, reason)
+
+
 func _on_gather_finished(character_id: int, reason: String) -> void:
 	var job: ActiveJob = _jobs.get(character_id)
 	if job == null or job.phase != Phase.GATHER:
@@ -262,6 +280,7 @@ func _on_owner_changed(character_id: int) -> void:
 	elif action_queue.get_action_count(character_id) > 0:
 		action_queue.cancel(character_id)
 	_food_retry_at.erase(character_id)
+	_water_retry_at.erase(character_id)
 	_food_search.erase(character_id)
 	_gather_errors.erase(character_id)
 

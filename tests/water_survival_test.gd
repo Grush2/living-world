@@ -145,6 +145,22 @@ func _test_npc_and_utility() -> void:
 	needs.set_value(CharacterNeeds.Need.ENERGY, 5.0)
 	_check(NpcUtilityAI.choose_action(needs, 0.0, true, true, false, true) == NpcUtilityAI.Action.REST,
 		"Сильная усталость выигрывает у голода и жажды")
+	game = _fixture()
+	npc = game.registry.get_all_characters()[2]
+	npc.needs.set_value(WATER, 1.0)
+	npc.needs.set_value(CharacterNeeds.Need.SATIETY, 40.0)
+	npc.needs.set_value(CharacterNeeds.Need.ENERGY, 100.0)
+	npc.inventory.add(NpcBehaviorSystem.FOOD, 1.0)
+	var cached := game.commands.action_queue.drinking.nearest_shore(npc.position)
+	_check(cached != WaterMap.INVALID_CELL, "NPC видит берег в индексе")
+	if cached != WaterMap.INVALID_CELL:
+		game.movement.navigation._grid.set_point_solid(cached, true)
+		_step(game, 1)
+		_check(npc.activity == CharacterData.Activity.EATING and not game.movement.is_moving(npc.id),
+			"Отказ маршрута к воде оставляет доступную еду в выборе NPC")
+		var retry: float = game.behavior._water_retry_at.get(npc.id, 0.0)
+		_check(retry > game.behavior._time, "Повторный поиск отказавшего маршрута отложен")
+		_check_roundtrip(game, "Пауза повторного поиска воды сохраняется при загрузке")
 
 
 func _test_speeds() -> void:
