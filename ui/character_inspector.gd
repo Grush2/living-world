@@ -336,7 +336,7 @@ func _show_character(character: CharacterData) -> void:
 			CharacterNeeds.NEED_NAMES[need_id]
 		)
 
-		var need_value: float = character.needs.get_display_value(
+		var need_value: float = character.needs.get_value(
 			need_id
 		)
 

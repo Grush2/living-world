@@ -10,7 +10,10 @@ var _guide_controls: PlayerController
 var _guide_panel: PanelContainer
 var _guide_label: Label
 var _guide_button: Button
-var _policy_button: MenuButton
+var _policy_button: Button
+var _policy_dialog: AcceptDialog
+var _policy_checks: Dictionary[int, CheckBox] = {}
+var _policy_sliders: Dictionary[int, HSlider] = {}
 
 var player_manager: PlayerManager
 var action_queue: ActionQueueSystem
@@ -131,7 +134,7 @@ func _ready() -> void:
 		CharacterNeeds.NEED_NAMES[CharacterNeeds.Need.HYDRATION],
 		Color("#4d91c9")
 	)
-	_water_bar.tooltip_text = "Жажда растёт со временем и уменьшается после питья"
+	_water_bar.tooltip_text = "100% — жажда полностью утолена, 0% — сильная жажда"
 
 	_energy_bar = _create_stat_row(
 		content,
@@ -150,17 +153,12 @@ func _ready() -> void:
 	_guide_button.tooltip_text = "Показывать подсказки для первой игры"
 	_guide_button.toggled.connect(_on_guide_toggled)
 	actions.add_child(_guide_button)
-	_policy_button = MenuButton.new()
-	_policy_button.text = "Автоматизация потребностей"
+	_policy_button = Button.new()
+	_policy_button.text = "Поведение героя"
 	_policy_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	content.add_child(_policy_button)
-	var policies := _policy_button.get_popup()
-	policies.add_check_item("Есть из инвентаря", CharacterAction.ActionType.EAT)
-	policies.add_check_item("Пить у ближайшей пресной воды", CharacterAction.ActionType.DRINK)
-	policies.add_check_item("Отдыхать при усталости", CharacterAction.ActionType.REST)
-	policies.id_pressed.connect(_request_policy)
-	policies.about_to_popup.connect(_refresh_policy)
-	_policy_button.tooltip_text = "Переключатели еды, питья и отдыха героя. S отменяет текущее действие."
+	_policy_button.pressed.connect(_open_policy_dialog)
+	_create_policy_dialog()
 
 	_hint_label = Label.new()
 
@@ -256,20 +254,74 @@ func _request_recovery(kind: int, append: bool) -> void:
 		_simulation.enqueue_command(RecoveryCommand.new(player_id, hero.id, kind, append))
 
 
-func _request_policy(kind: int) -> void:
+func _create_policy_dialog() -> void:
+	_policy_dialog = AcceptDialog.new()
+	_policy_dialog.title = "Поведение героя"
+	_policy_dialog.exclusive = true
+	_policy_dialog.get_ok_button().hide()
+	_policy_dialog.close_requested.connect(_apply_policy_dialog)
+	add_child(_policy_dialog)
+	var content := VBoxContainer.new()
+	content.custom_minimum_size.x = 340
+	content.add_theme_constant_override("separation", 6)
+	_policy_dialog.add_child(content)
+	_add_policy_row(content, CharacterAction.ActionType.EAT, "Есть из инвентаря", "Сытость не выше %d%%")
+	_add_policy_row(content, CharacterAction.ActionType.DRINK, "Пить у пресной воды", "Жажда не выше %d%%")
+	_add_policy_row(content, CharacterAction.ActionType.REST, "Отдыхать при усталости", "Бодрость не выше %d%%")
+	content.add_child(HSeparator.new())
+	_add_policy_row(content, PersonalPolicyCommand.PLANT_STOCK, "", "")
+
+
+func _add_policy_row(content: VBoxContainer, kind: int, title: String, format: String) -> void:
+	var stock := kind == PersonalPolicyCommand.PLANT_STOCK
+	if not stock:
+		var check := CheckBox.new()
+		check.text = title
+		content.add_child(check)
+		_policy_checks[kind] = check
+	var description := Label.new()
+	content.add_child(description)
+	var slider := HSlider.new()
+	slider.min_value = 0 if stock else PersonalPolicyCommand.MIN_DEFICIT
+	slider.max_value = PersonalPolicyCommand.MAX_PLANT_STOCK if stock else PersonalPolicyCommand.MAX_DEFICIT
+	slider.step = 1
+	content.add_child(slider)
+	_policy_sliders[kind] = slider
+	slider.value_changed.connect(func(value: float) -> void:
+		description.text = ("Съедобные растения: сбор выключен" if value == 0 else "Запас съедобных растений: %d" % int(value)) if stock else format % int(value)
+	)
+	description.text = "Съедобные растения: сбор выключен" if stock else format % int(slider.value)
+
+
+func _apply_policy_dialog() -> void:
+	_policy_dialog.hide()
 	var hero := player_manager.get_controlled_character(player_id)
 	var player := player_manager.get_player(player_id)
-	if hero != null and player != null:
-		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, (player.personal_policy & (1 << kind)) == 0))
+	if hero == null or player == null:
+		return
+	for kind in _policy_checks:
+		var enabled := _policy_checks[kind].button_pressed
+		if enabled != ((player.personal_policy & (1 << kind)) != 0):
+			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, enabled))
+		var shown := int(_policy_sliders[kind].value)
+		var deficit := 100 - shown
+		if deficit != player.policy_deficits[kind - CharacterAction.ActionType.EAT]:
+			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, false, deficit))
+	var target := int(_policy_sliders[PersonalPolicyCommand.PLANT_STOCK].value)
+	if target != player.plant_stock_target:
+		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, PersonalPolicyCommand.PLANT_STOCK, false, target))
 
 
-func _refresh_policy() -> void:
+func _open_policy_dialog() -> void:
 	var player := player_manager.get_player(player_id)
 	if player == null:
 		return
-	var popup := _policy_button.get_popup()
-	for index in range(popup.item_count):
-		popup.set_item_checked(index, (player.personal_policy & (1 << popup.get_item_id(index))) != 0)
+	for kind in _policy_checks:
+		_policy_checks[kind].button_pressed = (player.personal_policy & (1 << kind)) != 0
+		var deficit := player.policy_deficits[kind - CharacterAction.ActionType.EAT]
+		_policy_sliders[kind].value = 100 - deficit
+	_policy_sliders[PersonalPolicyCommand.PLANT_STOCK].value = player.plant_stock_target
+	_policy_dialog.popup_centered()
 
 
 # Подключение игрока
@@ -445,7 +497,7 @@ func _refresh() -> void:
 		CharacterNeeds.Need.SATIETY
 	)
 
-	_water_bar.value = character.needs.get_display_value(
+	_water_bar.value = character.needs.get_value(
 		CharacterNeeds.Need.HYDRATION
 	)
 

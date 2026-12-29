@@ -59,10 +59,6 @@ func get_value(need: int) -> float:
 	return values[need]
 
 
-func get_display_value(need: int) -> float:
-	return get_deficit(need) if need == Need.HYDRATION else get_value(need)
-
-
 func set_value(need: int, value: float) -> void:
 	if not _is_valid_need(need):
 		return

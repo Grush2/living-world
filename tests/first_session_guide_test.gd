@@ -29,8 +29,8 @@ func run() -> bool:
 	var needs := CharacterNeeds.new()
 	needs.set_value(CharacterNeeds.Need.HYDRATION, 80.0)
 	_check(CharacterNeeds.NEED_NAMES[CharacterNeeds.Need.HYDRATION] == "Жажда"
-		and needs.get_display_value(CharacterNeeds.Need.HYDRATION) == 20.0
-		and needs.get_value(CharacterNeeds.Need.HYDRATION) == 80.0, "Шкала жажды показывает дефицит без изменения симуляции")
+		and needs.get_value(CharacterNeeds.Need.HYDRATION) == 80.0
+		and needs.get_deficit(CharacterNeeds.Need.HYDRATION) == 20.0, "Жажда измеряется от нуля до полного насыщения водой")
 	_check(InventoryData.kind_name(ResourceData.ResourceType.WOOD) == "Ветки", "Название ресурса совпадает с действием сбора")
 	return failed == 0
 

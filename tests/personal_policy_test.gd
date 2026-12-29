@@ -18,6 +18,7 @@ func run() -> bool:
 	_test_food_and_water()
 	_test_interrupted_gather()
 	_test_build_and_manual_priority()
+	_test_custom_settings()
 	return failed == 0
 
 
@@ -114,6 +115,31 @@ func _test_build_and_manual_priority() -> void:
 	_step(game, 1)
 	_check(queue.get_action_count(hero.id) == 0 and game.local_player.personal_policy == 0,
 		"Выключение переключателя прекращает текущий автоотдых")
+
+
+func _test_custom_settings() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	hero.needs.set_value(ENERGY, 50.0)
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, REST, true))
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, REST, false, 60))
+	_step(game, 1)
+	_check(game.commands.action_queue.get_recovery_action(hero.id) == null, "Индивидуальный порог отдыха заменяет исходный")
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, REST, false, 25))
+	_step(game, 21)
+	_check(game.commands.action_queue.get_recovery_action(hero.id) != null, "После смены порога отдых запускается")
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, REST, false))
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, Policy.PLANT_STOCK, false, 2))
+	game.resources.set_initial_amount(1, 1, FOOD, 8.0)
+	_step(game, 24)
+	var saved := SaveGameTest.new()._roundtrip(game)
+	_check(saved != null and saved.local_player.plant_stock_target == 2 and saved.local_player.policy_deficits[REST - CharacterAction.ActionType.EAT] == 25,
+		"Настроенный запас и порог сохраняются во время сбора")
+	if saved == null:
+		return
+	_step(saved, 105)
+	_check(saved.registry.get_character(hero.id).inventory.get_amount(FOOD) == 2.0 and saved.commands.action_queue.get_action_count(hero.id) == 0,
+		"Сбор запаса прекращается ровно на цели, включая последнюю дробную порцию")
 
 
 func _enable(game: SavedSimulation, hero: CharacterData, kind: int) -> void:

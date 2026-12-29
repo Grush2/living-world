@@ -15,6 +15,8 @@ var controlled_character_id: int = -1
 var unlocked_automation: Dictionary = {}
 var personal_policy: int = 0
 var policy_retry_tick: int = 0
+var policy_deficits: Array[int] = [20, 25, 25]
+var plant_stock_target: int = 0
 
 
 # Создание данных игрока

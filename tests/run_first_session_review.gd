@@ -37,7 +37,7 @@ func _run() -> void:
 	hero.needs.set_value(ENERGY, 68.0)
 	hud._refresh()
 	if (not hud._guide_label.text.contains("Отдохнуть") or hud._guide_label.text.contains("шалаш")
-		or hud._water_bar.value != roundf(hero.needs.get_deficit(CharacterNeeds.Need.HYDRATION))
+		or hud._water_bar.value != roundf(hero.needs.get_value(CharacterNeeds.Need.HYDRATION))
 		or not await _capture(review_dir.path_join("02_rest.png"))):
 		_fail("При снижении бодрости нет подсказки об обычном отдыхе")
 		return
@@ -113,7 +113,7 @@ func _run() -> void:
 		"seed": 42, "controls_shown": true, "menu_learned": true, "rest_hint_shown": true,
 		"shortage_explained": true, "bundle_prepared_by_hand": true, "rest_completed_without_hut": true,
 		"opt_out_restored": true, "learned_hints_restored": true,
-		"thirst_shows_deficit": true, "rest_hint_omits_hut": true, "branch_action_label_matches_hint": true,
+		"thirst_shows_hydration": true, "rest_hint_omits_hut": true, "branch_action_label_matches_hint": true,
 	}, "\t"))
 	report.close()
 	print("TUTOR-001 UI and save: OK")

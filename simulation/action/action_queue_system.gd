@@ -44,6 +44,7 @@ class PendingQueue:
 	var hut_rest_cell: Vector2i = ConstructionSystem.NO_SITE
 	var autonomous_recovery: bool = false
 	var policy_recovery: bool = false
+	var policy_stock_target: int = 0
 	var resume_build: Vector2i = ConstructionSystem.NO_SITE
 	var actions: Array[CharacterAction] = []
 
@@ -148,9 +149,10 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	if previous != null:
 		pending.actions.assign(previous.actions)
 		pending.resume_build = previous.build_cell
-		if previous.gather_action != null:
+		if previous.gather_action != null and previous.policy_stock_target == 0:
 			resume = previous.gather_action
-	if resume == null and pending.resume_build == ConstructionSystem.NO_SITE and movement_system.is_moving(actor.id):
+	if (resume == null and (previous == null or previous.policy_stock_target == 0)
+		and pending.resume_build == ConstructionSystem.NO_SITE and movement_system.is_moving(actor.id)):
 		resume = CharacterAction.new(CharacterAction.ActionType.MOVE, movement_system.get_target(actor.id))
 	var action := CharacterAction.new(kind, actor.position)
 	if kind == CharacterAction.ActionType.DRINK:
@@ -169,6 +171,45 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
 	return true
+
+
+func start_policy_gather(actor: CharacterData, target: int) -> void:
+	var resource := ResourceData.ResourceType.WILD_FOOD
+	var remaining := target - actor.inventory.get_amount(resource)
+	if gathering == null or remaining <= 0.0001:
+		return
+	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
+	var attempts := 0
+	for radius in range(GATHER_SEARCH_RADIUS + 1):
+		for dy in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				var cell := origin + Vector2i(dx, dy)
+				if not gathering.validate(cell, resource).is_empty():
+					continue
+				if submit_gather(actor, cell, resource, false, remaining).is_empty():
+					_pending[actor.id].policy_stock_target = target
+					return
+				attempts += 1
+				if attempts >= 4:
+					return
+
+
+func trim_policy_gather(actor: CharacterData, target: int) -> bool:
+	var pending: PendingQueue = _pending.get(actor.id)
+	if pending == null or pending.policy_stock_target == 0:
+		return false
+	var remaining := target - actor.inventory.get_amount(ResourceData.ResourceType.WILD_FOOD)
+	if remaining <= 0.0001:
+		movement_system.stop_character(actor.id)
+		pending.policy_stock_target = 0
+		pending.gather_action = null
+		_advance_queue(actor.id, pending)
+		return true
+	pending.policy_stock_target = target
+	pending.gather_action.gather_limit = minf(remaining, GatherSystem.MAX_AMOUNT)
+	return false
 
 
 func disable_policy_recovery(character_id: int, kind: int) -> void:
@@ -724,14 +765,15 @@ func get_gather_text(character_id: int) -> String:
 		return ""
 	var action: CharacterAction = pending.gather_action
 	if action != null:
+		var prefix := "Авто: " if pending.policy_stock_target > 0 else ""
 		match action.phase:
 			CharacterAction.Phase.TRAVEL:
-				return "Движение к источнику"
+				return prefix + "Движение к источнику"
 			CharacterAction.Phase.GATHER:
-				return "%s — %d%%" % [
+				return prefix + ("%s — %d%%" % [
 					GatherSystem.ACTION_NAMES[action.resource_type],
 					roundi(100.0 * action.gather_ticks / GatherSystem.CYCLE_TICKS),
-				]
+				])
 	for waiting in pending.actions:
 		if waiting.action_type == CharacterAction.ActionType.GATHER:
 			return "Сбор в очереди · ожидание"
@@ -796,6 +838,8 @@ func update() -> void:
 				_advance_recovery(character_id, pending, SimulationCore.TICK_INTERVAL)
 			continue
 		if pending.gather_action != null:
+			if pending.policy_stock_target > 0 and trim_policy_gather(pending.character, pending.policy_stock_target):
+				continue
 			var action := pending.gather_action
 			var error := ""
 			if (action.phase == CharacterAction.Phase.TRAVEL
@@ -812,6 +856,7 @@ func update() -> void:
 					continue
 				error = "Поблизости больше нет доступных источников"
 			pending.gather_action = null
+			pending.policy_stock_target = 0
 			_advance_queue(character_id, pending)
 			if not error.is_empty():
 				action_failed.emit(character_id, error)

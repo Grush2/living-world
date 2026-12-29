@@ -1,7 +1,8 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 15
+const SCHEMA_VERSION: int = 16
+const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
@@ -26,6 +27,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"id": str(player.id), "name": player.player_name, "controlled": str(player.controlled_character_id),
 			"automation": player.unlocked_automation.duplicate(true),
 			"personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
+			"policy_deficits": player.policy_deficits.duplicate(), "plant_stock_target": player.plant_stock_target,
 		})
 	var runtime := SnapshotRuntime.new()
 	var runtime_data: Dictionary = runtime.capture(game)
@@ -353,6 +355,11 @@ func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> 
 			player.policy_retry_tick = integer_text(raw.get("policy_retry_tick"), "player.policy_retry_tick")
 			if (player.personal_policy & ~POLICY_BITS) != 0 or player.policy_retry_tick < 0:
 				reject("player.personal_policy: флаги или задержка")
+		if version >= 16:
+			var deficits := items(raw.get("policy_deficits"), "player.policy_deficits", 3, 3)
+			for index in range(deficits.size()):
+				player.policy_deficits[index] = small_int(deficits[index], "player.policy_deficit", PersonalPolicyCommand.MIN_DEFICIT, PersonalPolicyCommand.MAX_DEFICIT)
+			player.plant_stock_target = small_int(raw.get("plant_stock_target"), "player.plant_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
 		player.controlled_character_id = controlled
 		game.players._players[id] = player
 		if controlled != -1:

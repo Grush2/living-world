@@ -35,7 +35,7 @@ func _init(
 
 func _on_policy_owner_changed(character_id: int) -> void:
 	var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(character_id)
-	if pending != null and pending.policy_recovery:
+	if pending != null and (pending.policy_recovery or pending.policy_stock_target > 0):
 		action_queue.cancel(character_id)
 
 
@@ -73,9 +73,22 @@ func execute(command: SimulationCommand) -> bool:
 		return false
 
 	if command is PersonalPolicyCommand:
+		if command.action_type == PersonalPolicyCommand.PLANT_STOCK:
+			if command.value < 0 or command.value > PersonalPolicyCommand.MAX_PLANT_STOCK:
+				last_error = "Недопустимый запас растений"
+				return false
+			player.plant_stock_target = command.value
+			action_queue.trim_policy_gather(character, player.plant_stock_target)
+			return true
 		if not RecoveryActionSystem.supports(command.action_type):
 			last_error = "Неизвестная настройка автоматизации"
 			return false
+		if command.value != -1:
+			if command.value < PersonalPolicyCommand.MIN_DEFICIT or command.value > PersonalPolicyCommand.MAX_DEFICIT:
+				last_error = "Недопустимый порог действия"
+				return false
+			player.policy_deficits[command.action_type - CharacterAction.ActionType.EAT] = command.value
+			return true
 		var bit: int = 1 << command.action_type
 		if command.enabled:
 			player.personal_policy |= bit
@@ -188,7 +201,7 @@ func update() -> void:
 
 func update_personal_policies(tick: int) -> void:
 	for player: PlayerData in player_manager._players.values():
-		if player.personal_policy == 0 or tick < player.policy_retry_tick:
+		if (player.personal_policy == 0 and player.plant_stock_target == 0) or tick < player.policy_retry_tick:
 			continue
 		var actor := player_manager.get_controlled_character(player.id)
 		if actor == null or not action_queue.can_start_policy_recovery(actor.id):
@@ -196,34 +209,33 @@ func update_personal_policies(tick: int) -> void:
 		player.policy_retry_tick = tick + POLICY_CHECK_INTERVAL
 		var available := player.personal_policy
 		while available != 0:
-			var kind := _choose_policy_recovery(actor, available)
+			var kind := _choose_policy_recovery(actor, available, player.policy_deficits)
 			if kind == -1 or action_queue.start_policy_recovery(actor, kind):
 				break
 			available &= ~(1 << kind)
+		if player.plant_stock_target > 0 and action_queue.get_action_count(actor.id) == 0:
+			action_queue.start_policy_gather(actor, player.plant_stock_target)
 
 
-func _choose_policy_recovery(actor: CharacterData, mask: int) -> int:
+func _choose_policy_recovery(actor: CharacterData, mask: int, thresholds: Array[int]) -> int:
 	var kind := -1
 	var greatest_deficit := 0.0
 	for candidate in [CharacterAction.ActionType.DRINK, CharacterAction.ActionType.EAT, CharacterAction.ActionType.REST]:
 		if (mask & (1 << candidate)) == 0:
 			continue
 		var deficit: float
-		var threshold: float
+		var threshold: int = thresholds[candidate - CharacterAction.ActionType.EAT]
 		match candidate:
 			CharacterAction.ActionType.DRINK:
 				deficit = actor.needs.get_deficit(CharacterNeeds.Need.HYDRATION)
-				threshold = NpcUtilityAI.THIRST_THRESHOLD
 				if action_queue.drinking == null or action_queue.drinking.nearest_shore(actor.position) == DrinkSystem.NO_SHORE:
 					continue
 			CharacterAction.ActionType.EAT:
 				deficit = actor.needs.get_deficit(CharacterNeeds.Need.SATIETY)
-				threshold = NpcUtilityAI.HUNGER_THRESHOLD
 				if actor.inventory.get_amount(RecoveryActionSystem.FOOD) <= 0.0:
 					continue
 			_:
 				deficit = actor.needs.get_deficit(CharacterNeeds.Need.ENERGY)
-				threshold = NpcUtilityAI.REST_THRESHOLD
 		if deficit >= threshold and deficit > greatest_deficit:
 			kind = candidate
 			greatest_deficit = deficit

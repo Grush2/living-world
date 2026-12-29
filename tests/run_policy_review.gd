@@ -26,14 +26,34 @@ func _run() -> void:
 	var controller: PlayerController = game.player_controller
 	var position := controller.get_global_transform_with_canvas() * GatherSystem.cell_center(cell)
 	var hud: PlayerHUD = game.player_hud
-	var menu := hud._policy_button.get_popup()
-	hud._policy_button.show_popup()
-	if menu.item_count != 3 or menu.is_item_checked(menu.get_item_index(REST)) or not await _capture(review_dir.path_join("01_policies.png")):
+	var hydration := CharacterNeeds.Need.HYDRATION
+	hero.needs.set_value(hydration, 0.0)
+	hud._refresh()
+	if hud._water_bar.value != 0.0:
+		_fail("Пустая шкала жажды должна означать, что герой не напился")
+		return
+	hero.needs.set_value(hydration, 100.0)
+	hud._refresh()
+	if hud._water_bar.value != 100.0:
+		_fail("При полном насыщении водой шкала жажды должна показывать 100%")
+		return
+	hud._policy_button.pressed.emit()
+	if (not hud._policy_dialog.visible or hud._policy_checks.size() != 3 or hud._policy_checks[REST].button_pressed
+		or hud._policy_dialog.get_ok_button().visible or hud._policy_sliders[CharacterAction.ActionType.DRINK].value != 75.0
+		or not await _capture(review_dir.path_join("01_policies.png"))):
 		_fail("Три независимых переключателя должны быть выключены по умолчанию")
 		return
-	menu.id_pressed.emit(REST)
-	menu.hide()
+	hud._policy_checks[REST].button_pressed = true
+	hud._policy_sliders[REST].value = 65
+	hud._policy_sliders[CharacterAction.ActionType.DRINK].value = 55
+	hud._policy_dialog.close_requested.emit()
 	_step(game.simulation, 1)
+	if hud._policy_dialog.visible or game.local_player.policy_deficits[REST - CharacterAction.ActionType.EAT] != 35:
+		_fail("Крестик не применил порог отдыха")
+		return
+	if game.local_player.policy_deficits[CharacterAction.ActionType.DRINK - CharacterAction.ActionType.EAT] != 45:
+		_fail("Порог питья должен совпадать с направлением шкалы жажды")
+		return
 
 	controller._open_cell_menu(position, false)
 	if controller._cell_menu.get_item_index(WOOD) < 0:
@@ -60,6 +80,9 @@ func _run() -> void:
 	game._load_game()
 	hero = game.player_manager.get_controlled_character(game.local_player.id)
 	hud = game.player_hud
+	if game.local_player.policy_deficits[REST - CharacterAction.ActionType.EAT] != 35:
+		_fail("Установленный порог отдыха не пережил загрузку")
+		return
 	for tick in range(160):
 		_step(game.simulation, 1)
 		if hero.inventory.get_amount(WOOD) > before and game.command_processor.action_queue.get_gather_text(hero.id).begins_with("Сбор веток"):
@@ -84,7 +107,28 @@ func _run() -> void:
 		or game.local_player.personal_policy != (1 << REST) or not await _capture(review_dir.path_join("04_stopped.png"))):
 		_fail("Ручная остановка не прервала авторежим")
 		return
-	var report := FileAccess.open(review_dir.path_join("05_checks.json"), FileAccess.WRITE)
+	hud._policy_button.pressed.emit()
+	hud._policy_checks[REST].button_pressed = false
+	hud._policy_sliders[-1].value = 2
+	if not await _capture(review_dir.path_join("05_stock_target.png")):
+		_fail("Не сохранился кадр настройки запаса")
+		return
+	hud._policy_dialog.close_requested.emit()
+	for tick in range(260):
+		_step(game.simulation, 1)
+		if hero.inventory.get_amount(ResourceData.ResourceType.WILD_FOOD) == 2.0:
+			break
+	_step(game.simulation, 30)
+	if (game.local_player.plant_stock_target != 2 or hero.inventory.get_amount(ResourceData.ResourceType.WILD_FOOD) != 2.0
+		or game.command_processor.action_queue.get_action_count(hero.id) != 0):
+		_fail("Запас растений не остановился на указанной величине")
+		return
+	hud._refresh()
+	game.character_inspector.show_player_character()
+	if not await _capture(review_dir.path_join("06_stock_reached.png")):
+		_fail("Не сохранился кадр достигнутого запаса")
+		return
+	var report := FileAccess.open(review_dir.path_join("07_checks.json"), FileAccess.WRITE)
 	if report == null:
 		_fail("Не сохранился протокол")
 		return
@@ -92,6 +136,8 @@ func _run() -> void:
 		"seed": 42, "switches_default_off": true, "rest_toggle_from_menu": true,
 		"automatic_rest": true, "save_during_policy_rest": true,
 		"gather_resumed": true, "manual_stop": true, "policy_remained_enabled": true,
+		"rest_threshold_percent": 65, "close_applied_threshold": true, "stock_target": 2, "stock_reached": true,
+		"thirst_full_percent": 100, "drink_threshold_display_percent": 55,
 	}, "\t"))
 	report.close()
 	print("POLICY-001 UI and save: OK")

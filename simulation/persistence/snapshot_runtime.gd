@@ -41,7 +41,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		elif command is BuildCommand:
 			record.merge({"type": "build", "append": false, "kind": command.action, "cell": cell_pair(command.cell)})
 		elif command is PersonalPolicyCommand:
-			record.merge({"type": "personal_policy", "append": false, "kind": command.action_type, "enabled": command.enabled})
+			record.merge({"type": "personal_policy", "append": false, "kind": command.action_type, "enabled": command.enabled, "value": command.value})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -81,6 +81,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
 		queues.back()["hut_rest"] = null if pending.hut_rest_cell == ConstructionSystem.NO_SITE else cell_pair(pending.hut_rest_cell)
 		queues.back()["policy_recovery"] = pending.policy_recovery
+		queues.back()["policy_stock_target"] = pending.policy_stock_target
 		queues.back()["resume_build"] = null if pending.resume_build == ConstructionSystem.NO_SITE else cell_pair(pending.resume_build)
 
 	var npc: NpcBehaviorSystem = game.behavior
@@ -345,6 +346,13 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				if (pending.recovery_action == null or pending.autonomous_recovery or pending.hut_rest_cell != ConstructionSystem.NO_SITE
 					or owner == null or (owner.personal_policy & (1 << pending.recovery_action.action_type)) == 0):
 					reject("queue.policy_recovery: нет действующей настройки")
+		if _version >= 16:
+			pending.policy_stock_target = small_int(raw.get("policy_stock_target"), "queue.policy_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
+			if pending.policy_stock_target > 0:
+				var owner := game.players.get_player(game.players.get_character_owner(id))
+				if (pending.gather_action == null or pending.gather_action.resource_type != ResourceData.ResourceType.WILD_FOOD
+					or pending.gather_action.repeat_gather or owner == null or owner.plant_stock_target != pending.policy_stock_target):
+					reject("queue.policy_stock_target: нет действующей настройки запаса")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
 		if not error.is_empty():
@@ -469,8 +477,12 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				if _version < 15 or append:
 					reject("command.type")
 					return
-				var kind := small_int(raw.get("kind"), "command.kind", CharacterAction.ActionType.EAT, CharacterAction.ActionType.DRINK)
-				command = PersonalPolicyCommand.new(player, actor, kind, flag(raw.get("enabled"), "command.enabled"))
+				var first := PersonalPolicyCommand.PLANT_STOCK if _version >= 16 else CharacterAction.ActionType.EAT
+				var kind := small_int(raw.get("kind"), "command.kind", first, CharacterAction.ActionType.DRINK)
+				var setting := -1
+				if _version >= 16:
+					setting = small_int(raw.get("value"), "command.value", -1, 100)
+				command = PersonalPolicyCommand.new(player, actor, kind, flag(raw.get("enabled"), "command.enabled"), setting)
 			"recovery":
 				if _version == 1:
 					reject("command.type")
