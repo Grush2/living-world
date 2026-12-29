@@ -40,8 +40,12 @@ func _run() -> void:
 			break
 	game.character_inspector.show_player_character()
 	var panel: Control = game.character_inspector.item_panel
-	if hero.inventory.get_amount(STONE) != 1.0 or panel._craft.disabled:
+	if (hero.inventory.get_amount(STONE) != 1.0 or panel._craft.disabled
+		or hero.knows_stone_chopper or panel._craft.text != "Попробовать обработать камень"):
 		_fail("Сбор не открыл кнопку изготовления")
+		return
+	if not await _capture(review_dir.path_join("01_probe_available.png")):
+		_fail("Не сохранился кадр доступной пробы")
 		return
 	panel._craft.pressed.emit()
 	_step(game.simulation, 15)
@@ -49,7 +53,7 @@ func _run() -> void:
 	if not panel._craft.disabled or not panel._craft.text.contains("%"):
 		_fail("Инспектор не показал прогресс")
 		return
-	if not await _capture(review_dir.path_join("01_crafting.png")):
+	if not await _capture(review_dir.path_join("02_probe_in_progress.png")):
 		_fail("Не сохранился кадр изготовления")
 		return
 	game._activate_debug_save()
@@ -65,25 +69,31 @@ func _run() -> void:
 	_step(game.simulation, 15)
 	hero = game.character_registry.get_character(actor)
 	var ids: Array = game.command_processor.items.item_ids(actor)
-	if ids.size() != 1 or hero.inventory.get_amount(STONE) != 0.0:
+	if ids.size() != 1 or hero.inventory.get_amount(STONE) != 0.0 or not hero.knows_stone_chopper:
 		_fail("После загрузки рубило изготовилось некорректно")
 		return
 	var item: CommandProcessor.ItemSystem.Item = game.command_processor.items.get_item(ids[0])
 	game.character_inspector.show_player_character()
-	if not await _capture(review_dir.path_join("02_finished.png")):
+	panel = game.character_inspector.item_panel
+	if panel._craft.text != "Изготовить каменное рубило" or not panel._result.text.contains("Открыт рецепт"):
+		_fail("Инспектор не показал открытие рецепта")
+		return
+	game.player_hud._refresh()
+	if not await _capture(review_dir.path_join("03_recipe_discovered.png")):
 		_fail("Не сохранился кадр результата")
 		return
-	var report := FileAccess.open(review_dir.path_join("03_checks.json"), FileAccess.WRITE)
+	var report := FileAccess.open(review_dir.path_join("04_checks.json"), FileAccess.WRITE)
 	if report == null:
 		_fail("Не сохранился протокол")
 		return
 	report.store_string(JSON.stringify({
 		"seed": 42, "stone_cell": [source.x, source.y], "item_id": str(item.id),
 		"gathered_stone": 1.0, "remaining_stone": 0.0, "item_quality": item.quality,
-		"item_condition": item.condition, "craft_button": true, "load_mid_craft": true
+		"item_condition": item.condition, "probe_without_recipe": true, "load_mid_probe": true,
+		"recipe_unlocked": hero.knows_stone_chopper, "craft_button_after_discovery": true
 	}, "\t"))
 	report.close()
-	print("CRAFT-001 UI and isolated save: OK")
+	print("TECHTREE-001 UI and isolated save: OK")
 	quit(0)
 
 

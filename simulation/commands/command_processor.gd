@@ -76,7 +76,7 @@ func execute(command: SimulationCommand) -> bool:
 		return last_error.is_empty()
 
 	if command is CraftCommand:
-		last_error = action_queue.submit_craft(character)
+		last_error = action_queue.submit_craft(character, command.is_probe)
 		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"

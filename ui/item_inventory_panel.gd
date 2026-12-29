@@ -18,6 +18,7 @@ var _equip := Button.new()
 var _result := Label.new()
 var _craft := Button.new()
 var _recipe := Label.new()
+var _recipe_known_before: bool = false
 
 
 func _ready() -> void:
@@ -65,21 +66,31 @@ func _update_buttons() -> void:
 	if not _may_manage:
 		return
 	var available := _actor.inventory.has_amount(ResourceData.ResourceType.STONE, ActionQueueSystem.CHOPPER_STONE)
-	_recipe.text = "Рубило · %s ед. камня · %s игр. с · качество %d%%" % [
+	var known := _actor.knows_stone_chopper
+	_recipe.text = "%s · %s ед. камня · %s игр. с · качество %d%%" % [
+		"Рубило" if known else "Пробная обработка",
 		str(ActionQueueSystem.CHOPPER_STONE).trim_suffix(".0"),
 		str(ActionQueueSystem.CRAFT_TICKS * SimulationCore.TICK_INTERVAL).trim_suffix(".0"),
 		ActionQueueSystem.CHOPPER_QUALITY]
-	_recipe.text += "\nКачество задано рецептом." if available else "\nНе хватает камня."
+	if not available:
+		_recipe.text += "\nНе хватает камня."
+	elif known:
+		_recipe.text += "\nКачество задано рецептом."
+	else:
+		_recipe.text += "\nПолучишь рубило и откроешь способ его изготовления."
 	var pending: ActionQueueSystem.PendingQueue = actions._pending.get(_actor.id)
 	var crafting := pending != null and pending.craft_ticks_left > 0
-	_craft.text = actions.get_activity_text(_actor.id) if crafting else "Изготовить каменное рубило"
+	_craft.text = "Изготовить каменное рубило" if known else "Попробовать обработать камень"
+	if crafting:
+		_craft.text = actions.get_activity_text(_actor.id)
+	_recipe_known_before = known
 	_craft.disabled = not available or crafting or _request >= 0
 
 
 func _start_craft() -> void:
 	if not _may_manage or _craft.disabled:
 		return
-	_request = runner.enqueue_command(CraftCommand.new(player_id, _actor.id))
+	_request = runner.enqueue_command(CraftCommand.new(player_id, _actor.id, not _actor.knows_stone_chopper))
 	_result.text = "Команда ожидает тика" if _request >= 0 else "Команда не поставлена в очередь"
 	_update_buttons()
 
@@ -108,8 +119,9 @@ func _on_result(sequence: int, _issuer: int, accepted: bool, reason: String, _ti
 
 func _on_craft_finished(actor_id: int, item_id: int) -> void:
 	if _actor != null and _actor.id == actor_id:
+		var discovered := not _recipe_known_before and _actor.knows_stone_chopper
 		show_actor(_actor, _may_manage)
-		_result.text = "Изготовлено рубило №%d" % item_id
+		_result.text = ("Открыт рецепт. " if discovered else "") + ("Изготовлено рубило №%d" % item_id)
 
 
 static func _selected_id(options: OptionButton) -> int:

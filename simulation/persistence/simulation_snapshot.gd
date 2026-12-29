@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 7
+const SCHEMA_VERSION: int = 8
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
 const LEGACY_GAME_VERSION: String = "0.0.1"
@@ -73,7 +73,7 @@ func restore(raw: Variant) -> SavedSimulation:
 	_restore_world(game, data, version)
 	if not error.is_empty():
 		return null
-	_restore_people(game, data)
+	_restore_people(game, data, version)
 	if not error.is_empty():
 		return null
 	_restore_players(game, data)
@@ -229,10 +229,11 @@ func _save_character(person: CharacterData) -> Dictionary:
 		"attributes": Array(person.attributes.values), "needs": Array(person.needs.values),
 		"traits": Array(person.personality.values), "skills": person.skills.duplicate(true),
 		"knowledge": person.knowledge.duplicate(true), "inventory": person.inventory.get_contents(),
+		"knows_stone_chopper": person.knows_stone_chopper,
 	}
 
 
-func _restore_people(game: SavedSimulation, data: Dictionary) -> void:
+func _restore_people(game: SavedSimulation, data: Dictionary, version: int) -> void:
 	game.registry = CharacterRegistry.new()
 	var highest: int = 0
 	for entry in items(data.get("characters"), "characters", MAX_CHARACTERS):
@@ -242,6 +243,8 @@ func _restore_people(game: SavedSimulation, data: Dictionary) -> void:
 			reject("character.id: повтор")
 			return
 		var person := CharacterData.new(id)
+		if version >= 8:
+			person.knows_stone_chopper = flag(raw.get("knows_stone_chopper"), "character.knows_stone_chopper")
 		person.first_name = string(raw.get("first_name"), "first_name")
 		person.last_name = string(raw.get("last_name"), "last_name")
 		person.race_id = StringName(string(raw.get("race"), "race"))

@@ -31,7 +31,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 				"recipient": str(command.recipient_id), "append": false,
 				"resource": command.resource_type, "amount": command.amount})
 		elif command is CraftCommand:
-			record.merge({"type": "craft_chopper", "append": false})
+			record.merge({"type": "craft_chopper", "append": false, "probe": command.is_probe})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -65,6 +65,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 			},
 			"autonomous_recovery": pending.autonomous_recovery})
 		queues.back()["craft_ticks_left"] = pending.craft_ticks_left
+		queues.back()["craft_is_probe"] = pending.craft_is_probe
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -269,6 +270,13 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				reject("queue.transfer: несовместимое действие или получатель")
 		if _version >= 7:
 			pending.craft_ticks_left = small_int(raw.get("craft_ticks_left"), "queue.craft_ticks_left", 0, ActionQueueSystem.CRAFT_TICKS)
+			if _version >= 8:
+				pending.craft_is_probe = flag(raw.get("craft_is_probe"), "queue.craft_is_probe")
+			elif pending.craft_ticks_left > 0:
+				pending.craft_is_probe = true
+			if (pending.craft_ticks_left == 0 and pending.craft_is_probe
+				or pending.craft_ticks_left > 0 and pending.craft_is_probe == pending.character.knows_stone_chopper):
+				reject("queue.craft_is_probe: не соответствует известному рецепту")
 			if pending.craft_ticks_left > 0 and (
 				pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
 				or pending.autonomous_recovery or game.movement.is_moving(id) or expected != pending.character.position
@@ -407,7 +415,8 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				if _version < 7 or append:
 					reject("command.type")
 					return
-				command = CraftCommand.new(player, actor)
+				var probe := flag(raw.get("probe"), "command.probe") if _version >= 8 else true
+				command = CraftCommand.new(player, actor, probe)
 			_:
 				reject("command.type")
 				return

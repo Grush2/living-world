@@ -7,8 +7,10 @@ var failed: int = 0
 
 
 func run() -> bool:
+	_test_discovery()
 	var game := SaveGameTest.new()._fixture()
 	var hero := game.players.get_controlled_character(game.local_player.id)
+	hero.knows_stone_chopper = true
 	var command := CraftCommand.new(game.local_player.id, hero.id)
 	_check(not game.commands.execute(command), "Без камня ремесло недоступно")
 	hero.inventory.add(STONE, 2.0)
@@ -61,6 +63,54 @@ func run() -> bool:
 	_check(resumed.commands.items.item_ids(hero.id) == ids and resumed_hero.inventory.get_amount(STONE) == 0.0,
 		"Выбывшее к завершению сырьё не создаёт бесплатный предмет")
 	return failed == 0
+
+
+func _test_discovery() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var other := game.players.get_controlled_character(game.local_player.id + 1)
+	var normal := CraftCommand.new(game.local_player.id, hero.id)
+	var probe := CraftCommand.new(game.local_player.id, hero.id, true)
+	_check(not hero.knows_stone_chopper and not game.commands.execute(probe), "Новому персонажу для пробы нужен камень")
+	hero.inventory.add(STONE, 2.0)
+	_check(not game.commands.execute(normal), "Закрытый рецепт нельзя вызвать напрямую")
+	_check(game.commands.execute(probe), "Проба доступна без знания рецепта")
+	_step(game, 4)
+	game.commands.action_queue.cancel(hero.id)
+	_check(not hero.knows_stone_chopper and hero.inventory.get_amount(STONE) == 2.0,
+		"Отмена пробы сохраняет камень и закрытый рецепт")
+	game.runner.enqueue_command(probe)
+	var codec := SimulationSnapshot.new()
+	var waiting := codec.restore(JSON.parse_string(JSON.stringify(codec.capture(game))))
+	_check(waiting != null, "Ожидающая команда пробы загружается")
+	if waiting == null:
+		return
+	_step(waiting, ActionQueueSystem.CRAFT_TICKS - 1)
+	var mid := codec.capture(waiting)
+	var resumed := codec.restore(JSON.parse_string(JSON.stringify(mid)))
+	_check(resumed != null and not resumed.registry.get_character(hero.id).knows_stone_chopper,
+		"Загрузка пробы до завершения не открывает рецепт")
+	if resumed == null:
+		return
+	_step(resumed, 1)
+	var actor := resumed.registry.get_character(hero.id)
+	_check(actor.knows_stone_chopper and not resumed.registry.get_character(other.id).knows_stone_chopper
+		and actor.inventory.get_amount(STONE) == 1.0 and resumed.commands.items.item_ids(hero.id).size() == 1,
+		"Первое рубило открывает рецепт только исполнителю и стоит один камень")
+	_check(not resumed.commands.execute(probe) and resumed.commands.execute(normal),
+		"Повтор пробы недоступен, обычное изготовление открыто")
+	_step(resumed, ActionQueueSystem.CRAFT_TICKS)
+	var finished := codec.restore(JSON.parse_string(JSON.stringify(codec.capture(resumed))))
+	_check(finished != null and finished.registry.get_character(hero.id).knows_stone_chopper
+		and finished.commands.items.item_ids(hero.id).size() == 2 and actor.inventory.get_amount(STONE) == 0.0,
+		"Открытый рецепт сохраняется, вторая работа расходует отдельный камень")
+	var legacy := mid.duplicate(true)
+	legacy["schema_version"] = 7
+	var migrated := codec.restore(legacy)
+	if migrated != null:
+		_step(migrated, 1)
+	_check(migrated != null and migrated.registry.get_character(hero.id).knows_stone_chopper
+		and migrated.commands.items.item_ids(hero.id).size() == 1, "Незавершённое изготовление схемы 7 доходит до результата")
 
 
 func _step(game: SavedSimulation, ticks: int) -> void:

@@ -30,6 +30,7 @@ class PendingQueue:
 	var recovery_action: CharacterAction
 	var transfer: ItemCommand
 	var craft_ticks_left: int = 0
+	var craft_is_probe: bool = false
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -56,10 +57,14 @@ func replace_target(character: CharacterData, target: Vector2) -> bool:
 	return true
 
 
-func submit_craft(actor: CharacterData) -> String:
+func submit_craft(actor: CharacterData, probe: bool = false) -> String:
 	var current: PendingQueue = _pending.get(actor.id)
 	if current != null and current.craft_ticks_left > 0:
 		return "Рубило уже изготавливается"
+	if probe and actor.knows_stone_chopper:
+		return "Способ изготовления рубила уже известен"
+	if not probe and not actor.knows_stone_chopper:
+		return "Сначала попробуй обработать камень"
 	if not actor.inventory.has_amount(ResourceData.ResourceType.STONE, CHOPPER_STONE):
 		return "Для рубила нужна 1 ед. камня"
 	if item_system == null or not item_system.can_create_item():
@@ -68,6 +73,7 @@ func submit_craft(actor: CharacterData) -> String:
 	movement_system.stop_character(actor.id)
 	var pending := PendingQueue.new(actor, actor.position)
 	pending.craft_ticks_left = CRAFT_TICKS
+	pending.craft_is_probe = probe
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
 	return ""
@@ -89,6 +95,9 @@ func _advance_craft(id: int, pending: PendingQueue) -> void:
 		if item_id < 0:
 			pending.character.inventory.add(ResourceData.ResourceType.STONE, CHOPPER_STONE)
 			error = "Не удалось изготовить рубило"
+	if error.is_empty():
+		if pending.craft_is_probe:
+			pending.character.knows_stone_chopper = true
 	_advance_queue(id, pending)
 	if error.is_empty():
 		craft_finished.emit(id, item_id)
@@ -476,7 +485,8 @@ func get_activity_text(character_id: int) -> String:
 	if pending != null and pending.transfer != null:
 		return "Идёт передавать предметы"
 	if pending != null and pending.craft_ticks_left > 0:
-		return "Изготавливает рубило — %d%%" % (100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS)
+		var title := "Пробует обработать камень" if pending.craft_is_probe else "Изготавливает рубило"
+		return "%s — %d%%" % [title, 100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS]
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
 		if recovery.action_type == CharacterAction.ActionType.DRINK:
