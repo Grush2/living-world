@@ -162,6 +162,9 @@ func _ready() -> void:
 	save_controls.save_requested.connect(_save_game, CONNECT_DEFERRED)
 	save_controls.load_requested.connect(_load_game, CONNECT_DEFERRED)
 	_create_developer_tools()
+	if get_tree().has_meta(&"load_living_world_save"):
+		get_tree().remove_meta(&"load_living_world_save")
+		_load_game.call_deferred()
 
 	print("")
 	print("Управление персонажем:")

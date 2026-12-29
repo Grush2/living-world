@@ -84,11 +84,18 @@ func _run() -> void:
 	_check(not ui.items._chopper_branches.visible, "Нет рубила — нет кнопки")
 	hero.inventory.remove(ResourceData.ResourceType.STONE, 2)
 	ui._refresh()
-	_check(ui.items._craft.disabled and "ПКМ по клетке с камнями" in ui.items._recipe.text, "Ремесло подсказывает, как найти камень")
+	game.player_hud._refresh()
+	_check(ui.items._craft.disabled and "ПКМ по клетке с камнями" in game.player_hud._guide_label.text and not "ПКМ" in ui.items._recipe.text, "Ремесло подсказывает, как найти камень")
 	await _capture("09_find_stone")
+	var guide_panel: PanelContainer = game.player_hud._guide_panel
+	var close_hint := guide_panel.find_children("*", "Button", true, false).front() as Button
+	_click(close_hint)
+	game.player_hud._refresh()
+	_check(not guide_panel.visible, "Кнопка закрывает подсказку и она не всплывает заново при обновлении")
 	hero.inventory.add(ResourceData.ResourceType.STONE, 2)
 	ui._recipe(true)
-	_check(not ui.items._manual_branches.disabled and "Можно связать ветки сразу" in ui.items._branch_info.text,
+	game.player_hud._refresh()
+	_check(not ui.items._manual_branches.disabled and "Можно связать ветки сразу" in game.player_hud._guide_label.text,
 		"Связки доступны без рубила")
 	await _capture("10_tie_branches")
 	ui._recipe(false)
@@ -96,7 +103,7 @@ func _run() -> void:
 	_click(ui.items._craft)
 	_step(ActionQueueSystem.CRAFT_TICKS + 1)
 	_check(hero.knows_stone_chopper and ui.items._items.item_count == 1, "Рубило")
-	_check(ui.items._chopper_branches.visible and "Экипировке" in ui.items._result.text, "Подсказка после изготовления")
+	_check(ui.items._chopper_branches.visible and "Экипировке" in game.player_hud._guide_label.text, "Подсказка после изготовления")
 	await _capture("04_tip")
 	_click(ui.buttons[2])
 	for frame in 5:
@@ -123,7 +130,7 @@ func _run() -> void:
 	_check(ui.items._result.text.is_empty(), "Нет устаревшего сообщения о связке")
 	_click(ui.buttons[4])
 	await _capture("07_build")
-	_check("1 / 3" in ui.material_status.text and "ПКМ по площадке" in ui.material_status.text,
+	_check("1 / 3" in ui.material_status.text and "ПКМ по площадке" in game.player_hud._guide_label.text and not "ПКМ" in ui.material_status.text,
 		"Окно стройки показывает запас и следующий шаг")
 	var controls: PlayerController = game.player_controller
 	var point := Vector2(560, 355)

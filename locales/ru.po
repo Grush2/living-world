@@ -123,5 +123,59 @@ msgstr "Зелёные клетки — рекомендации. Можно в�
 msgid "guide.no_sites"
 msgstr "Рекомендаций поблизости нет. Можно выбрать доступную клетку вручную."
 
-msgid "guide.build_steps"
-msgstr "Связки в инвентаре · {count} / {total}\nНачать можно с одной связки.\nПКМ по площадке — доставка и стройка ({seconds} с работы)."
+msgid "menu.open"
+msgstr "Меню · Esc"
+
+msgid "menu.paused"
+msgstr "Пауза"
+
+msgid "menu.new"
+msgstr "Новая игра"
+
+msgid "menu.resume"
+msgstr "Возобновить"
+
+msgid "menu.settings"
+msgstr "Настройки"
+
+msgid "menu.title"
+msgstr "Выйти в главное меню"
+
+msgid "menu.quit"
+msgstr "Выйти из игры"
+
+msgid "menu.fullscreen"
+msgstr "Полноэкранный режим"
+
+msgid "menu.back"
+msgstr "Назад"
+
+msgid "menu.leave_title"
+msgstr "Выйти?"
+
+msgid "menu.leave_warning"
+msgstr "Несохранённые изменения игрового мира будут потеряны. Продолжить?"
+
+msgid "menu.quit_confirm"
+msgstr "Закрыть игру?"
+
+msgid "menu.leave"
+msgstr "Выйти"
+
+msgid "menu.scene_error"
+msgstr "Не удалось открыть выбранный экран."
+
+msgid "guide.close"
+msgstr "Закрыть"
+
+msgid "guide.build_count"
+msgstr "Связки в инвентаре · {count} / {total}"
+
+msgid "guide.build_popup"
+msgstr "Начать можно с одной связки. Выбери место. ПКМ по площадке — доставка и строительство."
+
+msgid "guide.equip_tool"
+msgstr "Возьми рубило в правую руку в «Экипировке». В «Ремесло» → «Материалы» появится быстрый способ."
+
+msgid "guide.use_tool"
+msgstr "Выбери «Подготовить рубилом», чтобы связать ветки быстрее."

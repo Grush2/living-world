@@ -99,9 +99,11 @@ func _run() -> void:
 	var pending_count: int = runner._pending.size()
 	_check(pending_count == 1, "ПКМ на паузе оставляет ожидающую команду")
 	var controls: SaveControls = game.save_controls
-	var buttons: HBoxContainer = controls.get_child(0).get_child(0).get_child(0)
-	var save_button: Button = buttons.get_child(0)
-	var load_button: Button = buttons.get_child(1)
+	_key(KEY_ESCAPE)
+	await process_frame
+	_check(paused and controls._overlay.visible, "Esc открывает меню и ставит дерево игры на паузу")
+	var save_button := controls.save_button
+	var load_button := controls.load_button
 	_mouse(save_button.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
 	await process_frame
 	await process_frame
@@ -123,6 +125,9 @@ func _run() -> void:
 		and game.simulation.get_current_tick() == saved_tick, "Загрузка сохраняет паузу, скорость и тик")
 	_check(pending_count == 1 and game.simulation._pending.size() == pending_count and game.simulation._pending[0].command is MovementCommand,
 		"Загрузка восстанавливает команду ПКМ из очереди")
+	_key(KEY_ESCAPE)
+	_check(not paused and not controls._overlay.visible and game.simulation.is_paused(),
+		"Возобновление сохраняет паузу игрового времени")
 	_key(KEY_F4)
 	_check(game.needs_inspector._panel.visible and game.player_controller.simulation == game.simulation,
 		"Инспектор и контроллер переподключены после загрузки")

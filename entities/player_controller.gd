@@ -388,8 +388,6 @@ func _placement_hint(cell: Vector2i) -> String:
 		_ghost_error = action_queue.construction.route_error(actor, cell)
 		queue_redraw()
 	var label := "ЛКМ — разметить шалаш" if _ghost_error.is_empty() else _ghost_error
-	if _suggest:
-		label += "\n" + (tr("guide.green_sites") if not recommended.is_empty() else tr("guide.no_sites"))
 	return label + "\nПКМ или Esc — отменить"
 
 

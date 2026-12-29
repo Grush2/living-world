@@ -415,6 +415,7 @@ func open_page(index: int) -> void:
 	if index == Page.POLICY and page != index:
 		hud.attach_policy_controls(pages[index])
 	page = index
+	hud.guide_context = ""
 	scroll.scroll_vertical = 0
 	sidebar.visible = page >= 0
 	for i in pages.size():
@@ -537,6 +538,8 @@ func _refresh() -> void:
 	hint.text = hud._hint_label.text
 	if page < 0:
 		return
+	if page not in [Page.CRAFT, Page.BUILD]:
+		hud.guide_context = ""
 	items.show_actor(hero, true)
 	items._result.visible = page in [Page.GEAR, Page.CRAFT]
 	match page:
@@ -550,10 +553,28 @@ func _refresh() -> void:
 			_inventory(hero)
 		Page.GEAR:
 			hand.texture = _image("chopper") if items.system.equipped_id(hero.id) > 0 else null
+		Page.CRAFT:
+			hud.guide_context = _craft_hint(hero)
 		Page.BUILD:
 			var count := int(hero.inventory.get_amount(BUNDLE))
-			material_status.text = tr("guide.build_steps").format({
+			material_status.text = tr("guide.build_count").format({
 				"count": count, "total": Construction.BUNDLES_REQUIRED,
-				"seconds": roundi(Construction.LABOR_TICKS * SimulationCore.TICK_INTERVAL),
 			})
+			hud.guide_context = "guide.build_popup"
+
+
+func _craft_hint(hero: CharacterData) -> String:
+	if tool_page.visible:
+		if items._items.item_count > 0 and items.system.equipped_id(hero.id) <= 0:
+			return "guide.equip_tool"
+		if not hero.inventory.has_amount(R.STONE, ActionQueueSystem.CHOPPER_STONE):
+			return "guide.gather_stone"
+		return ""
+	if not hero.inventory.has_amount(R.WOOD, 1.0):
+		return "guide.branch_material"
+	if hud.action_queue.get_usable_chopper_id(hero) > 0:
+		return "guide.use_tool"
+	if items._items.item_count > 0:
+		return "guide.equip_tool"
+	return "guide.optional_tool"
 

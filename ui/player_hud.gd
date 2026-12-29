@@ -10,6 +10,14 @@ var _guide_controls: PlayerController
 var _guide_panel: PanelContainer
 var _guide_label: Label
 var _guide_button: Button
+var guide_context: String = "":
+	set(value):
+		if guide_context == value:
+			return
+		guide_context = value
+		if _guide_controls != null:
+			_show_guide(player_manager.get_controlled_character(player_id))
+var _dismissed_hints: Dictionary[String, bool] = {}
 var _policy_button: Button
 var _policy_dialog: AcceptDialog
 var policy_content: VBoxContainer
@@ -204,7 +212,15 @@ func _create_guide_panel() -> void:
 	_guide_label = Label.new()
 	_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(_guide_label)
+	var content := VBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(content)
+	content.add_child(_guide_label)
+	var close := Button.new()
+	close.text = "guide.close"
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	content.add_child(close)
+	close.pressed.connect(_dismiss_guide)
 
 
 func bind_guide(controller: PlayerController, saved_flags: int) -> void:
@@ -222,6 +238,8 @@ func _on_cell_actions_opened(missing_bundles: bool) -> void:
 
 func _on_guide_toggled(enabled: bool) -> void:
 	guide.set_enabled(enabled)
+	if enabled:
+		_dismissed_hints.clear()
 	_refresh()
 
 
@@ -229,6 +247,11 @@ func _on_rest_completed(character_id: int) -> void:
 	var hero := player_manager.get_controlled_character(player_id)
 	if hero != null and hero.id == character_id:
 		guide.rest_completed()
+
+
+func _dismiss_guide() -> void:
+	_dismissed_hints[_guide_label.text] = true
+	_guide_panel.hide()
 
 
 func _show_guide(character: CharacterData) -> void:
@@ -242,9 +265,15 @@ func _show_guide(character: CharacterData) -> void:
 		character.inventory.has_amount(ResourceData.ResourceType.WOOD, 1.0),
 		character.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0), _guide_controls.follow_controls
 	)
+	if _guide_controls.follow_controls and guide.is_enabled() and (hint != tr("guide.rest") or _dismissed_hints.has(hint)):
+		var context := guide_context
+		if _guide_controls.placing_hut and _guide_controls._suggest:
+			context = "guide.no_sites" if _guide_controls.recommended.is_empty() else "guide.green_sites"
+		if not context.is_empty():
+			hint = tr(context)
 	if _guide_label.text != hint:
 		_guide_label.text = hint
-	_guide_panel.visible = not hint.is_empty()
+	_guide_panel.visible = not hint.is_empty() and not _dismissed_hints.has(hint)
 
 
 func _create_action_button(row: HBoxContainer, title: String, kind: int) -> Button:
