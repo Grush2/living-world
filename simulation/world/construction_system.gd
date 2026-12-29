@@ -6,6 +6,9 @@ const BUNDLES_REQUIRED: int = 3
 const LABOR_TICKS: int = 60
 const HUT_REST_RATE: float = RecoveryActionSystem.REST_RECOVERY_RATE * 2.0
 const NO_SITE := Vector2i(-1, -1)
+const HUT_RADIUS := 16
+const SCORE_TOLERANCE := 6
+const MIN_SPACING := 5
 const NEED_FIRST_BUNDLE := "Принеси хотя бы одну подготовленную связку"
 const NEED_MORE_BUNDLES := "Не хватает связок: нужно ещё"
 
@@ -68,7 +71,7 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 			food.append(cell)
 		if resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WOOD) >= 1.0:
 			wood.append(cell)
-		if steps[cell] >= 7:
+		if steps[cell] >= HUT_RADIUS + 5:
 			continue
 		for offset: Vector2i in WaterMap.DIRECTIONS:
 			var next := cell + offset
@@ -76,15 +79,18 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 				steps[next] = steps[cell] + 1
 				frontier.append(next)
 
+	var food_scores := _proximity(food, steps)
+	var wood_scores := _proximity(wood, steps)
 	var scores: Dictionary[Vector2i, int] = {}
 	for cell in frontier:
-		if steps[cell] > 5 or not placement_error(cell).is_empty():
+		if steps[cell] > HUT_RADIUS or sites.has(cell) or not is_buildable(cell):
 			continue
 		var shore := water.nearest_shore(GatherSystem.cell_center(cell)) if water != null else NO_SITE
-		var score := -steps[cell] * 2
+		# Путь до дома оплачивается один раз при выборе. Ресурсы нужны регулярно.
+		var score := -floori(steps[cell] / 5.0)
 		if shore != NO_SITE:
 			score += maxi(0, 10 - _distance(cell, shore)) * 4
-		score += _nearby(cell, food) * 3 + _nearby(cell, wood) * 2
+		score += int(food_scores.get(cell, 0)) * 3 + int(wood_scores.get(cell, 0)) * 2
 		var adjacent := _nearby(cell, neighbors)
 		if adjacent >= 5:
 			score -= 24
@@ -93,15 +99,44 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 		scores[cell] = score
 
 	var result: Array[Vector2i] = []
+	var minimum := 0
 	while result.size() < 3 and not scores.is_empty():
 		var best := NO_SITE
 		for cell in scores:
 			if best == NO_SITE or scores[cell] > scores[best]:
 				best = cell
-		scores.erase(best)
-		if _nearby(best, result) < 5 and route_error(actor, best).is_empty():
-			result.append(best)
+		if not result.is_empty() and scores[best] < minimum:
+			break
+		if not route_error(actor, best).is_empty():
+			scores.erase(best)
+			continue
+		if result.is_empty():
+			minimum = scores[best] - SCORE_TOLERANCE
+		result.append(best)
+		for cell: Vector2i in scores.keys():
+			if _distance(best, cell) < MIN_SPACING:
+				scores.erase(cell)
 	return result
+
+
+# Один обход от всех источников вместо поиска ближайшего для каждого участка.
+static func _proximity(sources: Array[Vector2i], reachable: Dictionary[Vector2i, int]) -> Dictionary[Vector2i, int]:
+	var values: Dictionary[Vector2i, int] = {}
+	var cells := sources.duplicate()
+	for source in sources:
+		values[source] = 6
+	var index := 0
+	while index < cells.size():
+		var cell: Vector2i = cells[index]
+		index += 1
+		if values[cell] <= 1:
+			continue
+		for direction: Vector2i in WaterMap.DIRECTIONS:
+			var neighbor := cell + direction
+			if reachable.has(neighbor) and not values.has(neighbor):
+				values[neighbor] = values[cell] - 1
+				cells.append(neighbor)
+	return values
 
 
 static func _distance(a: Vector2i, b: Vector2i) -> int:

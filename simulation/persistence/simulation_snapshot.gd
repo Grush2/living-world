@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 17
+const SCHEMA_VERSION: int = 18
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
@@ -28,6 +28,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"automation": player.unlocked_automation.duplicate(true),
 			"personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
 			"policy_deficits": player.policy_deficits.duplicate(), "plant_stock_target": player.plant_stock_target,
+			"wood_stock_target": player.stock_targets[ResourceData.ResourceType.WOOD],
+			"stone_stock_target": player.stock_targets[ResourceData.ResourceType.STONE],
 		})
 	var runtime := SnapshotRuntime.new()
 	var runtime_data: Dictionary = runtime.capture(game)
@@ -365,6 +367,9 @@ func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> 
 			for index in range(deficits.size()):
 				player.policy_deficits[index] = small_int(deficits[index], "player.policy_deficit", PersonalPolicyCommand.MIN_DEFICIT, PersonalPolicyCommand.MAX_DEFICIT)
 			player.plant_stock_target = small_int(raw.get("plant_stock_target"), "player.plant_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
+		if version >= 18:
+			player.stock_targets[ResourceData.ResourceType.WOOD] = small_int(raw.get("wood_stock_target"), "player.wood_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
+			player.stock_targets[ResourceData.ResourceType.STONE] = small_int(raw.get("stone_stock_target"), "player.stone_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
 		player.controlled_character_id = controlled
 		game.players._players[id] = player
 		if controlled != -1:

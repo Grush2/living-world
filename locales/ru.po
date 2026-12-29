@@ -1,0 +1,88 @@
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "ui.hero"
+msgstr "Герой"
+
+msgid "ui.bag"
+msgstr "Инвентарь"
+
+msgid "ui.gear"
+msgstr "Экипировка"
+
+msgid "ui.craft"
+msgstr "Ремесло"
+
+msgid "ui.build"
+msgstr "Строительство"
+
+msgid "ui.policy"
+msgstr "Поведение"
+
+msgid "build.choose"
+msgstr "Выбрать место"
+
+msgid "build.suggest"
+msgstr "Рекомендуемые места"
+
+msgid "policy.title"
+msgstr "Поведение героя"
+
+msgid "policy.needs"
+msgstr "Потребности"
+
+msgid "policy.eat"
+msgstr "Поесть"
+
+msgid "policy.drink"
+msgstr "Попить"
+
+msgid "policy.rest"
+msgstr "Отдохнуть"
+
+msgid "policy.satiety"
+msgstr "Сытость не выше {percent}%"
+
+msgid "policy.hydration"
+msgstr "Жажда не выше {percent}%"
+
+msgid "policy.energy"
+msgstr "Бодрость не выше {percent}%"
+
+msgid "policy.stocks"
+msgstr "Автосбор · запас в инвентаре"
+
+msgid "stock.food"
+msgstr "Съедобные растения"
+
+msgid "stock.wood"
+msgstr "Ветки"
+
+msgid "stock.stone"
+msgstr "Камни"
+
+msgid "stock.off"
+msgstr "{resource} · выключено"
+
+msgid "stock.target"
+msgstr "{resource} · до {amount}"
+
+msgid "ui.save"
+msgstr "Сохранить"
+
+msgid "ui.load"
+msgstr "Загрузить"
+
+msgid "ui.language"
+msgstr "Язык"
+
+msgid "ui.load_title"
+msgstr "Загрузить сохранение"
+
+msgid "ui.load_confirm"
+msgstr "Текущий мир будет заменён сохранённым. Продолжить?"
+
+msgid "ui.cancel"
+msgstr "Отмена"

@@ -15,6 +15,13 @@ var _policy_dialog: AcceptDialog
 var policy_content: VBoxContainer
 var _policy_checks: Dictionary[int, CheckBox] = {}
 var _policy_sliders: Dictionary[int, HSlider] = {}
+var _policy_labels: Array[Callable] = []
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		for refresh in _policy_labels:
+			refresh.call()
 
 var player_manager: PlayerManager
 var action_queue: ActionQueueSystem
@@ -257,42 +264,66 @@ func _request_recovery(kind: int, append: bool) -> void:
 
 func _create_policy_dialog() -> void:
 	_policy_dialog = AcceptDialog.new()
-	_policy_dialog.title = "Поведение героя"
+	_policy_dialog.title = "policy.title"
 	_policy_dialog.exclusive = true
 	_policy_dialog.get_ok_button().hide()
 	_policy_dialog.close_requested.connect(_apply_policy_dialog)
 	add_child(_policy_dialog)
 	var content := VBoxContainer.new()
-	content.custom_minimum_size.x = 340
+	content.custom_minimum_size.x = 310
 	policy_content = content
-	content.add_theme_constant_override("separation", 6)
+	content.add_theme_constant_override("separation", 4)
 	_policy_dialog.add_child(content)
-	_add_policy_row(content, CharacterAction.ActionType.EAT, "Есть из инвентаря", "Сытость не выше %d%%")
-	_add_policy_row(content, CharacterAction.ActionType.DRINK, "Пить у пресной воды", "Жажда не выше %d%%")
-	_add_policy_row(content, CharacterAction.ActionType.REST, "Отдыхать при усталости", "Бодрость не выше %d%%")
+	_policy_heading(content, "policy.needs")
+	_add_policy_row(content, CharacterAction.ActionType.EAT, "policy.eat", "policy.satiety")
+	_add_policy_row(content, CharacterAction.ActionType.DRINK, "policy.drink", "policy.hydration")
+	_add_policy_row(content, CharacterAction.ActionType.REST, "policy.rest", "policy.energy")
 	content.add_child(HSeparator.new())
-	_add_policy_row(content, PersonalPolicyCommand.PLANT_STOCK, "", "")
+	_policy_heading(content, "policy.stocks")
+	_add_policy_row(content, PersonalPolicyCommand.PLANT_STOCK, "stock.food", "")
+	_add_policy_row(content, PersonalPolicyCommand.WOOD_STOCK, "stock.wood", "")
+	_add_policy_row(content, PersonalPolicyCommand.STONE_STOCK, "stock.stone", "")
+
+
+func _policy_heading(content: VBoxContainer, key: String) -> void:
+	var label := Label.new()
+	label.text = key
+	label.add_theme_color_override("font_color", Color("#ecca87"))
+	content.add_child(label)
 
 
 func _add_policy_row(content: VBoxContainer, kind: int, title: String, format: String) -> void:
-	var stock := kind == PersonalPolicyCommand.PLANT_STOCK
+	var stock := PersonalPolicyCommand.STOCK_RESOURCES.has(kind)
+	var row := HBoxContainer.new()
+	content.add_child(row)
 	if not stock:
 		var check := CheckBox.new()
 		check.text = title
-		content.add_child(check)
+		check.add_theme_font_size_override("font_size", 14)
+		check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(check)
 		_policy_checks[kind] = check
 	var description := Label.new()
-	content.add_child(description)
+	description.add_theme_font_size_override("font_size", 14)
+	row.add_child(description)
 	var slider := HSlider.new()
 	slider.min_value = 0 if stock else PersonalPolicyCommand.MIN_DEFICIT
 	slider.max_value = PersonalPolicyCommand.MAX_PLANT_STOCK if stock else PersonalPolicyCommand.MAX_DEFICIT
 	slider.step = 1
 	content.add_child(slider)
 	_policy_sliders[kind] = slider
-	slider.value_changed.connect(func(value: float) -> void:
-		description.text = ("Съедобные растения: сбор выключен" if value == 0 else "Запас съедобных растений: %d" % int(value)) if stock else format % int(value)
+	var refresh := func() -> void:
+		var value := int(slider.value)
+		if stock:
+			var template := tr("stock.off") if value == 0 else tr("stock.target")
+			description.text = template.format({"resource": tr(title), "amount": value})
+		else:
+			description.text = tr(format).format({"percent": value})
+	slider.value_changed.connect(func(_value: float) -> void:
+		refresh.call()
 	)
-	description.text = "Съедобные растения: сбор выключен" if stock else format % int(slider.value)
+	_policy_labels.append(refresh)
+	refresh.call()
 
 
 func _apply_policy_dialog() -> void:
@@ -309,9 +340,10 @@ func _apply_policy_dialog() -> void:
 		var deficit := 100 - shown
 		if deficit != player.policy_deficits[kind - CharacterAction.ActionType.EAT]:
 			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, false, deficit))
-	var target := int(_policy_sliders[PersonalPolicyCommand.PLANT_STOCK].value)
-	if target != player.plant_stock_target:
-		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, PersonalPolicyCommand.PLANT_STOCK, false, target))
+	for kind: int in PersonalPolicyCommand.STOCK_RESOURCES:
+		var target := int(_policy_sliders[kind].value)
+		if target != player.stock_targets[PersonalPolicyCommand.STOCK_RESOURCES[kind]]:
+			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, false, target))
 
 
 func _open_policy_dialog() -> void:
@@ -327,7 +359,8 @@ func load_policy_controls() -> void:
 		_policy_checks[kind].button_pressed = (player.personal_policy & (1 << kind)) != 0
 		var deficit := player.policy_deficits[kind - CharacterAction.ActionType.EAT]
 		_policy_sliders[kind].value = 100 - deficit
-	_policy_sliders[PersonalPolicyCommand.PLANT_STOCK].value = player.plant_stock_target
+	for kind: int in PersonalPolicyCommand.STOCK_RESOURCES:
+		_policy_sliders[kind].value = player.stock_targets[PersonalPolicyCommand.STOCK_RESOURCES[kind]]
 
 
 func attach_policy_controls(parent: Control) -> void:

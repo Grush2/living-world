@@ -142,14 +142,43 @@ func _run() -> void:
 		_step(1)
 		_check(not controls.placing_hut and controls.action_queue.construction.sites.has(target), "Разметка щелчком по карте")
 	_click(ui.buttons[5])
-	await _capture("08_policy")
-	_click(ui.fold)
-	_check(ui.collapsed and ui.page == 5 and ui.sidebar.visible, "Карточка независима от бокового окна")
 	var hud: PlayerHUD = game.player_hud
 	hud._policy_sliders[hud.PersonalPolicyCommand.PLANT_STOCK].value = 7
+	hud._policy_sliders[hud.PersonalPolicyCommand.WOOD_STOCK].value = 12
+	hud._policy_sliders[hud.PersonalPolicyCommand.STONE_STOCK].value = 5
+	await _capture("08_policy")
+	_check(ui.heading.tr(ui.heading.text) == "Поведение" and hud.policy_content.find_children("*", "Label", true, false).any(
+		func(node: Label) -> bool: return node.text == "Ветки · до 12"), "Русский каталог и подстановка количества")
+	var original := TranslationServer.get_locale()
+	var languages := HBoxContainer.new()
+	var language_file := "user://test-lang-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var locales := PackedStringArray(["ru", "fr"])
+	game.save_controls._bind_languages(languages, locales, language_file)
+	var selector := languages.get_child(0) as OptionButton
+	var sample := Translation.new()
+	sample.locale = "fr"
+	sample.add_message("ui.policy", "TEST_POLICY")
+	sample.add_message("stock.target", "{amount} / {resource}")
+	TranslationServer.add_translation(sample)
+	selector.item_selected.emit(1)
+	await process_frame
+	_check(ui.heading.tr(ui.heading.text) == "TEST_POLICY" and ui.heading.tr("ui.bag") == "Инвентарь"
+		and hud.policy_content.find_children("*", "Label", true, false).any(
+			func(node: Label) -> bool: return node.text == "12 / Ветки"), "Смена языка, резервный русский и перестановка подстановок")
+	TranslationServer.set_locale("ru")
+	game.save_controls._bind_languages(languages, locales, language_file)
+	_check(TranslationServer.get_locale() == "fr" and languages.get_child(1).selected == 1, "Язык восстановлен отдельно от мира")
+	languages.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(language_file))
+	TranslationServer.remove_translation(sample)
+	TranslationServer.set_locale(original)
+	await process_frame
+	_click(ui.fold)
+	_check(ui.collapsed and ui.page == 5 and ui.sidebar.visible, "Карточка независима от бокового окна")
 	ui.open_page(-1)
 	_step(1)
-	_check(game.local_player.plant_stock_target == 7, "Поведение")
+	_check(game.local_player.plant_stock_target == 7 and game.local_player.stock_targets[ResourceData.ResourceType.WOOD] == 12
+		and game.local_player.stock_targets[ResourceData.ResourceType.STONE] == 5, "Три независимых запаса")
 	_f3()
 	_f3()
 	_check(ui.collapsed and ui.visible, "Повтор F3")
@@ -163,6 +192,6 @@ func _run() -> void:
 	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	print("UI14 checks ", checks, " failures ", failures)
+	print("Policy checks ", checks, " failures ", failures)
 	quit(int(failures != 0))
 

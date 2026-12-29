@@ -19,7 +19,56 @@ func run() -> bool:
 	_test_interrupted_gather()
 	_test_build_and_manual_priority()
 	_test_custom_settings()
+	_test_stock_targets()
 	return failed == 0
+
+
+func _test_stock_targets() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var player := game.local_player
+	var hero := game.players.get_controlled_character(player.id)
+	const STONE := ResourceData.ResourceType.STONE
+	game.resources.set_initial_amount(1, 1, WOOD, 6.0)
+	game.resources.set_initial_amount(1, 1, STONE, 6.0)
+	hero.inventory.add(WOOD, 0.25)
+	var codec := SimulationSnapshot.new()
+	var previous := codec.capture(game)
+	previous["schema_version"] = 17
+	for record: Dictionary in previous["players"]:
+		record.erase("wood_stock_target")
+		record.erase("stone_stock_target")
+	var legacy := codec.restore(previous)
+	_check(legacy != null and legacy.local_player.stock_targets[WOOD] == 0 and legacy.local_player.stock_targets[STONE] == 0,
+		"Схема 17 не запускает сбор новых ресурсов")
+	_check(not game.commands.execute(Policy.new(player.id, hero.id, Policy.WOOD_STOCK, false, 51)),
+		"Нельзя задать запас веток за пределами шкалы")
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.PLANT_STOCK, false, 2))
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.WOOD_STOCK, false, 3))
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.STONE_STOCK, false, 2))
+	var copy := SaveGameTest.new()._roundtrip(game)
+	_check(copy != null and copy.runner._pending.size() == 3, "Ожидающие команды трёх запасов загружаются")
+	if copy == null:
+		return
+	_step(copy, 5)
+	var saved := SaveGameTest.new()._roundtrip(copy)
+	_check(saved != null and saved.commands.action_queue.get_action_count(hero.id) > 0,
+		"Сбор веток загружается при отсутствии доступных растений")
+	if saved == null:
+		return
+	saved.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.STONE_STOCK, false, 1))
+	_step(saved, 180)
+	var bag := saved.registry.get_character(hero.id).inventory
+	_check(bag.get_amount(WOOD) == 3.0 and bag.get_amount(STONE) == 1.0,
+		"Ветки и камни достигают независимых целей с учётом дробного остатка")
+	bag.remove(STONE, 1.0)
+	_step(saved, 50)
+	_check(bag.get_amount(STONE) == 1.0, "После расхода камней запас пополняется")
+	bag.remove(WOOD, 1.0)
+	_step(saved, 12)
+	saved.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.WOOD_STOCK, false, 0))
+	_step(saved, 50)
+	_check(bag.get_amount(WOOD) == 2.0 and saved.local_player.stock_targets[STONE] == 1,
+		"Отключение веток оставляет настройку камней")
 
 
 func _test_food_and_water() -> void:

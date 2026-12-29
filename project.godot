@@ -19,6 +19,11 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[internationalization]
+
+locale/fallback="ru"
+locale/translations=PackedStringArray("res://locales/ru.po")
+
 [input]
 
 world_context_primary={

@@ -1,6 +1,13 @@
 extends SimulationCommand
 
 const PLANT_STOCK := -1
+const WOOD_STOCK := -2
+const STONE_STOCK := -3
+const STOCK_RESOURCES: Dictionary[int, int] = {
+	PLANT_STOCK: ResourceData.ResourceType.WILD_FOOD,
+	WOOD_STOCK: ResourceData.ResourceType.WOOD,
+	STONE_STOCK: ResourceData.ResourceType.STONE,
+}
 const MAX_PLANT_STOCK := 50
 const MIN_DEFICIT := 5
 const MAX_DEFICIT := 95

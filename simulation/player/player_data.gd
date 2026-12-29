@@ -16,7 +16,16 @@ var unlocked_automation: Dictionary = {}
 var personal_policy: int = 0
 var policy_retry_tick: int = 0
 var policy_deficits: Array[int] = [20, 25, 25]
-var plant_stock_target: int = 0
+var stock_targets: Dictionary[int, int] = {
+	ResourceData.ResourceType.WILD_FOOD: 0,
+	ResourceData.ResourceType.WOOD: 0,
+	ResourceData.ResourceType.STONE: 0,
+}
+var plant_stock_target: int:
+	get:
+		return stock_targets[ResourceData.ResourceType.WILD_FOOD]
+	set(value):
+		stock_targets[ResourceData.ResourceType.WILD_FOOD] = value
 
 
 # Создание данных игрока

@@ -174,11 +174,10 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	return true
 
 
-func start_policy_gather(actor: CharacterData, target: int) -> void:
-	var resource := ResourceData.ResourceType.WILD_FOOD
+func start_policy_gather(actor: CharacterData, target: int, resource: int) -> bool:
 	var remaining := target - actor.inventory.get_amount(resource)
 	if gathering == null or remaining <= 0.0001:
-		return
+		return false
 	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
 	var attempts := 0
 	for radius in range(GATHER_SEARCH_RADIUS + 1):
@@ -191,17 +190,18 @@ func start_policy_gather(actor: CharacterData, target: int) -> void:
 					continue
 				if submit_gather(actor, cell, resource, false, remaining).is_empty():
 					_pending[actor.id].policy_stock_target = target
-					return
+					return true
 				attempts += 1
 				if attempts >= 4:
-					return
+					return false
+	return false
 
 
-func trim_policy_gather(actor: CharacterData, target: int) -> bool:
+func trim_policy_gather(actor: CharacterData, target: int, resource: int) -> bool:
 	var pending: PendingQueue = _pending.get(actor.id)
-	if pending == null or pending.policy_stock_target == 0:
+	if pending == null or pending.policy_stock_target == 0 or pending.gather_action.resource_type != resource:
 		return false
-	var remaining := target - actor.inventory.get_amount(ResourceData.ResourceType.WILD_FOOD)
+	var remaining := target - actor.inventory.get_amount(resource)
 	if remaining <= 0.0001:
 		movement_system.stop_character(actor.id)
 		pending.policy_stock_target = 0
@@ -839,7 +839,7 @@ func update() -> void:
 				_advance_recovery(character_id, pending, SimulationCore.TICK_INTERVAL)
 			continue
 		if pending.gather_action != null:
-			if pending.policy_stock_target > 0 and trim_policy_gather(pending.character, pending.policy_stock_target):
+			if pending.policy_stock_target > 0 and trim_policy_gather(pending.character, pending.policy_stock_target, pending.gather_action.resource_type):
 				continue
 			var action := pending.gather_action
 			var error := ""

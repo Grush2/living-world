@@ -3,7 +3,7 @@ extends CanvasLayer
 const Items = preload("res://ui/item_inventory_panel.gd")
 const Preview = preload("res://presentation/characters/early_character_preview.gd")
 const Construction = preload("res://simulation/world/construction_system.gd")
-const TABS := ["Герой", "Инвентарь", "Экипировка", "Ремесло", "Строительство", "Поведение"]
+const TABS := ["ui.hero", "ui.bag", "ui.gear", "ui.craft", "ui.build", "ui.policy"]
 const ICONS := ["hero", "bag", "gear", "craft", "build", "policy"]
 const GOLD := Color("#ecca87")
 const BUNDLE := InventoryData.PREPARED_BRANCHES
@@ -343,8 +343,8 @@ func _build_work() -> void:
 	_card_text(build, "hut", "Шалаш", "Внутри бодрость восстанавливается вдвое быстрее.")
 	material_status = _label(build, "")
 	material_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	place_button = _button(build, "Выбрать место", _place.bind(false))
-	suggest_button = _button(build, "Рекомендуемые места", _place.bind(true))
+	place_button = _button(build, "build.choose", _place.bind(false))
+	suggest_button = _button(build, "build.suggest", _place.bind(true))
 	suggest_button.tooltip_text = "Учитываются пресная вода, еда, ветки, соседние шалаши и расстояние до героя."
 	_button(build, "Подготовить связки", _recipe.bind(true))
 

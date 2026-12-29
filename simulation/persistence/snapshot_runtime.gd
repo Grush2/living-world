@@ -353,8 +353,8 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 			pending.policy_stock_target = small_int(raw.get("policy_stock_target"), "queue.policy_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
 			if pending.policy_stock_target > 0:
 				var owner := game.players.get_player(game.players.get_character_owner(id))
-				if (pending.gather_action == null or pending.gather_action.resource_type != ResourceData.ResourceType.WILD_FOOD
-					or pending.gather_action.repeat_gather or owner == null or owner.plant_stock_target != pending.policy_stock_target):
+				if (pending.gather_action == null or pending.gather_action.repeat_gather or owner == null
+					or owner.stock_targets.get(pending.gather_action.resource_type, 0) != pending.policy_stock_target):
 					reject("queue.policy_stock_target: нет действующей настройки запаса")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -500,6 +500,8 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					reject("command.type")
 					return
 				var first := PersonalPolicyCommand.PLANT_STOCK if _version >= 16 else CharacterAction.ActionType.EAT
+				if _version >= 18:
+					first = PersonalPolicyCommand.STONE_STOCK
 				var kind := small_int(raw.get("kind"), "command.kind", first, CharacterAction.ActionType.DRINK)
 				var setting := -1
 				if _version >= 16:

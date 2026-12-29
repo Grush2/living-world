@@ -73,12 +73,13 @@ func execute(command: SimulationCommand) -> bool:
 		return false
 
 	if command is PersonalPolicyCommand:
-		if command.action_type == PersonalPolicyCommand.PLANT_STOCK:
+		if PersonalPolicyCommand.STOCK_RESOURCES.has(command.action_type):
 			if command.value < 0 or command.value > PersonalPolicyCommand.MAX_PLANT_STOCK:
-				last_error = "Недопустимый запас растений"
+				last_error = "Недопустимый запас ресурса"
 				return false
-			player.plant_stock_target = command.value
-			action_queue.trim_policy_gather(character, player.plant_stock_target)
+			var resource: int = PersonalPolicyCommand.STOCK_RESOURCES[command.action_type]
+			player.stock_targets[resource] = command.value
+			action_queue.trim_policy_gather(character, command.value, resource)
 			return true
 		if not RecoveryActionSystem.supports(command.action_type):
 			last_error = "Неизвестная настройка автоматизации"
@@ -201,7 +202,7 @@ func update() -> void:
 
 func update_personal_policies(tick: int) -> void:
 	for player: PlayerData in player_manager._players.values():
-		if (player.personal_policy == 0 and player.plant_stock_target == 0) or tick < player.policy_retry_tick:
+		if tick < player.policy_retry_tick or (player.personal_policy == 0 and player.stock_targets.values().max() == 0):
 			continue
 		var actor := player_manager.get_controlled_character(player.id)
 		if actor == null or not action_queue.can_start_policy_recovery(actor.id):
@@ -213,8 +214,11 @@ func update_personal_policies(tick: int) -> void:
 			if kind == -1 or action_queue.start_policy_recovery(actor, kind):
 				break
 			available &= ~(1 << kind)
-		if player.plant_stock_target > 0 and action_queue.get_action_count(actor.id) == 0:
-			action_queue.start_policy_gather(actor, player.plant_stock_target)
+		if action_queue.get_action_count(actor.id) == 0:
+			for resource: int in PersonalPolicyCommand.STOCK_RESOURCES.values():
+				var target := player.stock_targets[resource]
+				if target > 0 and action_queue.start_policy_gather(actor, target, resource):
+					break
 
 
 func _choose_policy_recovery(actor: CharacterData, mask: int, thresholds: Array[int]) -> int:

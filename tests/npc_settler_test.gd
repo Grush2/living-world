@@ -17,7 +17,23 @@ func run() -> bool:
 	_test_thirst_priority()
 	_test_hut_ownership()
 	_test_locations()
+	_test_distant_resources()
 	return failed == 0
+
+
+func _test_distant_resources() -> void:
+	var game := _fixture(false)
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	var queue := game.commands.action_queue
+	var far := Vector2i(11, 6)
+	game.resources.set_initial_amount(far.x, far.y, FOOD, 10.0)
+	game.resources.set_initial_amount(far.x, far.y, WOOD, 10.0)
+	var result := queue.construction.recommend_huts(actor, game.resources, null)
+	_check(result.size() == 1 and result[0] == far, "Сильный участок за пределами пяти шагов не дополняется слабыми")
+	game.resources.set_initial_amount(3, 10, FOOD, 10.0)
+	game.resources.set_initial_amount(3, 10, WOOD, 10.0)
+	result = queue.construction.recommend_huts(actor, game.resources, null)
+	_check(result.size() == 2 and result.has(far), "Два раздельных сильных участка дают две рекомендации")
 
 
 func _test_locations() -> void:
