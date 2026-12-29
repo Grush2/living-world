@@ -113,7 +113,10 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"commands": commands, "routes": routes, "segments": segments, "queues": queues,
 		"npc": {"rng": str(npc._rng.state), "time": npc._time, "cursor": npc._decision_cursor,
 			"decision_tick": npc._decision_tick, "jobs": jobs, "search": search, "retry": retry,
-			"water_retry": water_retry, "errors": errors},
+			"water_retry": water_retry, "errors": errors,
+			"settler_selected": npc.settler_selected, "settler_actor": str(npc.settler.actor_id),
+			"settler_site": null if npc.settler.site_cell == ConstructionSystem.NO_SITE else cell_pair(npc.settler.site_cell),
+			"settler_retry": npc.settler.retry_at, "settler_reason": npc.settler.reason},
 	}
 
 
@@ -368,10 +371,22 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 	npc._time = number(raw.get("time"), "npc.time")
 	npc._decision_cursor = small_int(raw.get("cursor"), "npc.cursor", 0, maxi(0, count - 1))
 	npc._decision_tick = small_int(raw.get("decision_tick"), "npc.decision_tick", 0, NpcBehaviorSystem.EXTRA_DECISION_INTERVAL - 1)
+	if _version >= 17:
+		npc.settler_selected = flag(raw.get("settler_selected"), "npc.settler_selected")
+		npc.settler.actor_id = identifier(raw.get("settler_actor"), "npc.settler_actor", true)
+		npc.settler.retry_at = number(raw.get("settler_retry"), "npc.settler_retry", 0.0)
+		npc.settler.reason = string(raw.get("settler_reason"), "npc.settler_reason")
+		if raw.get("settler_site") != null:
+			npc.settler.site_cell = cell(raw.get("settler_site"), "npc.settler_site", game.world)
+		if npc.settler.actor_id != -1 and (not npc.settler_selected or not game.registry.has_character(npc.settler.actor_id)):
+			reject("npc.settler_actor: персонаж не найден")
+			return
 	for entry in items(raw.get("jobs"), "npc.jobs", count):
 		var record: Dictionary = object(entry, "npc.job")
 		var id: int = _actor(record.get("actor"), game)
 		var maximum_phase: int = NpcBehaviorSystem.Phase.DRINKING if _version >= 3 else NpcBehaviorSystem.Phase.RESTING
+		if _version >= 17:
+			maximum_phase = NpcBehaviorSystem.Phase.WORKING
 		var phase: int = small_int(record.get("phase"), "npc.job.phase", NpcBehaviorSystem.Phase.EXPLORE, maximum_phase)
 		if npc._jobs.has(id) or game.players.get_character_owner(id) != -1 or not error.is_empty():
 			reject("npc.job: владелец или повтор")
@@ -400,6 +415,13 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 			if (pending == null or pending.recovery_action == null or not pending.autonomous_recovery
 				or pending.recovery_action.action_type != kind):
 				reject("npc.job: потеряно действие питания или отдыха")
+		elif phase == NpcBehaviorSystem.Phase.WORKING:
+			if id != npc.settler.actor_id or (pending != null and (
+				pending.autonomous_recovery or pending.policy_recovery or pending.policy_stock_target != 0
+				or not pending.actions.is_empty() or pending.transfer != null
+				or (pending.gather_action != null and pending.gather_action.resource_type != ResourceData.ResourceType.WOOD)
+			)):
+				reject("npc.job: несовместимая работа поселенца")
 		elif pending != null:
 			reject("npc.job: конфликт действий")
 		npc._jobs[id] = job

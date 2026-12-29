@@ -166,9 +166,13 @@ func _show_cell(x: int, y: int) -> void:
 
 	lines.append("")
 	if construction != null:
-		var site := construction.describe(Vector2i(x, y))
+		var cell := Vector2i(x, y)
+		var site := construction.describe(cell)
 		if not site.is_empty():
 			lines.append(site)
+			var owner := construction.owner_name(cell)
+			if not owner.is_empty():
+				lines.append("Владелец: " + owner)
 			lines.append("")
 	lines.append("ПРИРОДНЫЕ РЕСУРСЫ")
 

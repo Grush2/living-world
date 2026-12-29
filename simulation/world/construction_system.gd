@@ -10,6 +10,7 @@ const NEED_FIRST_BUNDLE := "Принеси хотя бы одну подгото
 const NEED_MORE_BUNDLES := "Не хватает связок: нужно ещё"
 
 class Site:
+	var builder_id: int = -1
 	var bundles: int = 0
 	var labor: int = 0
 
@@ -46,7 +47,9 @@ func place(actor: CharacterData, cell: Vector2i) -> String:
 	var path := movement as PathMovementSystem
 	if path == null or path.navigation.find_path(actor.position, GatherSystem.cell_center(cell)).is_empty():
 		return "Нет маршрута к стройплощадке"
-	sites[cell] = Site.new()
+	var site := Site.new()
+	site.builder_id = actor.id
+	sites[cell] = site
 	site_changed.emit(cell)
 	return ""
 
@@ -79,6 +82,23 @@ func describe(cell: Vector2i) -> String:
 	if site.is_complete():
 		return "Шалаш готов · место отдыха " + ("занято" if rest_user(cell) > 0 else "свободно")
 	return "Шалаш · связки %d/%d · труд %d%%" % [site.bundles, BUNDLES_REQUIRED, floori(100.0 * site.labor / LABOR_TICKS)]
+
+
+func owner_name(cell: Vector2i) -> String:
+	var site: Site = sites.get(cell)
+	if site == null or site.builder_id == -1:
+		return ""
+	var owner := movement.registry.get_character(site.builder_id)
+	return owner.get_full_name() if owner != null else ""
+
+
+func removal_error(actor_id: int, cell: Vector2i) -> String:
+	var site: Site = sites.get(cell)
+	if site == null:
+		return "Здесь нет постройки"
+	if site.builder_id != -1 and site.builder_id != actor_id:
+		return "Удалить постройку может только владелец"
+	return ""
 
 
 func remove_site(cell: Vector2i) -> void:

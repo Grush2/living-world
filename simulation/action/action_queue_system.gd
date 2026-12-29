@@ -96,9 +96,10 @@ func submit_build(actor: CharacterData, cell: Vector2i) -> String:
 	return ""
 
 
-func remove_building(cell: Vector2i) -> String:
-	if not construction.sites.has(cell):
-		return "Здесь нет постройки"
+func remove_building(actor_id: int, cell: Vector2i) -> String:
+	var error := construction.removal_error(actor_id, cell)
+	if not error.is_empty():
+		return error
 	for id in _pending.keys():
 		var pending: PendingQueue = _pending.get(id)
 		if pending != null and (pending.build_cell == cell or pending.hut_rest_cell == cell):

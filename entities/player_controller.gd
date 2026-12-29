@@ -278,7 +278,8 @@ func _preview_error(option: int, cell: Vector2i) -> String:
 	if option == MENU_PLACE_HUT:
 		return action_queue.construction.placement_error(cell)
 	if option == MENU_REMOVE_HUT:
-		return "" if action_queue.construction.sites.has(cell) else "Здесь нет постройки"
+		var actor := player_manager.get_controlled_character(player_id)
+		return action_queue.construction.removal_error(actor.id, cell) if actor != null else "Нет управляемого персонажа"
 	if option == MENU_REST_HUT:
 		var actor := player_manager.get_controlled_character(player_id)
 		if actor == null:
@@ -420,6 +421,9 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			_add_option("Разметить шалаш · %d связки" % ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED, MENU_PLACE_HUT)
 		else:
 			_cell_menu.add_separator(site)
+			var owner := action_queue.construction.owner_name(_menu_cell)
+			if not owner.is_empty():
+				_cell_menu.add_separator("Владелец: " + owner)
 			var planned: ActionQueueSystem.ConstructionSystem.Site = action_queue.construction.sites[_menu_cell]
 			if not planned.is_complete():
 				var work := "Продолжить строительство" if planned.bundles >= ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED else "Принести связки и строить"
@@ -600,6 +604,8 @@ func _on_menu_selected(option: int) -> void:
 
 
 func _open_build_removal(cell: Vector2i) -> void:
+	if not _preview_error(MENU_REMOVE_HUT, cell).is_empty():
+		return
 	_remove_cell = cell
 	_remove_site = action_queue.construction.sites.get(cell)
 	if _remove_site == null:

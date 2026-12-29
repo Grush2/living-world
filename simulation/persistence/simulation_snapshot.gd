@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 16
+const SCHEMA_VERSION: int = 17
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
@@ -42,7 +42,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 	var sites: Array[Dictionary] = []
 	for cell: Vector2i in game.commands.action_queue.construction.sites:
 		var site: ConstructionSystem.Site = game.commands.action_queue.construction.sites[cell]
-		sites.append({"cell": cell_pair(cell), "bundles": site.bundles, "labor": site.labor})
+		sites.append({"cell": cell_pair(cell), "bundles": site.bundles, "labor": site.labor, "builder": str(site.builder_id)})
 	return {
 		"schema_version": SCHEMA_VERSION, "game_version": GAME_VERSION, "generator_version": GENERATOR_VERSION,
 		"world": {
@@ -99,7 +99,7 @@ func restore(raw: Variant) -> SavedSimulation:
 		if not error.is_empty():
 			return null
 	if version >= 11:
-		_restore_sites(game, data.get("construction_sites"))
+		_restore_sites(game, data.get("construction_sites"), version)
 		if not error.is_empty():
 			return null
 	game.needs = NeedsSystem.new(game.registry, game.movement, game.world.world_seed, false)
@@ -117,7 +117,7 @@ func restore(raw: Variant) -> SavedSimulation:
 	return game if error.is_empty() else null
 
 
-func _restore_sites(game: SavedSimulation, raw: Variant) -> void:
+func _restore_sites(game: SavedSimulation, raw: Variant, version: int) -> void:
 	var construction := game.commands.action_queue.construction
 	for value in items(raw, "construction_sites", game.world.width * game.world.height):
 		var record := object(value, "construction.site")
@@ -131,6 +131,11 @@ func _restore_sites(game: SavedSimulation, raw: Variant) -> void:
 			reject("construction.site: повтор, недоступная клетка или неверный труд")
 			return
 		var site := ConstructionSystem.Site.new()
+		if version >= 17:
+			site.builder_id = identifier(record.get("builder"), "construction.builder", true)
+			if site.builder_id != -1 and not game.registry.has_character(site.builder_id):
+				reject("construction.builder: персонаж не найден")
+				return
 		site.bundles = bundles
 		site.labor = labor
 		construction.sites[coordinate] = site

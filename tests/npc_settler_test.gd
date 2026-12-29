@@ -1,0 +1,139 @@
+extends RefCounted
+
+const WOOD := ResourceData.ResourceType.WOOD
+const FOOD := ResourceData.ResourceType.WILD_FOOD
+const STONE := ResourceData.ResourceType.STONE
+const Construction = preload("res://simulation/world/construction_system.gd")
+const Build = preload("res://simulation/commands/build_command.gd")
+
+var passed: int = 0
+var failed: int = 0
+
+
+func run() -> bool:
+	_test_build(false)
+	_test_build(true)
+	_test_shortage()
+	_test_thirst_priority()
+	_test_hut_ownership()
+	return failed == 0
+
+
+func _test_build(with_recipe: bool) -> void:
+	var game := _fixture()
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	actor.knows_stone_chopper = with_recipe
+	if with_recipe:
+		actor.inventory.add(STONE, 1.0)
+	# Инструмент героя не участвует в выборе NPC.
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var foreign_tool := game.commands.items.create_stone_chopper(hero, 50)
+	var pending_save: SavedSimulation
+	var completed := false
+	for tick in range(500):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+		var cell := game.behavior.settler.site_cell
+		var site: Construction.Site = game.commands.action_queue.construction.sites.get(cell)
+		if site != null and site.labor > 0 and pending_save == null:
+			pending_save = SaveGameTest.new()._roundtrip(game)
+		if site != null and site.is_complete():
+			completed = true
+			_check(site.builder_id == actor.id and site.bundles == Construction.BUNDLES_REQUIRED,
+				"NPC строит свой шалаш из трёх связок (рецепт: %s)" % with_recipe)
+			break
+	_check(completed and pending_save != null, "NPC начал и завершил стройку без команды игрока (рецепт: %s)" % with_recipe)
+	_check(game.commands.items.get_item(foreign_tool).owner_id == hero.id and game.commands.items.equipped_id(hero.id) == -1,
+		"NPC оставляет чужой инструмент у владельца")
+	_check((game.commands.items.equipped_id(actor.id) > 0) == with_recipe and actor.inventory.get_amount(STONE) == 0.0,
+		"Рубило создано из своего камня при известном рецепте; иначе применяется ручная подготовка")
+	if pending_save == null:
+		return
+	var cell := pending_save.behavior.settler.site_cell
+	for tick in range(80):
+		pending_save.runner.update(SimulationCore.TICK_INTERVAL)
+	var restored: Construction.Site = pending_save.commands.action_queue.construction.sites.get(cell)
+	_check(restored != null and restored.is_complete() and restored.builder_id == actor.id,
+		"Загрузка посреди стройки сохраняет исполнителя, вклад и результат")
+
+
+func _test_shortage() -> void:
+	var game := _fixture(false)
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	hero.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
+	var foreign := hero.get_cell(MovementSystem.TILE_SIZE)
+	game.commands.action_queue.construction.place(hero, foreign)
+	for tick in range(90):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	var site: Construction.Site = game.commands.action_queue.construction.sites[foreign]
+	_check(game.behavior.settler.reason.contains("нет доступных веток") and game.behavior.settler.retry_at > 0
+		and site.bundles == 0 and hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 3.0,
+		"При дефиците NPC откладывает свой шалаш и продолжает обычное поведение без чужих связок")
+
+
+func _test_thirst_priority() -> void:
+	var dry := _fixture()
+	var actor := dry.registry.get_character(dry.behavior.settler.actor_id)
+	actor.needs.set_value(CharacterNeeds.Need.HYDRATION, 5.0)
+	for tick in range(45):
+		dry.runner.update(SimulationCore.TICK_INTERVAL)
+	var pending: ActionQueueSystem.PendingQueue = dry.commands.action_queue._pending.get(actor.id)
+	_check(dry.behavior.settler.site_cell == Construction.NO_SITE and actor.inventory.get_amount(WOOD) == 0.0
+		and (pending == null or pending.gather_action == null),
+		"При критической жажде без доступной воды NPC откладывает работу даже при наличии веток")
+
+
+func _test_hut_ownership() -> void:
+	var game := _fixture()
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var queue := game.commands.action_queue
+	var hut := actor.get_cell(MovementSystem.TILE_SIZE)
+	queue.construction.place(actor, hut)
+	var site := queue.construction.sites[hut]
+	site.labor = Construction.LABOR_TICKS
+	site.bundles = Construction.BUNDLES_REQUIRED
+	game.behavior.settler.site_cell = hut
+	_check(queue.construction.owner_name(hut) == actor.get_full_name()
+		and not game.commands.execute(Build.new(game.local_player.id, hero.id, Build.Action.REMOVE, hut))
+		and queue.construction.sites.has(hut), "Чужой персонаж не может разобрать шалаш владельца")
+	var away := hut + Vector2i(3, 0)
+	actor.position = GatherSystem.cell_center(away)
+	actor.needs.set_value(CharacterNeeds.Need.ENERGY, 39.0)
+	for tick in range(10):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+		if queue.construction.rest_user(hut) == actor.id:
+			break
+	_check(queue.construction.rest_user(hut) == actor.id and game.movement.get_target(actor.id) == GatherSystem.cell_center(hut),
+		"Уставший строитель предпочитает свой шалаш, даже если он дальше соседней клетки")
+	var restored := SaveGameTest.new()._roundtrip(game)
+	_check(restored != null and restored.commands.action_queue.construction.rest_user(hut) == actor.id,
+		"Владелец и его маршрут к шалашу переживают загрузку")
+	queue.cancel(actor.id)
+	_check(queue.construction.reserve_rest(hero.id, hut) and not game.behavior.settler.try_hut_rest(actor, game.behavior._time),
+		"Занятый шалаш не перехватывается у отдыхающего")
+
+
+func _fixture(has_wood: bool = true) -> SavedSimulation:
+	var game := SaveGameTest.new()._fixture()
+	game.behavior.select_first_settler()
+	var actor := game.registry.get_character(game.behavior.settler.actor_id)
+	var cell := actor.get_cell(MovementSystem.TILE_SIZE)
+	actor.needs.set_value(CharacterNeeds.Need.SATIETY, 100.0)
+	actor.needs.set_value(CharacterNeeds.Need.HYDRATION, 100.0)
+	actor.needs.set_value(CharacterNeeds.Need.ENERGY, 100.0)
+	actor.inventory.add(FOOD, 5.0)
+	game.resources.set_initial_amount(2, 2, WOOD, 0.0)
+	game.resources.set_initial_amount(12, 2, WOOD, 0.0)
+	if has_wood:
+		game.resources.set_initial_amount(cell.x, cell.y, WOOD, 8.0)
+	return game
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+		print("[OK] ", label)
+	else:
+		failed += 1
+		push_error(label)

@@ -152,6 +152,7 @@ func _ready() -> void:
 		world, resources, character_registry, player_manager, movement_system,
 		command_processor.action_queue, world.world_seed, OS.is_debug_build()
 	)
+	npc_behavior_system.select_first_settler()
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
 	_attach_game_view()
 	save_controls = SaveControls.new()
@@ -556,6 +557,7 @@ func _load_game() -> void:
 	command_processor = game.commands
 	needs_system = game.needs
 	npc_behavior_system = game.behavior
+	npc_behavior_system.select_first_settler()
 	npc_behavior_system.trace_actions = OS.is_debug_build()
 	simulation = game.runner
 	_attach_game_view(game.tutorial_flags)

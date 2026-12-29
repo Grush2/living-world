@@ -32,6 +32,7 @@ static func run() -> bool:
 		ContextCommandTest.new(),
 		preload("res://tests/first_session_guide_test.gd").new(),
 		preload("res://tests/personal_policy_test.gd").new(),
+		preload("res://tests/npc_settler_test.gd").new(),
 		preload("res://tests/terrain_surface_test.gd").new()
 	]
 

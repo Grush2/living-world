@@ -137,7 +137,7 @@ func execute(command: SimulationCommand) -> bool:
 			BuildCommand.Action.WORK:
 				last_error = action_queue.submit_build(character, command.cell)
 			BuildCommand.Action.REMOVE:
-				last_error = action_queue.remove_building(command.cell)
+				last_error = action_queue.remove_building(character.id, command.cell)
 			BuildCommand.Action.REST:
 				last_error = action_queue.submit_hut_rest(character, command.cell)
 			_:

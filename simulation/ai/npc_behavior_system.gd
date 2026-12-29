@@ -19,7 +19,8 @@ const FOOD_SATIETY: float = RecoveryActionSystem.FOOD_SATIETY
 const FOOD: int = RecoveryActionSystem.FOOD
 const INVALID_CELL := Vector2i(-1, -1)
 
-enum Phase { EXPLORE, GATHER, EATING, RESTING, DRINKING }
+enum Phase { EXPLORE, GATHER, EATING, RESTING, DRINKING, WORKING }
+const Settler = preload("res://simulation/ai/npc_settler.gd")
 
 static var _food_offsets: Array[Vector2i] = _make_food_offsets()
 
@@ -30,6 +31,8 @@ var player_manager: PlayerManager
 var movement_system: MovementSystem
 var action_queue: ActionQueueSystem
 var trace_actions: bool
+var settler: Settler
+var settler_selected: bool = false
 
 var _rng := RandomNumberGenerator.new()
 var _time: float = 0.0
@@ -75,12 +78,23 @@ func _init(
 	player_manager = new_player_manager
 	movement_system = new_movement_system
 	action_queue = new_action_queue
+	settler = Settler.new(action_queue)
 	_rng.seed = seed ^ 913724
 	trace_actions = enable_trace
 	action_queue.gather_finished.connect(_on_gather_finished)
 	action_queue.drink_finished.connect(_on_drink_finished)
 	action_queue.action_failed.connect(_on_action_failed)
 	player_manager.character_owner_changed.connect(_on_owner_changed)
+
+
+func select_first_settler() -> void:
+	if settler_selected:
+		return
+	settler_selected = true
+	for actor: CharacterData in character_registry.get_all_characters():
+		if _can_control_npc(actor):
+			settler.actor_id = actor.id
+			return
 
 
 func update(delta: float) -> void:
@@ -170,13 +184,30 @@ func _decide(character: CharacterData) -> void:
 
 	match action:
 		NpcUtilityAI.Action.REST:
-			_start_recovery(character, Phase.RESTING, CharacterAction.ActionType.REST)
+			if settler.try_hut_rest(character, _time):
+				_jobs[character.id] = ActiveJob.new(character, Phase.WORKING)
+			else:
+				_start_recovery(character, Phase.RESTING, CharacterAction.ActionType.REST)
 		NpcUtilityAI.Action.EXPLORE:
+			if _try_settler_work(character):
+				return
 			if action_queue.replace_target(character, GatherSystem.cell_center(explore_cell)):
 				_jobs[character.id] = ActiveJob.new(character, Phase.EXPLORE)
 				_log(character, "Исследование")
 		_:
-			character.activity = CharacterData.Activity.IDLE
+			if not _try_settler_work(character):
+				character.activity = CharacterData.Activity.IDLE
+
+
+func _try_settler_work(character: CharacterData) -> bool:
+	if (character.id != settler.actor_id or character.needs.is_critical(CharacterNeeds.Need.SATIETY)
+		or character.needs.is_critical(CharacterNeeds.Need.HYDRATION)):
+		return false
+	if not settler.try_work(character, _time, _food_offsets):
+		return false
+	_jobs[character.id] = ActiveJob.new(character, Phase.WORKING)
+	_log(character, settler.reason)
+	return true
 
 
 func _try_gather_food(character: CharacterData, amount: float) -> bool:
@@ -228,6 +259,9 @@ func _update_active_jobs(delta: float) -> void:
 			Phase.DRINKING:
 				if action_queue.get_recovery_action(character_id) == null:
 					_finish_job(job.character)
+			Phase.WORKING:
+				if action_queue.get_action_count(character_id) == 0:
+					_finish_job(job.character)
 
 
 func _on_drink_finished(character_id: int) -> void:
@@ -241,6 +275,9 @@ func _on_action_failed(character_id: int, reason: String) -> void:
 	if job != null and job.phase == Phase.DRINKING:
 		_water_retry_at[character_id] = _time + WATER_RETRY_DELAY
 		_log(job.character, reason)
+	elif job != null and job.phase == Phase.WORKING:
+		settler.reason = reason
+		settler.retry_at = _time + Settler.RETRY_DELAY
 
 
 func _on_gather_finished(character_id: int, reason: String) -> void:
@@ -309,6 +346,8 @@ func get_current_action(character_id: int) -> int:
 			return NpcUtilityAI.Action.REST
 		Phase.DRINKING:
 			return NpcUtilityAI.Action.DRINK
+		Phase.WORKING:
+			return NpcUtilityAI.Action.IDLE
 		_:
 			return NpcUtilityAI.Action.FORAGE
 
@@ -319,6 +358,12 @@ func get_activity_text(character_id: int) -> String:
 		return "Нет данных"
 	if not character.is_alive:
 		return "Мёртв"
+	if character_id == settler.actor_id and not settler.reason.is_empty():
+		var work: ActiveJob = _jobs.get(character_id)
+		if work != null and work.phase == Phase.WORKING and action_queue.get_action_count(character_id) > 0:
+			return settler.reason
+		if _time < settler.retry_at:
+			return settler.reason
 	var job: ActiveJob = _jobs.get(character_id)
 	if job != null:
 		match job.phase:
