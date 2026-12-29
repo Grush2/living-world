@@ -5,6 +5,7 @@ const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
+const BuildCommand = preload("res://simulation/commands/build_command.gd")
 var items := ItemSystem.new()
 
 var player_manager: PlayerManager
@@ -82,6 +83,18 @@ func execute(command: SimulationCommand) -> bool:
 
 	if command is PrepareBranchesCommand:
 		last_error = action_queue.submit_branch_work(character, command.use_chopper)
+		return last_error.is_empty()
+
+	if command is BuildCommand:
+		match command.action:
+			BuildCommand.Action.PLACE:
+				last_error = action_queue.construction.place(character, command.cell)
+			BuildCommand.Action.WORK:
+				last_error = action_queue.submit_build(character, command.cell)
+			BuildCommand.Action.REMOVE:
+				last_error = action_queue.remove_building(command.cell)
+			_:
+				last_error = "Неизвестное строительное действие"
 		return last_error.is_empty()
 
 	last_error = "Неизвестный тип команды"

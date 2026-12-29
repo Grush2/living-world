@@ -1,7 +1,8 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 10
+const SCHEMA_VERSION: int = 12
+const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const GAME_VERSION: String = "0.0.2"
 const LEGACY_GAME_VERSION: String = "0.0.1"
@@ -35,6 +36,10 @@ func capture(game: SavedSimulation) -> Dictionary:
 		for index in bucket:
 			var source: ResourceData.Regrowth = bucket[index]
 			regrowth.append([index, source.stock, str(source.tick)])
+	var sites: Array[Dictionary] = []
+	for cell: Vector2i in game.commands.action_queue.construction.sites:
+		var site: ConstructionSystem.Site = game.commands.action_queue.construction.sites[cell]
+		sites.append({"cell": cell_pair(cell), "bundles": site.bundles, "labor": site.labor})
 	return {
 		"schema_version": SCHEMA_VERSION, "game_version": GAME_VERSION, "generator_version": GENERATOR_VERSION,
 		"world": {
@@ -52,6 +57,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"players": players, "next_player_id": str(game.players._next_player_id), "local_player": str(game.local_player.id),
 		"character_rng": str(game.character_generator._rng.state),
 		"items": _capture_items(game.commands.items),
+		"construction_sites": sites,
 		"runtime": runtime_data,
 	}
 
@@ -89,6 +95,10 @@ func restore(raw: Variant) -> SavedSimulation:
 		_restore_items(game, data.get("items"))
 		if not error.is_empty():
 			return null
+	if version >= 11:
+		_restore_sites(game, data.get("construction_sites"))
+		if not error.is_empty():
+			return null
 	game.needs = NeedsSystem.new(game.registry, game.movement, game.world.world_seed, false)
 	game.behavior = NpcBehaviorSystem.new(
 		game.world, game.resources, game.registry, game.players, game.movement,
@@ -102,6 +112,25 @@ func restore(raw: Variant) -> SavedSimulation:
 	if error.is_empty():
 		_restore_regrowth(game.resources, data["resources"], game.runner.get_current_tick(), version)
 	return game if error.is_empty() else null
+
+
+func _restore_sites(game: SavedSimulation, raw: Variant) -> void:
+	var construction := game.commands.action_queue.construction
+	for value in items(raw, "construction_sites", game.world.width * game.world.height):
+		var record := object(value, "construction.site")
+		var coordinate := cell(record.get("cell"), "construction.cell", game.world)
+		var bundles := small_int(record.get("bundles"), "construction.bundles", 0, ConstructionSystem.BUNDLES_REQUIRED)
+		var labor := small_int(record.get("labor"), "construction.labor", 0, ConstructionSystem.LABOR_TICKS)
+		if not error.is_empty():
+			return
+		if (not construction.is_buildable(coordinate) or construction.sites.has(coordinate)
+			or labor > 0 and bundles < ConstructionSystem.BUNDLES_REQUIRED):
+			reject("construction.site: повтор, недоступная клетка или неверный труд")
+			return
+		var site := ConstructionSystem.Site.new()
+		site.bundles = bundles
+		site.labor = labor
+		construction.sites[coordinate] = site
 
 
 func _capture_items(system: ItemSystem) -> Dictionary:

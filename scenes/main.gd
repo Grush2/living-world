@@ -1,6 +1,7 @@
 extends Node2D
 
 const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
+const ConstructionView = preload("res://presentation/world/construction_view.gd")
 const DEFAULT_PREVIEW_GLB := "G:/GameDev/Assets/Characters/ART-PIPE-004.5/godot/Bfitted.glb"
 const SHORT_HAIR_GLB := "G:/GameDev/Assets/Characters/MPFB-003.5/godot/Bcrop.glb"
 
@@ -395,6 +396,10 @@ func _create_needs_inspector() -> void:
 
 func _attach_game_view() -> void:
 	_create_world_view()
+	resource_inspector.construction = command_processor.action_queue.construction
+	var construction_view := ConstructionView.new()
+	world_renderer.add_child(construction_view)
+	construction_view.setup(command_processor.action_queue.construction)
 	character_renderer = CharacterRenderer.new()
 
 	world_renderer.add_child(character_renderer)

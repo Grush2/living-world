@@ -10,6 +10,7 @@ const MAX_ACTIONS: int = 32
 const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
+const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const CRAFT_TICKS: int = 30
 const CHOPPER_STONE: float = 1.0
 const CHOPPER_QUALITY: int = 50
@@ -21,6 +22,7 @@ signal transfer_finished(character_id: int, recipient_id: int)
 
 var movement_system: MovementSystem
 var item_system: ItemSystem
+var construction: ConstructionSystem
 var gathering: GatherSystem
 var drinking: DrinkSystem
 var _pending: Dictionary[int, PendingQueue] = {}
@@ -36,6 +38,7 @@ class PendingQueue:
 	var craft_is_probe: bool = false
 	var branch_ticks_left: int = 0
 	var branch_tool_id: int = -1
+	var build_cell: Vector2i = ConstructionSystem.NO_SITE
 	var autonomous_recovery: bool = false
 	var actions: Array[CharacterAction] = []
 
@@ -46,6 +49,7 @@ class PendingQueue:
 
 func _init(new_movement_system: MovementSystem, gather_system: GatherSystem = null) -> void:
 	movement_system = new_movement_system
+	construction = ConstructionSystem.new(movement_system)
 	gathering = gather_system
 	if movement_system is PathMovementSystem:
 		drinking = DrinkSystem.new(movement_system as PathMovementSystem)
@@ -60,6 +64,59 @@ func replace_target(character: CharacterData, target: Vector2) -> bool:
 	_discard(character.id)
 	queue_changed.emit(character.id)
 	return true
+
+
+func submit_build(actor: CharacterData, cell: Vector2i) -> String:
+	var site: ConstructionSystem.Site = construction.sites.get(cell)
+	if site == null or not construction.is_buildable(cell):
+		return "Стройплощадка недоступна"
+	if site.is_complete():
+		return "Шалаш уже готов"
+	var current: PendingQueue = _pending.get(actor.id)
+	if current != null and current.build_cell == cell:
+		return ""
+	if site.bundles < ConstructionSystem.BUNDLES_REQUIRED and not actor.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0):
+		return "Принеси хотя бы одну подготовленную связку"
+	var target := GatherSystem.cell_center(cell)
+	if actor.position.distance_to(target) <= GatherSystem.ARRIVAL_DISTANCE:
+		movement_system.stop_character(actor.id)
+	elif not movement_system.set_target(actor.id, target):
+		return "Нет маршрута к стройплощадке"
+	_discard(actor.id)
+	var pending := PendingQueue.new(actor, target)
+	pending.build_cell = cell
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return ""
+
+
+func remove_building(cell: Vector2i) -> String:
+	if not construction.sites.has(cell):
+		return "Здесь нет постройки"
+	for id in _pending.keys():
+		var pending: PendingQueue = _pending.get(id)
+		if pending != null and pending.build_cell == cell:
+			cancel(id)
+	construction.remove_site(cell)
+	return ""
+
+
+func _advance_build(id: int, pending: PendingQueue) -> void:
+	var site: ConstructionSystem.Site = construction.sites.get(pending.build_cell)
+	if site != null and site.is_complete():
+		movement_system.stop_character(id)
+		pending.build_cell = ConstructionSystem.NO_SITE
+		_advance_queue(id, pending)
+		return
+	if movement_system.is_moving(id):
+		return
+	var error := construction.contribute(pending.character, pending.build_cell)
+	if error.is_empty() and site != null and not site.is_complete():
+		return
+	pending.build_cell = ConstructionSystem.NO_SITE
+	_advance_queue(id, pending)
+	if not error.is_empty():
+		action_failed.emit(id, error)
 
 
 func get_usable_chopper_id(actor: CharacterData) -> int:
@@ -491,7 +548,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0
+	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -531,6 +588,10 @@ func get_gather_text(character_id: int) -> String:
 
 func get_activity_text(character_id: int) -> String:
 	var pending: PendingQueue = _pending.get(character_id)
+	if pending != null and pending.build_cell != ConstructionSystem.NO_SITE:
+		if movement_system.is_moving(character_id):
+			return "Идёт к стройплощадке"
+		return construction.describe(pending.build_cell)
 	if pending != null and pending.transfer != null:
 		return "Идёт передавать предметы"
 	if pending != null and pending.craft_ticks_left > 0:
@@ -568,6 +629,9 @@ func update() -> void:
 			continue
 		if pending.branch_ticks_left > 0:
 			_advance_branch_work(character_id, pending)
+			continue
+		if pending.build_cell != ConstructionSystem.NO_SITE:
+			_advance_build(character_id, pending)
 			continue
 		if pending.recovery_action != null:
 			if not pending.autonomous_recovery or pending.recovery_action.action_type == CharacterAction.ActionType.DRINK:
@@ -641,6 +705,7 @@ func _on_movement_blocked(character_id: int) -> void:
 	var was_drinking: bool = (pending != null and pending.recovery_action != null
 		and pending.recovery_action.action_type == CharacterAction.ActionType.DRINK)
 	var was_transferring := pending != null and pending.transfer != null
+	var was_building := pending != null and pending.build_cell != ConstructionSystem.NO_SITE
 	_discard(character_id)
 	if was_gathering:
 		var error: String = "Маршрут к источнику заблокирован"
@@ -651,4 +716,6 @@ func _on_movement_blocked(character_id: int) -> void:
 		drink_finished.emit(character_id)
 	elif was_transferring:
 		action_failed.emit(character_id, "Маршрут к получателю заблокирован")
+	elif was_building:
+		action_failed.emit(character_id, "Маршрут к стройплощадке заблокирован")
 	queue_changed.emit(character_id)

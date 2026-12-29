@@ -5,6 +5,8 @@ const MAX_COMMANDS: int = 100000
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
+const BuildCommand = preload("res://simulation/commands/build_command.gd")
+const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 var _version: int
 
@@ -35,6 +37,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "craft_chopper", "append": false, "probe": command.is_probe})
 		elif command is PrepareBranchesCommand:
 			record.merge({"type": "prepare_branches", "append": false, "chopper": command.use_chopper})
+		elif command is BuildCommand:
+			record.merge({"type": "build", "append": false, "kind": command.action, "cell": cell_pair(command.cell)})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -71,6 +75,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["craft_is_probe"] = pending.craft_is_probe
 		queues.back()["branch_ticks_left"] = pending.branch_ticks_left
 		queues.back()["branch_tool"] = str(pending.branch_tool_id)
+		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
 
 	var npc: NpcBehaviorSystem = game.behavior
 	var jobs: Array[Dictionary] = []
@@ -301,7 +306,15 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				or expected != pending.character.position or (pending.branch_tool_id > 0 and game.commands.items.get_item(pending.branch_tool_id) == null)
 			)):
 				reject("queue.branch: несовместимое действие или инструмент")
-		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.actions.is_empty():
+		if _version >= 11 and raw.get("build_cell") != null:
+			pending.build_cell = cell(raw.get("build_cell"), "queue.build_cell", game.world)
+			if (pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
+				or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.autonomous_recovery
+				or not queue.construction.sites.has(pending.build_cell)
+				or expected != GatherSystem.cell_center(pending.build_cell)
+				or not game.movement.is_moving(id) and pending.character.position.distance_to(expected) > GatherSystem.ARRIVAL_DISTANCE):
+				reject("queue.build_cell: несовместимое действие или место")
+		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
@@ -445,6 +458,13 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					reject("command.type")
 					return
 				command = PrepareBranchesCommand.new(player, actor, flag(raw.get("chopper"), "command.chopper"))
+			"build":
+				if _version < 11 or append:
+					reject("command.type")
+					return
+				var maximum := BuildCommand.Action.REMOVE if _version >= 12 else BuildCommand.Action.WORK
+				var kind := small_int(raw.get("kind"), "command.kind", BuildCommand.Action.PLACE, maximum)
+				command = BuildCommand.new(player, actor, kind, cell(raw.get("cell"), "command.cell", game.world))
 			_:
 				reject("command.type")
 				return

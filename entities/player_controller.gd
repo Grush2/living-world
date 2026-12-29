@@ -25,6 +25,12 @@ var _hover_cell := Vector2i(-1, -1)
 var _hover_action: String
 const MENU_MOVE: int = 100
 const MENU_DRINK: int = 101
+const MENU_PLACE_HUT: int = 102
+const MENU_WORK_HUT: int = 103
+const MENU_REMOVE_HUT: int = 104
+var _remove_dialog: ConfirmationDialog
+var _remove_cell: Vector2i
+var _remove_site: ActionQueueSystem.ConstructionSystem.Site
 var follow_controls: bool = false:
 	set(value):
 		follow_controls = value
@@ -62,6 +68,12 @@ func setup(
 	# Держим меню в экранном слое, чтобы масштаб карты не менял размер пунктов.
 	_cell_menu = PopupMenu.new()
 	hints.add_child(_cell_menu)
+	_remove_dialog = ConfirmationDialog.new()
+	_remove_dialog.title = "Удалить постройку?"
+	_remove_dialog.get_ok_button().text = "Удалить"
+	_remove_dialog.get_cancel_button().text = "Отмена"
+	_remove_dialog.confirmed.connect(_confirm_build_removal)
+	hints.add_child(_remove_dialog)
 	_cell_menu.id_pressed.connect(_on_menu_selected)
 	_cell_menu.window_input.connect(_on_menu_input)
 	_cell_menu.popup_hide.connect(_invalidate_pointer)
@@ -137,6 +149,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _cell_menu.visible:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		var cell := _building_cell_at(make_canvas_position_local(event.position))
+		if cell != ActionQueueSystem.ConstructionSystem.NO_SITE:
+			_open_cell_menu(event.position, event.shift_pressed, cell)
+			get_viewport().set_input_as_handled()
+			return
 		if _open_character_menu(event.position):
 			get_viewport().set_input_as_handled()
 			return
@@ -255,6 +272,19 @@ func _preview_error(option: int, cell: Vector2i) -> String:
 	var center: Vector2 = GatherSystem.cell_center(cell)
 	if option == MENU_MOVE:
 		return "" if movement_system.is_position_walkable(center) else "Непроходимая клетка"
+	if option == MENU_PLACE_HUT:
+		return action_queue.construction.placement_error(cell)
+	if option == MENU_REMOVE_HUT:
+		return "" if action_queue.construction.sites.has(cell) else "Здесь нет постройки"
+	if option == MENU_WORK_HUT:
+		var site: ActionQueueSystem.ConstructionSystem.Site = action_queue.construction.sites.get(cell)
+		if site == null or site.is_complete():
+			return "Нет незавершённой стройплощадки"
+		var actor := player_manager.get_controlled_character(player_id)
+		if (site.bundles < ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED
+			and (actor == null or not actor.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0))):
+			return "Нужны связки"
+		return ""
 	if option == MENU_DRINK:
 		var drinking: DrinkSystem = action_queue.drinking
 		var reason: String = drinking.source_error(cell)
@@ -300,6 +330,9 @@ func _hover_hint_text(cell: Vector2i) -> String:
 	var label: String = _hover_action + (" · ПКМ — действия" if follow_controls else " · E — действия")
 	if _pointer_shift:
 		label += " · в очередь"
+	var site := action_queue.construction.describe(cell)
+	if not site.is_empty():
+		label += "\n" + site
 	var gathering: GatherSystem = action_queue.gathering if action_queue != null else null
 	if gathering != null and gathering.resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) > 0.0:
 		label += "\nЕсть съедобные растения"
@@ -316,6 +349,9 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 			command = MovementCommand.new(player_id, character.id, GatherSystem.cell_center(cell), MovementCommand.CommandType.MOVE, append)
 		MENU_DRINK:
 			command = DrinkCommand.new(player_id, character.id, cell, append)
+		MENU_PLACE_HUT, MENU_WORK_HUT:
+			var kind := CommandProcessor.BuildCommand.Action.PLACE if option == MENU_PLACE_HUT else CommandProcessor.BuildCommand.Action.WORK
+			command = CommandProcessor.BuildCommand.new(player_id, character.id, kind, cell)
 		_:
 			if not GatherSystem.ACTION_NAMES.has(option):
 				return
@@ -324,12 +360,26 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 	print("Команда №%d поставлена в очередь обработки" % sequence)
 
 
-func _open_cell_menu(screen_position: Vector2, append: bool) -> void:
+func _building_cell_at(world_position: Vector2) -> Vector2i:
+	var cell := _to_cell(world_position)
+	var sites := action_queue.construction.sites
+	if sites.has(cell):
+		return cell
+	# Верх крыши выступает на четыре пикселя в клетку выше.
+	var below := cell + Vector2i.DOWN
+	if sites.has(below) and sites[below].is_complete():
+		var offset := world_position - GatherSystem.cell_center(below)
+		if offset.y >= -20.0 and absf(offset.x) <= (offset.y + 20.0) * 0.5:
+			return below
+	return ActionQueueSystem.ConstructionSystem.NO_SITE
+
+
+func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vector2i = ActionQueueSystem.ConstructionSystem.NO_SITE) -> void:
 	_transfer_target_id = -1
 	_choosing_transfer_item = false
 	_cell_menu.hide_on_item_selection = true
 	var gathering: GatherSystem = action_queue.gathering
-	_menu_cell = _to_cell(make_canvas_position_local(screen_position))
+	_menu_cell = _to_cell(make_canvas_position_local(screen_position)) if selected_cell == ActionQueueSystem.ConstructionSystem.NO_SITE else selected_cell
 	if context_trace != null:
 		context_trace.record("OPEN_MENU_CALLED", {"point": str(screen_position), "cell": str(_menu_cell), "append": append})
 	if gathering == null or not gathering.resources.is_inside(_menu_cell.x, _menu_cell.y):
@@ -351,6 +401,17 @@ func _open_cell_menu(screen_position: Vector2, append: bool) -> void:
 		_add_option("%s · запас %s" % [
 			GatherSystem.ACTION_NAMES[resource_type], String.num_scientific(amount)
 		], resource_type)
+	if not append and action_queue.construction.is_buildable(_menu_cell):
+		var site := action_queue.construction.describe(_menu_cell)
+		if site.is_empty():
+			_add_option("Разметить шалаш · %d связки" % ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED, MENU_PLACE_HUT)
+		else:
+			_cell_menu.add_separator(site)
+			var planned: ActionQueueSystem.ConstructionSystem.Site = action_queue.construction.sites[_menu_cell]
+			if not planned.is_complete():
+				var work := "Продолжить строительство" if planned.bundles >= ActionQueueSystem.ConstructionSystem.BUNDLES_REQUIRED else "Принести связки и строить"
+				_add_option(work, MENU_WORK_HUT)
+			_add_option("Удалить постройку", MENU_REMOVE_HUT)
 	_cell_menu.add_separator("Маршрут проверится после выбора")
 	_show_context_menu(screen_position)
 
@@ -511,11 +572,33 @@ func _on_menu_selected(option: int) -> void:
 				simulation.enqueue_command(command)
 			_cell_menu.hide()
 		return
+	if option == MENU_REMOVE_HUT:
+		_open_build_removal.call_deferred(_menu_cell)
+		return
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
-	if _preview_error(option, _menu_cell).is_empty():
+	if option != MENU_PLACE_HUT and option != MENU_WORK_HUT and _preview_error(option, _menu_cell).is_empty():
 		_last_context_action = option
 		_invalidate_pointer()
 	_request_action(option, _menu_cell, append)
+
+
+func _open_build_removal(cell: Vector2i) -> void:
+	_remove_cell = cell
+	_remove_site = action_queue.construction.sites.get(cell)
+	if _remove_site == null:
+		return
+	_remove_dialog.dialog_text = "Освободить клетку %d, %d? Вложенные связки и труд пропадут." % [cell.x, cell.y]
+	_remove_dialog.popup_centered()
+	_remove_dialog.get_cancel_button().grab_focus()
+
+
+func _confirm_build_removal() -> void:
+	var actor := player_manager.get_controlled_character(player_id)
+	if actor != null and _remove_site != null and action_queue.construction.sites.get(_remove_cell) == _remove_site:
+		simulation.enqueue_command(CommandProcessor.BuildCommand.new(
+			player_id, actor.id, CommandProcessor.BuildCommand.Action.REMOVE, _remove_cell
+		))
+	_remove_site = null
 
 
 func _stop_movement() -> void:

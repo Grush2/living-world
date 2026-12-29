@@ -8,6 +8,7 @@ var renderer: WorldRenderer
 
 var _panel: PanelContainer
 var _label: Label
+var construction: ActionQueueSystem.ConstructionSystem
 
 var _last_cell := Vector2i(-1, -1)
 var _refresh_elapsed: float = 0.0
@@ -164,6 +165,11 @@ func _show_cell(x: int, y: int) -> void:
 	)
 
 	lines.append("")
+	if construction != null:
+		var site := construction.describe(Vector2i(x, y))
+		if not site.is_empty():
+			lines.append(site)
+			lines.append("")
 	lines.append("ПРИРОДНЫЕ РЕСУРСЫ")
 
 	var found_resources: bool = false
