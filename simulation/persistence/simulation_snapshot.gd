@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 18
+const SCHEMA_VERSION: int = 19
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
@@ -140,7 +140,7 @@ func _restore_sites(game: SavedSimulation, raw: Variant, version: int) -> void:
 				return
 		site.bundles = bundles
 		site.labor = labor
-		construction.sites[coordinate] = site
+		construction.register_site(coordinate, site)
 
 
 func _capture_items(system: ItemSystem) -> Dictionary:
@@ -357,10 +357,12 @@ func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> 
 		var player := PlayerData.new(id, string(raw.get("name"), "player.name"))
 		player.unlocked_automation = _profile_values(raw.get("automation"), "automation", true)
 		if version >= 15:
-			const POLICY_BITS := (1 << CharacterAction.ActionType.EAT) | (1 << CharacterAction.ActionType.REST) | (1 << CharacterAction.ActionType.DRINK)
-			player.personal_policy = small_int(raw.get("personal_policy"), "player.personal_policy", 0, POLICY_BITS)
+			var policy_bits := (1 << CharacterAction.ActionType.EAT) | (1 << CharacterAction.ActionType.REST) | (1 << CharacterAction.ActionType.DRINK)
+			if version >= 19:
+				policy_bits |= PersonalPolicyCommand.BUILD_BIT
+			player.personal_policy = small_int(raw.get("personal_policy"), "player.personal_policy", 0, policy_bits)
 			player.policy_retry_tick = integer_text(raw.get("policy_retry_tick"), "player.policy_retry_tick")
-			if (player.personal_policy & ~POLICY_BITS) != 0 or player.policy_retry_tick < 0:
+			if (player.personal_policy & ~policy_bits) != 0 or player.policy_retry_tick < 0:
 				reject("player.personal_policy: флаги или задержка")
 		if version >= 16:
 			var deficits := items(raw.get("policy_deficits"), "player.policy_deficits", 3, 3)

@@ -51,6 +51,12 @@ msgstr "Жажда не выше {percent}%"
 msgid "policy.energy"
 msgstr "Бодрость не выше {percent}%"
 
+msgid "policy.build"
+msgstr "Строить"
+
+msgid "policy.build_help"
+msgstr "Достраивать свои размеченные постройки, когда хватает подготовленных материалов в инвентаре."
+
 msgid "policy.stocks"
 msgstr "Автосбор · запас в инвентаре"
 

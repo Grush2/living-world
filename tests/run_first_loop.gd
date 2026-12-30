@@ -3,6 +3,7 @@ extends SceneTree
 const Build = preload("res://simulation/commands/build_command.gd")
 const Prepare = preload("res://simulation/commands/prepare_branches_command.gd")
 const Craft = preload("res://simulation/commands/craft_command.gd")
+const Policy = preload("res://simulation/commands/personal_policy_command.gd")
 const Items = preload("res://simulation/characters/item_system.gd")
 const WOOD := ResourceData.ResourceType.WOOD
 const STONE := ResourceData.ResourceType.STONE
@@ -13,12 +14,16 @@ func _initialize() -> void:
 func _run() -> void:
 	var failures := 0
 	for map_seed in [42, 43, 44]:
-		for tool in [false, true]:
+		for variant in range(4):
+			var tool := variant % 2 == 1
+			var auto_build := variant >= 2
 			var game: Node = load("res://scenes/main.tscn").instantiate()
 			game.world_seed = map_seed
 			root.add_child(game)
 			game.set_process(false)
-			var result := _play(game, tool)
+			game.npc_behavior_system.trace_actions = false
+			var result := _play(game, tool, auto_build)
+			result["auto_build"] = auto_build
 			result["seed"] = map_seed
 			result["tool"] = tool
 			print("QA_LOOP ", JSON.stringify(result))
@@ -36,7 +41,7 @@ func _order(runner: SimulationRunner, command: SimulationCommand, done: Callable
 			return true
 	return false
 
-func _play(game: Node, tool: bool) -> Dictionary:
+func _play(game: Node, tool: bool, auto_build: bool) -> Dictionary:
 	var runner: SimulationRunner = game.simulation
 	runner.set_paused(false)
 	runner.set_speed(1.0)
@@ -68,9 +73,16 @@ func _play(game: Node, tool: bool) -> Dictionary:
 	if not _order(runner, Build.new(player, hero.id, Build.Action.PLACE, origin),
 			func() -> bool: return sites.has(origin) and sites[origin].builder_id == hero.id):
 		return {"failed": "place"}
-	if not _order(runner, Build.new(player, hero.id, Build.Action.WORK, origin),
-			func() -> bool: return sites[origin].is_complete()):
+	var work: SimulationCommand
+	if auto_build:
+		work = Policy.new(player, hero.id, Policy.BUILD, true)
+	else:
+		work = Build.new(player, hero.id, Build.Action.WORK, origin)
+	if not _order(runner, work, func() -> bool: return sites[origin].is_complete()):
 		return {"failed": "work"}
+	if hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) != 0.0:
+		return {"failed": "bundle consumption"}
+	result["build_tick"] = runner.get_current_tick()
 	if _order(runner, Build.new(player, hero.id, Build.Action.REST, origin),
 			func() -> bool: return hero.activity == CharacterData.Activity.SLEEPING and processor.action_queue.construction.rest_user(origin) == hero.id):
 		result["rest_tick"] = runner.get_current_tick()

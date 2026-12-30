@@ -225,6 +225,7 @@ func _create_guide_panel() -> void:
 
 func bind_guide(controller: PlayerController, saved_flags: int) -> void:
 	_guide_controls = controller
+	controller.tutorial_panel = _guide_panel
 	guide.flags = saved_flags & FirstSessionGuide.SAVED_FLAGS
 	_guide_button.set_pressed_no_signal(guide.is_enabled())
 	controller.cell_actions_opened.connect(_on_cell_actions_opened)
@@ -312,6 +313,11 @@ func _create_policy_dialog() -> void:
 	_add_policy_row(content, PersonalPolicyCommand.PLANT_STOCK, "stock.food", "")
 	_add_policy_row(content, PersonalPolicyCommand.WOOD_STOCK, "stock.wood", "")
 	_add_policy_row(content, PersonalPolicyCommand.STONE_STOCK, "stock.stone", "")
+	var build := CheckBox.new()
+	build.text = "policy.build"
+	build.tooltip_text = "policy.build_help"
+	_policy_checks[PersonalPolicyCommand.BUILD] = build
+	content.add_child(build)
 
 
 func _policy_heading(content: VBoxContainer, key: String) -> void:
@@ -365,6 +371,8 @@ func _apply_policy_dialog() -> void:
 		var enabled := _policy_checks[kind].button_pressed
 		if enabled != ((player.personal_policy & (1 << kind)) != 0):
 			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, enabled))
+		if not _policy_sliders.has(kind):
+			continue
 		var shown := int(_policy_sliders[kind].value)
 		var deficit := 100 - shown
 		if deficit != player.policy_deficits[kind - CharacterAction.ActionType.EAT]:
@@ -386,6 +394,8 @@ func load_policy_controls() -> void:
 		return
 	for kind in _policy_checks:
 		_policy_checks[kind].button_pressed = (player.personal_policy & (1 << kind)) != 0
+		if not _policy_sliders.has(kind):
+			continue
 		var deficit := player.policy_deficits[kind - CharacterAction.ActionType.EAT]
 		_policy_sliders[kind].value = 100 - deficit
 	for kind: int in PersonalPolicyCommand.STOCK_RESOURCES:

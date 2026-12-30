@@ -3,6 +3,8 @@ extends SimulationCommand
 const PLANT_STOCK := -1
 const WOOD_STOCK := -2
 const STONE_STOCK := -3
+const BUILD := CharacterAction.ActionType.DRINK + 1
+const BUILD_BIT := 1 << BUILD
 const STOCK_RESOURCES: Dictionary[int, int] = {
 	PLANT_STOCK: ResourceData.ResourceType.WILD_FOOD,
 	WOOD_STOCK: ResourceData.ResourceType.WOOD,

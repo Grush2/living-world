@@ -20,6 +20,7 @@ func run() -> bool:
 	_test_build_and_manual_priority()
 	_test_custom_settings()
 	_test_stock_targets()
+	_test_automatic_construction()
 	return failed == 0
 
 
@@ -69,6 +70,44 @@ func _test_stock_targets() -> void:
 	_step(saved, 50)
 	_check(bag.get_amount(WOOD) == 2.0 and saved.local_player.stock_targets[STONE] == 1,
 		"Отключение веток оставляет настройку камней")
+
+
+func _test_automatic_construction() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var id := game.local_player.id
+	var here := hero.get_cell(MovementSystem.TILE_SIZE)
+	var queue := game.commands.action_queue
+	const BUNDLES := InventoryData.PREPARED_BRANCHES
+	_check(game.commands.execute(Build.new(id, hero.id, Build.Action.PLACE, here)), "Площадка для автодостройки")
+	var site := queue.construction.sites[here]
+	hero.inventory.add(BUNDLES, 2.0)
+	_enable(game, hero, Policy.BUILD)
+	_step(game, 25)
+	_check(site.bundles == 0 and site.labor == 0, "Автостройка ждёт достаточного запаса")
+	hero.inventory.add(BUNDLES, 1.0)
+	_step(game, 22)
+	var pending: ActionQueueSystem.PendingQueue = queue._pending.get(hero.id)
+	_check(site.bundles == 3 and site.labor > 0 and pending != null and pending.policy_build, "Автостройка доставляет связки и начинает работу")
+	var saved := SaveGameTest.new()._roundtrip(game)
+	_check(saved != null and saved.local_player.personal_policy == Policy.BUILD_BIT, "Переключатель и активная автостройка загружаются")
+	if saved == null:
+		return
+	var restored := saved.commands.action_queue.construction.sites[here]
+	var progress := restored.labor
+	saved.runner.enqueue_command(Policy.new(id, hero.id, Policy.BUILD, false))
+	_step(saved, 25)
+	_check(restored.labor == progress and restored.bundles == 3, "Выключение оставляет материалы и прогресс на площадке")
+	_enable(saved, saved.registry.get_character(hero.id), Policy.BUILD)
+	_step(saved, 80)
+	_check(restored.is_complete(), "Повторное включение завершает уже обеспеченную площадку")
+	var player := saved.local_player
+	player.personal_policy = 0
+	var codec := SimulationSnapshot.new()
+	var old := codec.capture(saved)
+	old["schema_version"] = 18
+	var legacy := codec.restore(old)
+	_check(legacy != null and legacy.local_player.personal_policy == 0, "Схема 18 открывается без автостройки")
 
 
 func _test_food_and_water() -> void:

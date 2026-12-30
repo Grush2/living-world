@@ -35,7 +35,7 @@ func _init(
 
 func _on_policy_owner_changed(character_id: int) -> void:
 	var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(character_id)
-	if pending != null and (pending.policy_recovery or pending.policy_stock_target > 0):
+	if pending != null and (pending.policy_recovery or pending.policy_stock_target > 0 or pending.policy_build):
 		action_queue.cancel(character_id)
 
 
@@ -73,6 +73,16 @@ func execute(command: SimulationCommand) -> bool:
 		return false
 
 	if command is PersonalPolicyCommand:
+		if command.action_type == PersonalPolicyCommand.BUILD:
+			if command.value != -1:
+				last_error = "Для автостроительства нужен переключатель"
+				return false
+			if command.enabled:
+				player.personal_policy |= PersonalPolicyCommand.BUILD_BIT
+			else:
+				player.personal_policy &= ~PersonalPolicyCommand.BUILD_BIT
+				action_queue.disable_policy_build(character.id)
+			return true
 		if PersonalPolicyCommand.STOCK_RESOURCES.has(command.action_type):
 			if command.value < 0 or command.value > PersonalPolicyCommand.MAX_PLANT_STOCK:
 				last_error = "Недопустимый запас ресурса"
@@ -208,13 +218,15 @@ func update_personal_policies(tick: int) -> void:
 		if actor == null or not action_queue.can_start_policy_recovery(actor.id):
 			continue
 		player.policy_retry_tick = tick + POLICY_CHECK_INTERVAL
-		var available := player.personal_policy
+		var available := player.personal_policy & ~PersonalPolicyCommand.BUILD_BIT
 		while available != 0:
 			var kind := _choose_policy_recovery(actor, available, player.policy_deficits)
 			if kind == -1 or action_queue.start_policy_recovery(actor, kind):
 				break
 			available &= ~(1 << kind)
 		if action_queue.get_action_count(actor.id) == 0:
+			if (player.personal_policy & PersonalPolicyCommand.BUILD_BIT) != 0 and action_queue.start_policy_build(actor):
+				continue
 			for resource: int in PersonalPolicyCommand.STOCK_RESOURCES.values():
 				var target := player.stock_targets[resource]
 				if target > 0 and action_queue.start_policy_gather(actor, target, resource):

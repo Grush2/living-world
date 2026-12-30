@@ -162,11 +162,22 @@ func _run() -> void:
 		_step(1)
 		_check(not controls.placing_hut and controls.action_queue.construction.sites.has(target), "Разметка щелчком по карте")
 	_click(ui.buttons[5])
+	var build_site: Vector2i = controls.action_queue.construction.NO_SITE
+	for cell: Vector2i in controls.action_queue.construction.sites:
+		if controls.action_queue.construction.sites[cell].builder_id == hero.id:
+			build_site = cell
+			break
 	var hud: PlayerHUD = game.player_hud
 	hud._policy_sliders[hud.PersonalPolicyCommand.PLANT_STOCK].value = 7
 	hud._policy_sliders[hud.PersonalPolicyCommand.WOOD_STOCK].value = 12
 	hud._policy_sliders[hud.PersonalPolicyCommand.STONE_STOCK].value = 5
 	await _capture("08_policy")
+	var build_toggle := hud._policy_checks[hud.PersonalPolicyCommand.BUILD] as CheckBox
+	_check(root.get_visible_rect().encloses(build_toggle.get_global_rect()) and build_toggle.is_visible_in_tree()
+		and not build_toggle.button_pressed, "Строить видно в окне поведения, по умолчанию выключено")
+	_click(build_toggle)
+	await _capture("11_build_policy")
+	_check(build_toggle.button_pressed, "Строить включается кнопкой")
 	_check(ui.heading.tr(ui.heading.text) == "Поведение" and hud.policy_content.find_children("*", "Label", true, false).any(
 		func(node: Label) -> bool: return node.text == "Ветки · до 12"), "Русский каталог и подстановка количества")
 	var original := TranslationServer.get_locale()
@@ -199,6 +210,23 @@ func _run() -> void:
 	_step(1)
 	_check(game.local_player.plant_stock_target == 7 and game.local_player.stock_targets[ResourceData.ResourceType.WOOD] == 12
 		and game.local_player.stock_targets[ResourceData.ResourceType.STONE] == 5, "Три независимых запаса")
+	var site: Variant = controls.action_queue.construction.sites.get(build_site)
+	if site != null:
+		hero.inventory.add(InventoryData.PREPARED_BRANCHES, 2.0)
+		for index in range(500):
+			_step(1)
+			if site.is_complete():
+				break
+	_check(site != null and site.is_complete() and hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 0.0,
+		"Включённая через интерфейс автостройка достраивает выбранный шалаш")
+	if site != null and site.is_complete():
+		var hover := InputEventMouseMotion.new()
+		hover.position = Vector2(260, 121)
+		root.push_input(hover, true)
+		await _capture("12_auto_hut")
+		var map_hint := controls._context_hint.get_parent() as Control
+		_check(not map_hint.visible or not guide_panel.get_global_rect().intersects(map_hint.get_global_rect()),
+			"Подсказка карты не перекрывает окно обучения")
 	_f3()
 	_f3()
 	_check(ui.collapsed and ui.visible, "Повтор F3")
@@ -208,6 +236,9 @@ func _run() -> void:
 	var old: SimulationRunner = game.simulation
 	game._load_game()
 	_check(game.simulation != old and game.hero_interface.collapsed and game.hero_interface.visible, "Загрузка")
+	game.hero_interface.open_page(5)
+	var restored_hud: PlayerHUD = game.player_hud
+	_check(restored_hud._policy_checks[restored_hud.PersonalPolicyCommand.BUILD].button_pressed, "Строить восстановлено после загрузки")
 	_f3()
 	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
 	if FileAccess.file_exists(path):

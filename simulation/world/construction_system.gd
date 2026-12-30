@@ -23,6 +23,7 @@ class Site:
 
 var movement: MovementSystem
 var sites: Dictionary[Vector2i, Site] = {}
+var _unfinished_by_builder: Dictionary[int, Array] = {}
 var _rest_users: Dictionary[Vector2i, int] = {}
 
 
@@ -156,9 +157,42 @@ func place(actor: CharacterData, cell: Vector2i) -> String:
 		return error
 	var site := Site.new()
 	site.builder_id = actor.id
-	sites[cell] = site
+	register_site(cell, site)
 	site_changed.emit(cell)
 	return ""
+
+
+func register_site(cell: Vector2i, site: Site) -> void:
+	sites[cell] = site
+	if site.builder_id >= 0 and not site.is_complete():
+		if not _unfinished_by_builder.has(site.builder_id):
+			_unfinished_by_builder[site.builder_id] = []
+		_unfinished_by_builder[site.builder_id].append(cell)
+
+
+func build_candidates(actor: CharacterData) -> Array[Vector2i]:
+	var candidates: Array[Vector2i] = []
+	var stock := actor.inventory.get_amount(InventoryData.PREPARED_BRANCHES)
+	for cell: Vector2i in _unfinished_by_builder.get(actor.id, []):
+		var site := sites[cell]
+		if stock >= float(BUNDLES_REQUIRED - site.bundles):
+			candidates.append(cell)
+	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var da := _distance(origin, a)
+		var db := _distance(origin, b)
+		return da < db or (da == db and (a.y < b.y or (a.y == b.y and a.x < b.x)))
+	)
+	return candidates
+
+
+func _unindex_site(cell: Vector2i, builder: int) -> void:
+	if not _unfinished_by_builder.has(builder):
+		return
+	var cells: Array = _unfinished_by_builder[builder]
+	cells.erase(cell)
+	if cells.is_empty():
+		_unfinished_by_builder.erase(builder)
 
 
 func contribute(actor: CharacterData, cell: Vector2i) -> String:
@@ -178,6 +212,8 @@ func contribute(actor: CharacterData, cell: Vector2i) -> String:
 		if site.bundles < BUNDLES_REQUIRED:
 			return "%s %d" % [NEED_MORE_BUNDLES, BUNDLES_REQUIRED - site.bundles]
 	site.labor += 1
+	if site.is_complete():
+		_unindex_site(cell, site.builder_id)
 	site_changed.emit(cell)
 	return ""
 
@@ -209,7 +245,10 @@ func removal_error(actor_id: int, cell: Vector2i) -> String:
 
 
 func remove_site(cell: Vector2i) -> void:
-	if sites.erase(cell):
+	var site: Site = sites.get(cell)
+	if site != null:
+		_unindex_site(cell, site.builder_id)
+		sites.erase(cell)
 		_rest_users.erase(cell)
 		site_changed.emit(cell)
 

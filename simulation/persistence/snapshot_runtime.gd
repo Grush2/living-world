@@ -82,6 +82,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["hut_rest"] = null if pending.hut_rest_cell == ConstructionSystem.NO_SITE else cell_pair(pending.hut_rest_cell)
 		queues.back()["policy_recovery"] = pending.policy_recovery
 		queues.back()["policy_stock_target"] = pending.policy_stock_target
+		queues.back()["policy_build"] = pending.policy_build
 		queues.back()["resume_build"] = null if pending.resume_build == ConstructionSystem.NO_SITE else cell_pair(pending.resume_build)
 
 	var npc: NpcBehaviorSystem = game.behavior
@@ -356,6 +357,14 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				if (pending.gather_action == null or pending.gather_action.repeat_gather or owner == null
 					or owner.stock_targets.get(pending.gather_action.resource_type, 0) != pending.policy_stock_target):
 					reject("queue.policy_stock_target: нет действующей настройки запаса")
+		if _version >= 19:
+			pending.policy_build = flag(raw.get("policy_build"), "queue.policy_build")
+			if pending.policy_build:
+				var owner := game.players.get_player(game.players.get_character_owner(id))
+				var target := pending.build_cell if pending.resume_build == ConstructionSystem.NO_SITE else pending.resume_build
+				var site: ConstructionSystem.Site = queue.construction.sites.get(target)
+				if owner == null or (owner.personal_policy & PersonalPolicyCommand.BUILD_BIT) == 0 or site == null or site.builder_id != id:
+					reject("queue.policy_build: настройка или площадка недоступна")
 		if game.movement.is_moving(id) and game.movement.get_target(id) != expected:
 			reject("queue.target: не совпадает с текущим маршрутом")
 		if not error.is_empty():
@@ -502,7 +511,8 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				var first := PersonalPolicyCommand.PLANT_STOCK if _version >= 16 else CharacterAction.ActionType.EAT
 				if _version >= 18:
 					first = PersonalPolicyCommand.STONE_STOCK
-				var kind := small_int(raw.get("kind"), "command.kind", first, CharacterAction.ActionType.DRINK)
+				var last := PersonalPolicyCommand.BUILD if _version >= 19 else CharacterAction.ActionType.DRINK
+				var kind := small_int(raw.get("kind"), "command.kind", first, last)
 				var setting := -1
 				if _version >= 16:
 					setting = small_int(raw.get("value"), "command.value", -1, 100)

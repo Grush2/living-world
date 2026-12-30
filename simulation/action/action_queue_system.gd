@@ -45,6 +45,7 @@ class PendingQueue:
 	var autonomous_recovery: bool = false
 	var policy_recovery: bool = false
 	var policy_stock_target: int = 0
+	var policy_build := false
 	var resume_build: Vector2i = ConstructionSystem.NO_SITE
 	var actions: Array[CharacterAction] = []
 
@@ -104,6 +105,9 @@ func remove_building(actor_id: int, cell: Vector2i) -> String:
 		var pending: PendingQueue = _pending.get(id)
 		if pending != null and (pending.build_cell == cell or pending.hut_rest_cell == cell):
 			cancel(id)
+		elif pending != null and pending.resume_build == cell:
+			pending.resume_build = ConstructionSystem.NO_SITE
+			pending.policy_build = false
 	construction.remove_site(cell)
 	return ""
 
@@ -150,6 +154,7 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	if previous != null:
 		pending.actions.assign(previous.actions)
 		pending.resume_build = previous.build_cell
+		pending.policy_build = previous.policy_build
 		if previous.gather_action != null and previous.policy_stock_target == 0:
 			resume = previous.gather_action
 	if (resume == null and (previous == null or previous.policy_stock_target == 0)
@@ -172,6 +177,29 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
 	return true
+
+
+func start_policy_build(actor: CharacterData) -> bool:
+	if movement_system.is_moving(actor.id):
+		return false
+	for cell in construction.build_candidates(actor):
+		if submit_build(actor, cell).is_empty():
+			_pending[actor.id].policy_build = true
+			return true
+	return false
+
+
+func disable_policy_build(character_id: int) -> void:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null or not pending.policy_build:
+		return
+	pending.policy_build = false
+	pending.resume_build = ConstructionSystem.NO_SITE
+	if pending.build_cell == ConstructionSystem.NO_SITE:
+		return
+	movement_system.stop_character(character_id)
+	pending.build_cell = ConstructionSystem.NO_SITE
+	_advance_queue(character_id, pending)
 
 
 func start_policy_gather(actor: CharacterData, target: int, resource: int) -> bool:
@@ -226,13 +254,16 @@ func disable_policy_recovery(character_id: int, kind: int) -> void:
 func _resume_policy_work(character_id: int, pending: PendingQueue) -> void:
 	pending.policy_recovery = false
 	var build_cell := pending.resume_build
+	var automatic := pending.policy_build
 	pending.resume_build = ConstructionSystem.NO_SITE
+	pending.policy_build = false
 	if build_cell != ConstructionSystem.NO_SITE:
 		var waiting := pending.actions.duplicate()
 		pending.actions.clear()
 		var error := submit_build(pending.character, build_cell)
 		if error.is_empty():
 			_pending[character_id].actions.assign(waiting)
+			_pending[character_id].policy_build = automatic
 			return
 		pending.actions.assign(waiting)
 		action_failed.emit(character_id, "Стройка не возобновлена: " + error)
@@ -262,6 +293,7 @@ func _advance_build(id: int, pending: PendingQueue) -> void:
 	if site != null and site.is_complete():
 		movement_system.stop_character(id)
 		pending.build_cell = ConstructionSystem.NO_SITE
+		pending.policy_build = false
 		_advance_queue(id, pending)
 		return
 	if movement_system.is_moving(id):
@@ -270,6 +302,7 @@ func _advance_build(id: int, pending: PendingQueue) -> void:
 	if error.is_empty() and site != null and not site.is_complete():
 		return
 	pending.build_cell = ConstructionSystem.NO_SITE
+	pending.policy_build = false
 	_advance_queue(id, pending)
 	if not error.is_empty():
 		action_failed.emit(id, error)
