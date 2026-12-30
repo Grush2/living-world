@@ -81,6 +81,10 @@ func _run() -> void:
 	_check("30,7" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
 	_click(ui.buttons[3])
 	await _capture("04_craft")
+	var stone := ui.items._recipe.get_parent().get_child(0) as TextureRect
+	var icon := stone.texture as AtlasTexture
+	_check(icon != null and icon.atlas.get_image().get_region(Rect2i(icon.region)).get_used_rect().has_area()
+		and ui.items._craft.text == "Создать", "Рецепт содержит видимый камень с карты и короткую кнопку")
 	_check(not ui.items._chopper_branches.visible, "Нет рубила — нет кнопки")
 	hero.inventory.remove(ResourceData.ResourceType.STONE, 2)
 	ui._refresh()
@@ -98,6 +102,8 @@ func _run() -> void:
 	_check(not ui.items._manual_branches.disabled and "Можно связать ветки сразу" in game.player_hud._guide_label.text,
 		"Связки доступны без рубила")
 	await _capture("10_tie_branches")
+	_check(ui._highlight.is_visible_in_tree() and ui._highlight.get_global_rect() == ui.items._manual_branches.get_global_rect(),
+		"Рамка совпадает с кнопкой связывания после раскладки")
 	ui._recipe(false)
 	await process_frame
 	_click(ui.items._craft)
@@ -128,6 +134,11 @@ func _run() -> void:
 	_step(ActionQueueSystem.CHOPPER_BRANCH_TICKS + 1)
 	_check(hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 1, "Связка")
 	_check(ui.items._result.text.is_empty(), "Нет устаревшего сообщения о связке")
+	_check(game.player_hud._guide_label.text.contains("Выполнено"), "После изготовления связки совет отмечен выполненным")
+	await _capture("13_completed")
+	await create_timer(1.45).timeout
+	game.player_hud._refresh()
+	_check(not game.player_hud._guide_panel.visible, "Выполненный совет исчезает")
 	_click(ui.buttons[4])
 	await _capture("07_build")
 	_check("1 / 3" in ui.material_status.text and "ПКМ по площадке" in game.player_hud._guide_label.text and not "ПКМ" in ui.material_status.text,
@@ -176,7 +187,10 @@ func _run() -> void:
 	_check(root.get_visible_rect().encloses(build_toggle.get_global_rect()) and build_toggle.is_visible_in_tree()
 		and not build_toggle.button_pressed, "Строить видно в окне поведения, по умолчанию выключено")
 	_click(build_toggle)
+	var build_row: HBoxContainer = hud._task_controls[hud.PersonalPolicyCommand.BUILD]
+	_click(build_row.get_child(2))
 	await _capture("11_build_policy")
+	_check(build_row.get_index() == 1 and build_row.get_child(0).text == "2", "Стрелка меняет порядок работ и номер")
 	_check(build_toggle.button_pressed, "Строить включается кнопкой")
 	_check(ui.heading.tr(ui.heading.text) == "Поведение" and hud.policy_content.find_children("*", "Label", true, false).any(
 		func(node: Label) -> bool: return node.text == "Ветки · до 12"), "Русский каталог и подстановка количества")
@@ -239,6 +253,7 @@ func _run() -> void:
 	game.hero_interface.open_page(5)
 	var restored_hud: PlayerHUD = game.player_hud
 	_check(restored_hud._policy_checks[restored_hud.PersonalPolicyCommand.BUILD].button_pressed, "Строить восстановлено после загрузки")
+	_check(restored_hud._task_controls[restored_hud.PersonalPolicyCommand.BUILD].get_index() == 1, "Новый приоритет стройки восстановлен после загрузки")
 	_f3()
 	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
 	if FileAccess.file_exists(path):

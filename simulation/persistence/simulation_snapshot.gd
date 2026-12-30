@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 19
+const SCHEMA_VERSION: int = 20
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
@@ -26,7 +26,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		players.append({
 			"id": str(player.id), "name": player.player_name, "controlled": str(player.controlled_character_id),
 			"automation": player.unlocked_automation.duplicate(true),
-			"personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
+			"work_order": player.work_order.duplicate(), "personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
 			"policy_deficits": player.policy_deficits.duplicate(), "plant_stock_target": player.plant_stock_target,
 			"wood_stock_target": player.stock_targets[ResourceData.ResourceType.WOOD],
 			"stone_stock_target": player.stock_targets[ResourceData.ResourceType.STONE],
@@ -372,6 +372,12 @@ func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> 
 		if version >= 18:
 			player.stock_targets[ResourceData.ResourceType.WOOD] = small_int(raw.get("wood_stock_target"), "player.wood_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
 			player.stock_targets[ResourceData.ResourceType.STONE] = small_int(raw.get("stone_stock_target"), "player.stone_stock_target", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
+		if version >= 20:
+			player.work_order.clear()
+			for task in items(raw.get("work_order"), "player.work_order", 4, 4):
+				player.work_order.append(small_int(task, "player.task", -3, PersonalPolicyCommand.BUILD))
+			if not PersonalPolicyCommand.valid_order(player.work_order):
+				reject("player.work_order")
 		player.controlled_character_id = controlled
 		game.players._players[id] = player
 		if controlled != -1:

@@ -57,6 +57,27 @@ msgstr "Строить"
 msgid "policy.build_help"
 msgstr "Достраивать свои размеченные постройки, когда хватает подготовленных материалов в инвентаре."
 
+msgid "policy.priority"
+msgstr "Приоритет работ · 1 — первый"
+
+msgid "craft.benefit"
+msgstr "Ускоряет подготовку связок в 2,5 раза."
+
+msgid "craft.requires"
+msgstr "Требуется камень ({amount})"
+
+msgid "craft.make"
+msgstr "Создать"
+
+msgid "guide.done"
+msgstr "✓ Выполнено"
+
+msgid "menu.loading"
+msgstr "Загрузка мира…"
+
+msgid "menu.generating"
+msgstr "Создание мира…"
+
 msgid "policy.stocks"
 msgstr "Автосбор · запас в инвентаре"
 

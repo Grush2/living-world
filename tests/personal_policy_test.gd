@@ -21,6 +21,8 @@ func run() -> bool:
 	_test_custom_settings()
 	_test_stock_targets()
 	_test_automatic_construction()
+	_test_repeat_limit()
+	_test_work_order()
 	return failed == 0
 
 
@@ -108,6 +110,51 @@ func _test_automatic_construction() -> void:
 	old["schema_version"] = 18
 	var legacy := codec.restore(old)
 	_check(legacy != null and legacy.local_player.personal_policy == 0, "Схема 18 открывается без автостройки")
+
+
+func _test_repeat_limit() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	game.resources.set_initial_amount(1, 1, WOOD, 50.0)
+	game.runner.enqueue_command(GatherCommand.new(game.local_player.id, hero.id, Vector2i(1, 1), WOOD, false, true))
+	_step(game, 25)
+	game.runner.enqueue_command(Policy.new(game.local_player.id, hero.id, Policy.WOOD_STOCK, false, 5))
+	_step(game, 180)
+	_check(hero.inventory.get_amount(WOOD) == 5.0 and game.commands.action_queue.get_action_count(hero.id) == 0,
+		"Лимит 5 останавливает уже запущенный через меню длительный сбор веток")
+
+
+func _test_work_order() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var player := game.local_player
+	var hero := game.players.get_controlled_character(player.id)
+	var here := hero.get_cell(MovementSystem.TILE_SIZE)
+	game.resources.set_initial_amount(here.x, here.y, WOOD, 20.0)
+	hero.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
+	game.commands.execute(Build.new(player.id, hero.id, Build.Action.PLACE, here))
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.BUILD, true))
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.WOOD_STOCK, false, 5))
+	var first: Array[int] = [Policy.WOOD_STOCK, Policy.BUILD, Policy.STONE_STOCK, Policy.PLANT_STOCK]
+	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.PRIORITIES, false, -1, first))
+	var restored := SaveGameTest.new()._roundtrip(game)
+	_check(restored != null, "Ожидающий порядок работ загружается")
+	if restored == null:
+		return
+	_step(restored, 5)
+	var queue := restored.commands.action_queue
+	_check(queue._pending[hero.id].gather_action != null and restored.local_player.work_order == first,
+		"Сбор выше стройки запускается первым")
+	var saved := SaveGameTest.new()._roundtrip(restored)
+	_check(saved != null and saved.local_player.work_order == first, "Выбранный порядок работ переживает загрузку")
+	restored.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.PRIORITIES, false, -1, Policy.TASKS))
+	_step(restored, 5)
+	_check(queue.construction.sites[here].labor > 0, "Перенос стройки выше сбора переключает работу")
+	_step(restored, 300)
+	_check(queue.construction.sites[here].is_complete() and restored.registry.get_character(hero.id).inventory.get_amount(WOOD) == 5.0,
+		"После стройки герой восполняет ветки до пяти")
+	var wrong: Array[int] = [Policy.BUILD, Policy.BUILD, Policy.STONE_STOCK, Policy.PLANT_STOCK]
+	_check(not restored.commands.execute(Policy.new(player.id, hero.id, Policy.PRIORITIES, false, -1, wrong)),
+		"Нельзя повторить занятие в списке приоритетов")
 
 
 func _test_food_and_water() -> void:

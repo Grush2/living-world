@@ -94,6 +94,10 @@ func _update_buttons() -> void:
 	var pending: ActionQueueSystem.PendingQueue = actions._pending.get(_actor.id)
 	var crafting := pending != null and pending.craft_ticks_left > 0
 	_craft.text = "Изготовить каменное рубило" if known else "Попробовать обработать камень"
+	if play_mode:
+		_recipe.text = tr("craft.requires").format({"amount": int(ActionQueueSystem.CHOPPER_STONE)})
+		_recipe.modulate = Color.WHITE if available else Color("#ffb493")
+		_craft.text = tr("craft.make")
 	if crafting:
 		_craft.text = actions.get_activity_text(_actor.id)
 	_recipe_known_before = known

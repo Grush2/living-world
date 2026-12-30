@@ -41,7 +41,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		elif command is BuildCommand:
 			record.merge({"type": "build", "append": false, "kind": command.action, "cell": cell_pair(command.cell)})
 		elif command is PersonalPolicyCommand:
-			record.merge({"type": "personal_policy", "append": false, "kind": command.action_type, "enabled": command.enabled, "value": command.value})
+			record.merge({"type": "personal_policy", "order": command.order.duplicate(), "append": false, "kind": command.action_type, "enabled": command.enabled, "value": command.value})
 		else:
 			reject("commands: неизвестный тип")
 			return {}
@@ -511,12 +511,20 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				var first := PersonalPolicyCommand.PLANT_STOCK if _version >= 16 else CharacterAction.ActionType.EAT
 				if _version >= 18:
 					first = PersonalPolicyCommand.STONE_STOCK
+				if _version >= 20:
+					first = PersonalPolicyCommand.PRIORITIES
 				var last := PersonalPolicyCommand.BUILD if _version >= 19 else CharacterAction.ActionType.DRINK
 				var kind := small_int(raw.get("kind"), "command.kind", first, last)
 				var setting := -1
 				if _version >= 16:
 					setting = small_int(raw.get("value"), "command.value", -1, 100)
-				command = PersonalPolicyCommand.new(player, actor, kind, flag(raw.get("enabled"), "command.enabled"), setting)
+				var order: Array[int] = []
+				if kind == PersonalPolicyCommand.PRIORITIES:
+					for task in items(raw.get("order"), "command.order", 4, 4):
+						order.append(small_int(task, "command.task", -3, PersonalPolicyCommand.BUILD))
+					if not PersonalPolicyCommand.valid_order(order):
+						reject("command.order")
+				command = PersonalPolicyCommand.new(player, actor, kind, flag(raw.get("enabled"), "command.enabled"), setting, order)
 			"recovery":
 				if _version == 1:
 					reject("command.type")

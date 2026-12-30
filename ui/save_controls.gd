@@ -25,6 +25,7 @@ var _menu: VBoxContainer
 var _toolbar: VBoxContainer
 var _content: VBoxContainer
 var _quitting := false
+var loading: CanvasLayer
 var _settings: VBoxContainer
 var _leave_confirmation: ConfirmationDialog
 
@@ -101,13 +102,13 @@ func _ready() -> void:
 	_settings.add_child(language_row)
 	_add_language_menu(language_row)
 	_settings_back = _add_button(_settings, "menu.back", _show_settings.bind(false))
+	_overlay.hide()
 	_show_settings(false)
 	_overlay.visible = title_screen
-	if title_screen:
-		new_game_button.grab_focus()
+
 
 	_confirmation = _make_confirmation("ui.load_title", "ui.load_confirm", "ui.load")
-	_confirmation.confirmed.connect(func() -> void: load_requested.emit())
+	_confirmation.confirmed.connect(_load_in_game)
 	_leave_confirmation = _make_confirmation("menu.leave_title", "menu.leave_warning", "menu.leave")
 
 
@@ -151,13 +152,48 @@ func _load_from_title() -> void:
 	_change_scene("res://scenes/main.tscn")
 
 
+func _show_loading(key: String) -> void:
+	loading = CanvasLayer.new()
+	loading.layer = 120
+	loading.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().root.add_child(loading)
+	var background := ColorRect.new()
+	background.color = Color("#101d19")
+	loading.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	background.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var label := Label.new()
+	label.text = key
+	label.add_theme_color_override("font_color", Color("#ebc781"))
+	label.add_theme_font_size_override("font_size", 28)
+	center.add_child(label)
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+
+
+func _load_in_game() -> void:
+	if is_instance_valid(loading):
+		return
+	await _show_loading("menu.loading")
+	load_requested.emit()
+
+
 func _change_scene(path: String) -> void:
+	if is_instance_valid(loading):
+		return
 	var tree := get_tree()
+	if title_screen:
+		await _show_loading("menu.loading" if tree.has_meta(&"load_living_world_save") else "menu.generating")
+		tree.scene_changed.connect(loading.queue_free, CONNECT_ONE_SHOT)
 	var result := tree.change_scene_to_file(path)
 	if result == OK:
 		tree.paused = false
 	else:
-		tree.remove_meta(&"load_living_world_save")
+		if tree.has_meta(&"load_living_world_save"):
+			tree.remove_meta(&"load_living_world_save")
 		show_result(tr("menu.scene_error"), false)
 
 
@@ -187,6 +223,8 @@ func _show_settings(enabled: bool) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(loading):
+		return
 	if event is not InputEventKey or not event.pressed or event.echo or PlayerController.keyboard_position(event) != KEY_ESCAPE:
 		return
 	if PlayerController.keyboard_is_blocked(get_viewport()):
@@ -240,6 +278,9 @@ func _bind_languages(buttons: HBoxContainer, locales: PackedStringArray, config_
 
 
 func show_result(message: String, success: bool) -> void:
+	if is_instance_valid(loading):
+		loading.queue_free()
+		loading = null
 	_status.text = message
 	_status.tooltip_text = message
 	_status.modulate = Color.WHITE if success else Color("#ff9d8a")

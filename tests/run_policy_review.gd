@@ -38,7 +38,7 @@ func _run() -> void:
 		_fail("При полном насыщении водой шкала жажды должна показывать 100%")
 		return
 	hud._policy_button.pressed.emit()
-	if (not hud._policy_dialog.visible or hud._policy_checks.size() != 3 or hud._policy_checks[REST].button_pressed
+	if (not hud._policy_dialog.visible or hud._policy_checks.size() != 4 or hud._policy_checks[hud.PersonalPolicyCommand.BUILD].button_pressed or hud._policy_checks[REST].button_pressed
 		or hud._policy_dialog.get_ok_button().visible or hud._policy_sliders[CharacterAction.ActionType.DRINK].value != 75.0
 		or not await _capture(review_dir.path_join("01_policies.png"))):
 		_fail("Три независимых переключателя должны быть выключены по умолчанию")

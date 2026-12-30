@@ -24,6 +24,7 @@ signal transfer_finished(character_id: int, recipient_id: int)
 
 var movement_system: MovementSystem
 var item_system: ItemSystem
+var policy_players: PlayerManager
 var construction: ConstructionSystem
 var gathering: GatherSystem
 var drinking: DrinkSystem
@@ -179,8 +180,8 @@ func start_policy_recovery(actor: CharacterData, kind: int) -> bool:
 	return true
 
 
-func start_policy_build(actor: CharacterData) -> bool:
-	if movement_system.is_moving(actor.id):
+func start_policy_build(actor: CharacterData, interrupt_gather: bool = false) -> bool:
+	if not interrupt_gather and movement_system.is_moving(actor.id):
 		return false
 	for cell in construction.build_candidates(actor):
 		if submit_build(actor, cell).is_empty():
@@ -875,6 +876,18 @@ func update() -> void:
 			if pending.policy_stock_target > 0 and trim_policy_gather(pending.character, pending.policy_stock_target, pending.gather_action.resource_type):
 				continue
 			var action := pending.gather_action
+			if action.repeat_gather and policy_players != null:
+				var owner := policy_players.get_player(policy_players.get_character_owner(character_id))
+				if owner != null:
+					var target: int = owner.stock_targets.get(action.resource_type, 0)
+					var left := target - pending.character.inventory.get_amount(action.resource_type)
+					if target > 0 and left <= 0.0001:
+						movement_system.stop_character(character_id)
+						pending.gather_action = null
+						_advance_queue(character_id, pending)
+						gather_finished.emit(character_id, "")
+						continue
+					action.gather_limit = minf(left, GatherSystem.MAX_AMOUNT) if target > 0 else GatherSystem.MAX_AMOUNT
 			var error := ""
 			if (action.phase == CharacterAction.Phase.TRAVEL
 				and gathering.resources.get_amount(action.source_cell.x, action.source_cell.y, action.resource_type) <= 0.0):

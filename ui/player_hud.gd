@@ -17,12 +17,17 @@ var guide_context: String = "":
 		guide_context = value
 		if _guide_controls != null:
 			_show_guide(player_manager.get_controlled_character(player_id))
+var _completed_hints: Dictionary[String, bool] = {}
+var _notice_until := 0
 var _dismissed_hints: Dictionary[String, bool] = {}
 var _policy_button: Button
 var _policy_dialog: AcceptDialog
 var policy_content: VBoxContainer
 var _policy_checks: Dictionary[int, CheckBox] = {}
 var _policy_sliders: Dictionary[int, HSlider] = {}
+var _work_rows := VBoxContainer.new()
+var _work_order: Array[int] = PersonalPolicyCommand.TASKS.duplicate()
+var _task_controls: Dictionary[int, HBoxContainer] = {}
 var _policy_labels: Array[Callable] = []
 
 
@@ -226,6 +231,7 @@ func _create_guide_panel() -> void:
 func bind_guide(controller: PlayerController, saved_flags: int) -> void:
 	_guide_controls = controller
 	controller.tutorial_panel = _guide_panel
+	action_queue.branch_work_finished.connect(_on_bundle_completed)
 	guide.flags = saved_flags & FirstSessionGuide.SAVED_FLAGS
 	_guide_button.set_pressed_no_signal(guide.is_enabled())
 	controller.cell_actions_opened.connect(_on_cell_actions_opened)
@@ -250,7 +256,25 @@ func _on_rest_completed(character_id: int) -> void:
 		guide.rest_completed()
 
 
+func _on_bundle_completed(actor_id: int) -> void:
+	var hero := player_manager.get_controlled_character(player_id)
+	if hero != null and actor_id == hero.id:
+		complete_hint("guide.optional_tool")
+		complete_hint("guide.use_tool")
+
+
+func complete_hint(key: String) -> void:
+	if _completed_hints.has(key):
+		return
+	_completed_hints[key] = true
+	if _guide_panel.visible and _guide_label.text == tr(key):
+		_notice_until = Time.get_ticks_msec() + 1250
+		_guide_label.text = tr("guide.done")
+		_guide_label.modulate = Color("#99efad")
+
+
 func _dismiss_guide() -> void:
+	_notice_until = 0
 	_dismissed_hints[_guide_label.text] = true
 	_guide_panel.hide()
 
@@ -259,6 +283,9 @@ func _show_guide(character: CharacterData) -> void:
 	if character == null or _guide_controls == null:
 		_guide_panel.hide()
 		return
+	if guide.is_enabled() and Time.get_ticks_msec() < _notice_until:
+		return
+	_guide_label.modulate = Color.WHITE
 	var recovery := action_queue.get_recovery_action(character.id)
 	var resting := recovery != null and recovery.action_type == CharacterAction.ActionType.REST
 	var hint := guide.message(
@@ -271,7 +298,7 @@ func _show_guide(character: CharacterData) -> void:
 		if _guide_controls.placing_hut and _guide_controls._suggest:
 			context = "guide.no_sites" if _guide_controls.recommended.is_empty() else "guide.green_sites"
 		if not context.is_empty():
-			hint = tr(context)
+			hint = "" if _completed_hints.has(context) else tr(context)
 	if _guide_label.text != hint:
 		_guide_label.text = hint
 	_guide_panel.visible = not hint.is_empty() and not _dismissed_hints.has(hint)
@@ -309,7 +336,9 @@ func _create_policy_dialog() -> void:
 	_add_policy_row(content, CharacterAction.ActionType.DRINK, "policy.drink", "policy.hydration")
 	_add_policy_row(content, CharacterAction.ActionType.REST, "policy.rest", "policy.energy")
 	content.add_child(HSeparator.new())
-	_policy_heading(content, "policy.stocks")
+	_policy_heading(content, "policy.priority")
+	content.add_child(_work_rows)
+	_work_rows.add_theme_constant_override("separation", 2)
 	_add_policy_row(content, PersonalPolicyCommand.PLANT_STOCK, "stock.food", "")
 	_add_policy_row(content, PersonalPolicyCommand.WOOD_STOCK, "stock.wood", "")
 	_add_policy_row(content, PersonalPolicyCommand.STONE_STOCK, "stock.stone", "")
@@ -317,7 +346,43 @@ func _create_policy_dialog() -> void:
 	build.text = "policy.build"
 	build.tooltip_text = "policy.build_help"
 	_policy_checks[PersonalPolicyCommand.BUILD] = build
-	content.add_child(build)
+	_task_row(PersonalPolicyCommand.BUILD).add_child(build)
+	_refresh_order()
+
+
+func _task_row(kind: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	_task_controls[kind] = row
+	_work_rows.add_child(row)
+	var index := Label.new()
+	index.custom_minimum_size.x = 16
+	row.add_child(index)
+	for direction: int in [-1, 1]:
+		var button := Button.new()
+		button.text = "↑" if direction < 0 else "↓"
+		button.custom_minimum_size.x = 26
+		button.pressed.connect(_move_priority.bind(kind, direction))
+		row.add_child(button)
+	return row
+
+
+func _move_priority(kind: int, direction: int) -> void:
+	var position := _work_order.find(kind)
+	var next := position + direction
+	if next < 0 or next >= _work_order.size():
+		return
+	_work_order[position] = _work_order[next]
+	_work_order[next] = kind
+	_refresh_order()
+
+
+func _refresh_order() -> void:
+	for i in _work_order.size():
+		var row := _task_controls[_work_order[i]]
+		_work_rows.move_child(row, i)
+		(row.get_child(0) as Label).text = str(i + 1)
+		(row.get_child(1) as Button).disabled = i == 0
+		(row.get_child(2) as Button).disabled = i == _work_order.size() - 1
 
 
 func _policy_heading(content: VBoxContainer, key: String) -> void:
@@ -329,6 +394,12 @@ func _policy_heading(content: VBoxContainer, key: String) -> void:
 
 func _add_policy_row(content: VBoxContainer, kind: int, title: String, format: String) -> void:
 	var stock := PersonalPolicyCommand.STOCK_RESOURCES.has(kind)
+	if stock:
+		var group := VBoxContainer.new()
+		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		group.add_theme_constant_override("separation", 0)
+		_task_row(kind).add_child(group)
+		content = group
 	var row := HBoxContainer.new()
 	content.add_child(row)
 	if not stock:
@@ -367,6 +438,8 @@ func _apply_policy_dialog() -> void:
 	var player := player_manager.get_player(player_id)
 	if hero == null or player == null:
 		return
+	if _work_order != player.work_order:
+		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, PersonalPolicyCommand.PRIORITIES, false, -1, _work_order))
 	for kind in _policy_checks:
 		var enabled := _policy_checks[kind].button_pressed
 		if enabled != ((player.personal_policy & (1 << kind)) != 0):
@@ -392,6 +465,8 @@ func load_policy_controls() -> void:
 	var player := player_manager.get_player(player_id)
 	if player == null:
 		return
+	_work_order.assign(player.work_order)
+	_refresh_order()
 	for kind in _policy_checks:
 		_policy_checks[kind].button_pressed = (player.personal_policy & (1 << kind)) != 0
 		if not _policy_sliders.has(kind):

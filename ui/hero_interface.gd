@@ -41,6 +41,7 @@ var inventory_key := ""
 var branch_page := VBoxContainer.new()
 var tool_page := VBoxContainer.new()
 var material_status := Label.new()
+var _highlight := Panel.new()
 var place_button: Button
 var suggest_button: Button
 var hand := TextureRect.new()
@@ -67,6 +68,13 @@ func setup(source: PlayerHUD, controls: PlayerController, inspector: CharacterIn
 	add_child(items)
 	_build_card()
 	_build_sidebar()
+	_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var outline := _style(Color.TRANSPARENT, 0)
+	outline.border_color = Color("#ffe395")
+	outline.set_border_width_all(2)
+	_highlight.add_theme_stylebox_override("panel", outline)
+	_highlight.hide()
+	add_child(_highlight)
 	controls.play_mode_changed.connect(_set_mode)
 	_set_mode(controls.follow_controls)
 
@@ -327,10 +335,24 @@ func _build_work() -> void:
 	craft.add_child(tool_page)
 	craft.add_child(branch_page)
 	branch_page.hide()
-	_card_text(tool_page, "chopper", "Каменное рубило", "Острый край помогает срезать сучки. Подготовка связки занимает 2 с вместо 5.")
+	_card_text(tool_page, "chopper", "Каменное рубило", "craft.benefit")
 	_card_text(branch_page, "bundle", "Связка веток", "Для шалаша нужны три связки.")
-	for node: Control in [items._recipe, items._craft]:
-		node.reparent(tool_page, false)
+	const Catalog = preload("res://presentation/world/tree_catalog.gd")
+	var cost := HBoxContainer.new()
+	tool_page.add_child(cost)
+	var stone := TextureRect.new()
+	var sprite := AtlasTexture.new()
+	sprite.atlas = load(Catalog.GROUND_ATLAS_PATH)
+	sprite.region = Catalog.GROUND_REGIONS[Catalog.Ground.STONES - Catalog.Ground.BRANCHES]
+	stone.texture = sprite
+	stone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stone.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	stone.custom_minimum_size = Vector2(40, 40)
+	cost.add_child(stone)
+	items._recipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	items._recipe.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	items._recipe.reparent(cost, false)
+	items._craft.reparent(tool_page, false)
 	for node: Control in [items._branch_info, items._manual_branches, items._chopper_branches]:
 		node.reparent(branch_page, false)
 	for button: Button in [items._manual_branches, items._chopper_branches, items._craft]:
@@ -415,6 +437,7 @@ func open_page(index: int) -> void:
 	if index == Page.POLICY and page != index:
 		hud.attach_policy_controls(pages[index])
 	page = index
+	_highlight.hide()
 	hud.guide_context = ""
 	scroll.scroll_vertical = 0
 	sidebar.visible = page >= 0
@@ -540,6 +563,12 @@ func _refresh() -> void:
 		return
 	if page not in [Page.CRAFT, Page.BUILD]:
 		hud.guide_context = ""
+	if hero.inventory.has_amount(R.STONE, 1.0) and hud.guide_context == "guide.gather_stone":
+		hud.complete_hint("guide.gather_stone")
+	if hero.inventory.has_amount(R.WOOD, 1.0) and hud.guide_context == "guide.branch_material":
+		hud.complete_hint("guide.branch_material")
+	if items.system.equipped_id(hero.id) > 0:
+		hud.complete_hint("guide.equip_tool")
 	items.show_actor(hero, true)
 	items._result.visible = page in [Page.GEAR, Page.CRAFT]
 	match page:
@@ -561,6 +590,26 @@ func _refresh() -> void:
 				"count": count, "total": Construction.BUNDLES_REQUIRED,
 			})
 			hud.guide_context = "guide.build_popup"
+	_refresh_highlight()
+
+
+func _refresh_highlight() -> void:
+	_highlight.hide()
+	if not hud._guide_panel.visible or hud.guide_context.is_empty() or hud._guide_label.text != tr(hud.guide_context):
+		return
+	var target: Control
+	match hud.guide_context:
+		"guide.optional_tool": target = items._manual_branches
+		"guide.use_tool": target = items._chopper_branches
+		"guide.equip_tool": target = buttons[Page.GEAR]
+		"guide.build_popup": target = place_button
+		"guide.gather_stone": target = items._recipe
+		"guide.branch_material": target = items._branch_info
+	if target != null and target.is_visible_in_tree() and target.size.x > 0:
+		if _highlight.get_parent() != target:
+			_highlight.reparent(target, false)
+			_highlight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_highlight.show()
 
 
 func _craft_hint(hero: CharacterData) -> String:

@@ -30,6 +30,7 @@ func _init(
 		gathering = GatherSystem.new(resources, movement_system)
 	action_queue = ActionQueueSystem.new(movement_system, gathering)
 	action_queue.item_system = items
+	action_queue.policy_players = player_manager
 	player_manager.character_owner_changed.connect(_on_policy_owner_changed)
 
 
@@ -73,6 +74,13 @@ func execute(command: SimulationCommand) -> bool:
 		return false
 
 	if command is PersonalPolicyCommand:
+		if command.action_type == PersonalPolicyCommand.PRIORITIES:
+			if not PersonalPolicyCommand.valid_order(command.order):
+				last_error = "Некорректный порядок работ"
+				return false
+			player.work_order.assign(command.order)
+			player.policy_retry_tick = 0
+			return true
 		if command.action_type == PersonalPolicyCommand.BUILD:
 			if command.value != -1:
 				last_error = "Для автостроительства нужен переключатель"
@@ -224,13 +232,22 @@ func update_personal_policies(tick: int) -> void:
 			if kind == -1 or action_queue.start_policy_recovery(actor, kind):
 				break
 			available &= ~(1 << kind)
-		if action_queue.get_action_count(actor.id) == 0:
-			if (player.personal_policy & PersonalPolicyCommand.BUILD_BIT) != 0 and action_queue.start_policy_build(actor):
-				continue
-			for resource: int in PersonalPolicyCommand.STOCK_RESOURCES.values():
-				var target := player.stock_targets[resource]
-				if target > 0 and action_queue.start_policy_gather(actor, target, resource):
+		var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(actor.id)
+		var collecting := pending != null and pending.gather_action != null and pending.actions.is_empty() and (
+			pending.policy_stock_target > 0 or pending.gather_action.repeat_gather)
+		if not collecting and action_queue.get_action_count(actor.id) != 0:
+			continue
+		for task in player.work_order:
+			if task == PersonalPolicyCommand.BUILD:
+				if (player.personal_policy & PersonalPolicyCommand.BUILD_BIT) != 0 and action_queue.start_policy_build(actor, collecting):
 					break
+				continue
+			var resource: int = PersonalPolicyCommand.STOCK_RESOURCES[task]
+			if collecting and pending.gather_action.resource_type == resource:
+				break
+			var target := player.stock_targets[resource]
+			if target > 0 and action_queue.start_policy_gather(actor, target, resource):
+				break
 
 
 func _choose_policy_recovery(actor: CharacterData, mask: int, thresholds: Array[int]) -> int:

@@ -14,7 +14,13 @@ func _run() -> void:
 	_check(title.new_game_button.is_visible_in_tree() and not paused, "Новая игра из главного меню")
 	_check(title.load_button.disabled == not FileAccess.file_exists(SaveSlot.DEFAULT_PATH), "Доступность загрузки по файлу")
 	await _capture("01_title")
+	_check(not title.new_game_button.has_focus(), "При запуске кнопка без обводки фокуса")
 	title.new_game_button.pressed.emit()
+	_check(is_instance_valid(title.loading), "Есть экран создания мира")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().is_empty():
+		root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join("00_loading.png"))
 	await scene_changed
 	var game := current_scene
 	var controls: SaveControls = game.save_controls
@@ -33,7 +39,9 @@ func _run() -> void:
 	controls.load_button.pressed.emit()
 	_check(controls._confirmation.visible and game.simulation == runner, "Подтверждение загрузки")
 	controls._confirmation.get_ok_button().pressed.emit()
-	await process_frame
+	_check(is_instance_valid(controls.loading), "При загрузке виден экран ожидания")
+	for frame in 6:
+		await process_frame
 	_check(game.simulation != runner and paused and game.simulation.get_current_tick() == saved_tick,
 		"Загрузка в меню сохраняет паузу и восстанавливает мир")
 	controls.settings_button.pressed.emit()

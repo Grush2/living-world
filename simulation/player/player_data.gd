@@ -13,6 +13,8 @@ var controlled_character_id: int = -1
 
 # Открытые возможности автоматизации
 var unlocked_automation: Dictionary = {}
+const Policy = preload("res://simulation/commands/personal_policy_command.gd")
+var work_order: Array[int] = Policy.TASKS.duplicate()
 var personal_policy: int = 0
 var policy_retry_tick: int = 0
 var policy_deficits: Array[int] = [20, 25, 25]

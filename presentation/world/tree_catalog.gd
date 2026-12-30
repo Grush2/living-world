@@ -1,6 +1,7 @@
 extends RefCounted
 
 const ATLAS_PATH := "res://assets/nature/trees_atlas.png"
+const GROUND_ATLAS_PATH := "res://assets/nature/nature_ground_atlas.png"
 const NATURE_ATLAS_PATH := "res://assets/nature/nature_atlas.png"
 enum Plant { TEMPERATE_SHRUB = 9, TROPICAL_SHRUB, DRY_SHRUB, RED_BERRIES, BLUE_BERRIES, HERBS }
 enum Ground { BRANCHES = 15, LARGE_BRANCH, STONES, LARGE_STONES, BOULDER }
@@ -60,7 +61,7 @@ var extent: Rect2
 func _init(with_plants: bool = false, with_ground: bool = false, revised_proportions: bool = false) -> void:
 	has_plants = with_plants
 	has_ground = with_ground
-	atlas = load("res://assets/nature/nature_ground_atlas.png" if with_ground else (
+	atlas = load(GROUND_ATLAS_PATH if with_ground else (
 		NATURE_ATLAS_PATH if with_plants else ATLAS_PATH))
 	regions.assign(REGIONS)
 	if with_plants:

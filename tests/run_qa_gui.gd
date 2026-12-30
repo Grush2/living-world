@@ -119,8 +119,8 @@ func _run() -> void:
 		and runner._pending.size() == pending_count and runner.is_paused() and runner.get_speed() == 5.0,
 		"Окно загрузки перехватывает команды карты и клавиши времени")
 	controls._confirmation.get_ok_button().pressed.emit()
-	await process_frame
-	await process_frame
+	for frame in 6:
+		await process_frame
 	_check(game.simulation != runner and game.simulation.is_paused() and game.simulation.get_speed() == 5.0
 		and game.simulation.get_current_tick() == saved_tick, "Загрузка сохраняет паузу, скорость и тик")
 	_check(pending_count == 1 and game.simulation._pending.size() == pending_count and game.simulation._pending[0].command is MovementCommand,
