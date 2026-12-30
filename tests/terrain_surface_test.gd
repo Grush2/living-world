@@ -30,7 +30,28 @@ func run() -> bool:
 				"Поверхность %s / %s" % [WorldData.Terrain.find_key(terrain), WorldData.Biome.find_key(biome)])
 	_check_generated_biomes()
 	_check_old_slots()
+	_check_lighting_and_trees()
 	return failed == 0
+
+
+func _check_lighting_and_trees() -> void:
+	const Nature = preload("res://presentation/world/nature_sprites.gd")
+	_check(Nature.daylight(0) == Nature.daylight(24) and Nature.daylight(12) == Color.WHITE
+		and Nature.daylight(0).v < Nature.daylight(12).v, "Ночь темнее дня, переход через полночь без скачка")
+	_check(Nature.daylight(5).g < Nature.daylight(6).g and Nature.daylight(6).g < Nature.daylight(7).g
+		and Nature.daylight(18).g > Nature.daylight(19).g and Nature.daylight(19).g > Nature.daylight(20).g,
+		"Рассвет и закат проходят постепенно")
+	var sprites := Nature.new()
+	var tree := Vector2(516, 520)
+	var bounds := sprites.sprite_rect(tree)
+	sprites.mark_actor(Vector2(505, 510), 32)
+	_check(sprites.canopy_opacity(tree, bounds) < 0.5, "Персонаж за деревом виден даже на стыке блоков")
+	sprites.reveal_actors = false
+	_check(sprites.canopy_opacity(tree, bounds) == 1.0, "Настройка отключает просвет деревьев")
+	sprites.reveal_actors = true
+	sprites.clear_actor_positions()
+	sprites.mark_actor(Vector2(516, 521), 32)
+	_check(sprites.canopy_opacity(tree, bounds) == 1.0, "Персонаж перед деревом не меняет его яркость")
 
 
 func _check_generated_biomes() -> void:

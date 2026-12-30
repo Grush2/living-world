@@ -4,6 +4,7 @@ extends RefCounted
 
 const SEARCH_RADIUS: int = 4
 const CANDIDATE_COUNT: int = 256
+const Construction = preload("res://simulation/world/construction_system.gd")
 
 const INVALID_CELL: Vector2i = Vector2i(-1, -1)
 
@@ -50,13 +51,19 @@ func find_spawn_location(
 	var best_cell: Vector2i = INVALID_CELL
 	var best_score: float = -1.0
 
-	# Проверяем случайные территории
+	# Половину выборки сосредотачиваем у центра. На островах и в горах
+	# остаётся выбор по всей карте, включая прежний запасной обход.
+	var center := Vector2i(world.width >> 1, world.height >> 1)
 	for i in range(CANDIDATE_COUNT):
 
 		var cell := Vector2i(
 			rng.randi_range(0, world.width - 1),
 			rng.randi_range(0, world.height - 1)
 		)
+		if i == 0:
+			cell = center
+		elif i < (CANDIDATE_COUNT >> 1):
+			cell = Vector2i(Vector2(center).lerp(Vector2(cell), 0.35).round())
 
 		var score: float = _evaluate_location(
 			world,
@@ -152,7 +159,7 @@ func _evaluate_location(
 				ResourceData.ResourceType.FISH
 			)
 
-			if world.is_water(x, y):
+			if world.get_water_type(Vector2i(x, y)) == WorldData.WaterType.FRESH:
 
 				var distance: float = Vector2(
 					dx,
@@ -164,7 +171,19 @@ func _evaluate_location(
 					distance
 				)
 
-	var score: float = 0.0
+	# Проверяем ресурсы на связных клетках группы, чтобы не выбирать
+	# бесплодный берег только из-за леса за проливом.
+	var branches := 0.0
+	var plants := 0.0
+	var stone := 0.0
+	for spot in available_cells:
+		branches += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WOOD)
+		plants += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WILD_FOOD)
+		stone += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.STONE)
+	var offset := (Vector2(cell) + Vector2(0.5, 0.5)) / Vector2(world.width, world.height)
+	var score := 180.0 * (1.0 - offset.distance_to(Vector2(0.5, 0.5)))
+	if branches >= group_size * Construction.BUNDLES_REQUIRED and plants >= 1.0 and stone >= 1.0:
+		score += 100.0
 
 	# Древесина
 	score += minf(wood / 1500.0, 30.0)
@@ -181,7 +200,8 @@ func _evaluate_location(
 		cell.y
 	) * 20.0
 
-	# Близость воды
+	# Солёная вода не обеспечивает питьё. При отсутствии озера
+	# WaterMap.ensure_starting_water по-прежнему проверит доступность воды.
 	if nearest_water < 999.0:
 
 		score += 40.0 / (1.0 + nearest_water)

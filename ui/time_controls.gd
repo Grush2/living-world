@@ -1,12 +1,18 @@
 class_name TimeControls
 extends CanvasLayer
 
+const WorldClock = preload("res://simulation/world_clock.gd")
+const PHASE_NAMES: Array[String] = ["Утро", "День", "Вечер", "Ночь"]
+const PHASE_COLORS: Array[Color] = [Color("#ffd18c"), Color("#ffe67e"), Color("#ffaf82"), Color("#abcbff")]
+
 const HEADER_BOTTOM: float = 84.0
 const SPEED_KEYS: Dictionary[int, int] = {KEY_1: 1, KEY_2: 2, KEY_3: 5}
 
 var _simulation: SimulationRunner
 var _panel: PanelContainer
 var _time_label: Label
+var _phase_icon: Control
+var _phase: int = -1
 var _status: Label
 var _pause_button: Button
 var _speed_buttons: Dictionary[int, Button] = {}
@@ -40,8 +46,12 @@ func setup(simulation: SimulationRunner) -> void:
 	var readout := HBoxContainer.new()
 	readout.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(readout)
+	_phase_icon = Control.new()
+	_phase_icon.custom_minimum_size = Vector2(20, 20)
+	_phase_icon.draw.connect(_draw_phase)
+	readout.add_child(_phase_icon)
 	_time_label = Label.new()
-	_time_label.tooltip_text = "Прошедшее время симуляции"
+	_time_label.tooltip_text = "Время мира. Ночь с 22:00 до 06:00. Клавиша 3 ускоряет время до ×5."
 	readout.add_child(_time_label)
 	_status = Label.new()
 	_status.custom_minimum_size.x = 150.0
@@ -105,10 +115,13 @@ func _select_speed(speed: int) -> void:
 
 
 func _refresh() -> void:
+	var tick := _simulation.get_current_tick()
 	var seconds: int = floori(_simulation.get_simulation_time())
 	if seconds != _shown_seconds:
 		_shown_seconds = seconds
-		_time_label.text = "%02d:%02d:%02d" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60, seconds % 60]
+		_phase = WorldClock.phase(tick)
+		_phase_icon.queue_redraw()
+		_time_label.text = "День %d · %s · %s" % [WorldClock.day(tick), WorldClock.formatted_time(tick), tr(PHASE_NAMES[_phase])]
 
 	var paused: bool = _simulation.is_paused()
 	var speed: float = _simulation.get_speed()
@@ -126,3 +139,19 @@ func _refresh() -> void:
 	_status.modulate = Color("#ffd54f") if paused or behind else Color.WHITE
 	for option: int in _speed_buttons:
 		_speed_buttons[option].set_pressed_no_signal(is_equal_approx(speed, float(option)))
+
+
+func _draw_phase() -> void:
+	var center := _phase_icon.size * 0.5
+	var color := PHASE_COLORS[_phase]
+	if _phase == WorldClock.Phase.NIGHT:
+		_phase_icon.draw_arc(center + Vector2(1, -1), 6.0, 0.4, 4.3, 24, color, 3.0, true)
+		return
+	var noon := _phase == WorldClock.Phase.DAY
+	if not noon:
+		center.y += 3
+		_phase_icon.draw_line(center - Vector2(9, 0), center + Vector2(9, 0), color, 1.5, true)
+	_phase_icon.draw_arc(center, 3.0, PI, TAU if not noon else 3.0 * PI, 24, color, 4.0, true)
+	for ray in range(8 if noon else 3):
+		var direction := Vector2.UP.rotated((ray - 1) * PI / 4)
+		_phase_icon.draw_line(center + direction * 7, center + direction * 9, color, 1.5, true)

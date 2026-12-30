@@ -32,6 +32,8 @@ var lod_enabled: bool = false
 var detail_level: int = 0
 var processed_count: int = 0
 var shadow_count: int = 0
+var reveal_actors := true
+var _actor_chunks: Dictionary[Vector2i, Array] = {}
 
 var _resources: ResourceData
 var _seed: int
@@ -41,6 +43,20 @@ var _stock_indices: Dictionary[Vector2, int] = {}
 var _detail_opacity: PackedFloat32Array = PackedFloat32Array([1.0, 1.0, 1.0])
 var _shadow_opacity: float = 1.0
 var _shadow: Texture2D
+
+
+static func daylight(hour: float) -> Color:
+	# Только карта и её дочерние объекты. Интерфейс остаётся читаемым.
+	const MOON := Color("#8296cc")
+	const DAWN := Color("#ffcfaa")
+	const DUSK := Color("#ffb079")
+	if hour < 6.0:
+		return MOON.lerp(DAWN, smoothstep(4.5, 6.0, hour))
+	if hour < 12.0:
+		return DAWN.lerp(Color.WHITE, smoothstep(6.0, 8.0, hour))
+	if hour < 19.0:
+		return Color.WHITE.lerp(DUSK, smoothstep(17.0, 19.0, hour))
+	return DUSK.lerp(MOON, smoothstep(19.0, 21.0, hour))
 
 
 func setup(world: WorldData, resources: ResourceData) -> void:
@@ -318,17 +334,53 @@ func _has_stock(position: Vector2) -> bool:
 	return _resources.get_amount(cell.x, cell.y, kind) > 0.0
 
 
+func clear_actor_positions() -> void:
+	_actor_chunks.clear()
+
+
+func mark_actor(foot: Vector2, height: float) -> void:
+	# Индексируем только видимых персонажей в блоках возможного перекрытия.
+	var extent := catalog.extent if catalog != null else sprite_rect(Vector2.ZERO)
+	var minimum := Vector2i(((foot - extent.end) / (CHUNK_SIDE * CELL_SIZE)).floor())
+	var maximum := Vector2i(((foot - extent.position) / (CHUNK_SIDE * CELL_SIZE)).floor())
+	for y in range(minimum.y, maximum.y + 1):
+		for x in range(minimum.x, maximum.x + 1):
+			var chunk := Vector2i(x, y)
+			if not _actor_chunks.has(chunk):
+				_actor_chunks[chunk] = []
+			_actor_chunks[chunk].append(Vector3(foot.x, foot.y, height))
+
+
+func canopy_opacity(foot: Vector2, rect: Rect2) -> float:
+	if not reveal_actors or _actor_chunks.is_empty():
+		return 1.0
+	var chunk := Vector2i((foot / (CHUNK_SIDE * CELL_SIZE)).floor())
+	if not _actor_chunks.has(chunk):
+		return 1.0
+	for actor: Vector3 in _actor_chunks[chunk]:
+		if actor.y >= foot.y:
+			continue
+		var center := Vector2(actor.x, actor.y - actor.z * 0.45)
+		var delta := (center - rect.get_center()) / rect.size
+		if delta.length_squared() <= 0.25 or rect.has_point(Vector2(actor.x, actor.y - actor.z * 0.15)):
+			return 0.26
+	return 1.0
+
+
 func draw_tree(canvas: CanvasItem, foot: Vector2) -> void:
 	if catalog == null:
-		canvas.draw_texture_rect(texture, sprite_rect(foot), false)
+		var bounds := sprite_rect(foot)
+		canvas.draw_texture_rect(texture, bounds, false, Color(1, 1, 1, canopy_opacity(foot, bounds)))
 		return
 	var style: int = styles[foot]
 	var species: int = TreeCatalog.species_for(style)
 	var rect: Rect2 = catalog.rects[style]
 	rect.position += foot
+	var opacity: float = _detail_opacity[_detail_for(species)] if lod_enabled else 1.0
+	if species < TreeCatalog.Plant.TEMPERATE_SHRUB:
+		opacity *= canopy_opacity(foot, rect)
 	if style % 2 == 1:
 		rect.size.x = -rect.size.x
-	var opacity: float = _detail_opacity[_detail_for(species)] if lod_enabled else 1.0
 	canvas.draw_texture_rect_region(catalog.atlas, rect, catalog.regions[species], Color(1, 1, 1, opacity), false, false)
 
 

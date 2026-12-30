@@ -101,7 +101,7 @@ func _run_tick(tick: int) -> void:
 
 	_needs.update(SimulationCore.TICK_INTERVAL)
 	_commands.update_personal_policies(tick)
-	_behavior.update(SimulationCore.TICK_INTERVAL)
+	_behavior.update(SimulationCore.TICK_INTERVAL, tick)
 	_movement.update(SimulationCore.TICK_INTERVAL)
 	_commands.update()
 

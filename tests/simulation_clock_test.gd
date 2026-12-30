@@ -1,6 +1,8 @@
 class_name SimulationClockTest
 extends RefCounted
 
+const WorldClock = preload("res://simulation/world_clock.gd")
+
 var passed: int = 0
 var failed: int = 0
 
@@ -9,6 +11,16 @@ func run() -> bool:
 	passed = 0
 	failed = 0
 	var step: float = SimulationCore.TICK_INTERVAL
+	_check(WorldClock.formatted_time(0) == "07:00" and WorldClock.day(0) == 1
+		and WorldClock.formatted_time(10199) == "23:59" and WorldClock.day(10199) == 1
+		and WorldClock.formatted_time(10200) == "00:00" and WorldClock.day(10200) == 2
+		and WorldClock.formatted_time(14400) == "07:00" and WorldClock.day(14400) == 2,
+		"TIME-002: сутки за 24 минуты, календарь меняется в полночь")
+	_check(WorldClock.phase(1799) == WorldClock.Phase.MORNING and WorldClock.phase(1800) == WorldClock.Phase.DAY
+		and WorldClock.phase(6599) == WorldClock.Phase.DAY and WorldClock.phase(6600) == WorldClock.Phase.EVENING
+		and WorldClock.phase(8999) == WorldClock.Phase.EVENING and WorldClock.phase(9000) == WorldClock.Phase.NIGHT
+		and WorldClock.phase(13799) == WorldClock.Phase.NIGHT and WorldClock.phase(13800) == WorldClock.Phase.MORNING,
+		"TIME-002: границы утра, дня, вечера и ночи")
 	var clock := SimulationCore.new()
 	var emitted: Array[int] = []
 	clock.tick_completed.connect(func(tick: int) -> void: emitted.append(tick))

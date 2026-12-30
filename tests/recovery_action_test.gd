@@ -47,12 +47,13 @@ func _test_food_and_rejection() -> void:
 	_check(hero.inventory.get_amount(FOOD) == 1.375 and hero.activity == CharacterData.Activity.EATING
 		and hero.needs.get_value(SATIETY) < 20.0, "Порция остаётся в инвентаре до окончания приёма пищи")
 	_step(game, 1)
-	_check(hero.inventory.get_amount(FOOD) == 0.375 and _near(hero.needs.get_value(SATIETY), 53.8)
+	var cost := CharacterNeeds.HUNGER_RATE * 2.0
+	_check(hero.inventory.get_amount(FOOD) == 0.375 and _near(hero.needs.get_value(SATIETY), 55.0 - cost)
 		and results == [""], "Герой съедает одну единицу и получает 35 пунктов сытости с учётом расхода")
 	hero.needs.set_value(SATIETY, 20.0)
 	_request(game, EAT)
 	_step(game, 20)
-	_check(hero.inventory.is_empty() and _near(hero.needs.get_value(SATIETY), 31.925),
+	_check(hero.inventory.is_empty() and _near(hero.needs.get_value(SATIETY), 20.0 + 0.375 * 35.0 - cost),
 		"Дробная порция восстанавливает сытость пропорционально")
 
 	_move(game, Vector2i(12, 1))
@@ -101,10 +102,10 @@ func _test_rest_and_queue() -> void:
 	_request(game, REST)
 	_step(game, 47)
 	_check(hero.position == before and hero.activity == CharacterData.Activity.SLEEPING
-		and _near(hero.needs.get_value(ENERGY), 10.0 + 32.0 - 1.75),
+		and _near(hero.needs.get_value(ENERGY), 10.0 + 32.0 - 5.0 * CharacterNeeds.FATIGUE_IDLE_RATE),
 		"Отдых останавливает движение и восстанавливает бодрость порциями")
 	_step(game, 3)
-	_check(hero.activity == CharacterData.Activity.SLEEPING and _near(hero.needs.get_value(ENERGY), 48.25),
+	_check(hero.activity == CharacterData.Activity.SLEEPING and _near(hero.needs.get_value(ENERGY), 50.0 - 5.0 * CharacterNeeds.FATIGUE_IDLE_RATE),
 		"Отдых продолжается после первых пяти секунд")
 	_step(game, 70)
 	_check(hero.activity == CharacterData.Activity.IDLE and hero.needs.get_value(ENERGY) == 100.0,

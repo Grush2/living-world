@@ -38,11 +38,14 @@ const MAX_VALUE: float = 100.0
 const HIGH_THRESHOLD: float = 60.0
 const CRITICAL_THRESHOLD: float = 85.0
 
-const HUNGER_RATE: float = 0.6
-const THIRST_RATE: float = 1.0
+const WorldClock = preload("res://simulation/world_clock.gd")
+const DAY_SECONDS: float = WorldClock.TICKS_PER_DAY * SimulationCore.TICK_INTERVAL
+# За сутки расходуются две полные порции еды. Пить нужно чаще.
+const HUNGER_RATE: float = 70.0 / DAY_SECONDS
+const THIRST_RATE: float = 120.0 / DAY_SECONDS
 
-const FATIGUE_IDLE_RATE: float = 0.35
-const FATIGUE_MOVING_RATE: float = 0.75
+const FATIGUE_IDLE_RATE: float = 0.04
+const FATIGUE_MOVING_RATE: float = 0.06
 
 var values: PackedFloat32Array = PackedFloat32Array()
 

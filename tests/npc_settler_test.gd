@@ -18,7 +18,90 @@ func run() -> bool:
 	_test_hut_ownership()
 	_test_locations()
 	_test_distant_resources()
+	_test_three_builders()
+	_test_shared_shortage()
 	return failed == 0
+
+
+func _group_fixture() -> SavedSimulation:
+	var game := _fixture(false)
+	for x in [5, 6]:
+		game.character_generator.generate_character(game.registry, Vector2i(x, 4))
+	for actor: CharacterData in game.registry.get_all_characters():
+		actor.needs.set_value(CharacterNeeds.Need.SATIETY, 100.0)
+		actor.needs.set_value(CharacterNeeds.Need.HYDRATION, 100.0)
+		actor.needs.set_value(CharacterNeeds.Need.ENERGY, 100.0)
+		actor.inventory.add(FOOD, 5.0)
+	return game
+
+
+func _test_three_builders() -> void:
+	var game := _group_fixture()
+	var codec := SimulationSnapshot.new()
+	var legacy := codec.capture(game)
+	legacy.schema_version = 20
+	legacy.runtime.npc.erase("additional_settlers")
+	var original := game.behavior.settler.actor_id
+	game = codec.restore(JSON.parse_string(SaveGameTest.new()._json(legacy)))
+	_check(game != null and game.behavior.settler.actor_id == original, "Схема 20 сохраняет первого строителя")
+	if game == null:
+		return
+	game.behavior.select_settlers()
+	game.behavior.select_settlers()
+	var ids: Array[int] = [original]
+	ids.append_array(game.behavior.additional_settlers.keys())
+	_check(ids.size() == 3 and not ids.has(game.players.get_controlled_character(game.local_player.id).id),
+		"Повторный выбор ограничен тремя NPC и исключает героя")
+	for id in ids:
+		game.registry.get_character(id).inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
+	for tick in range(10):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+		if game.commands.action_queue.construction.sites.size() == 3:
+			break
+	_check(game.commands.action_queue.construction.sites.size() == 3, "Три строителя выбирают разные площадки")
+	var corrupted := codec.capture(game)
+	if not corrupted.runtime.npc.additional_settlers.is_empty():
+		corrupted.runtime.npc.additional_settlers[0].actor = str(original)
+		_check(codec.restore(JSON.parse_string(SaveGameTest.new()._json(corrupted))) == null,
+			"Повтор одного строителя в сохранении отклонён")
+	game = SaveGameTest.new()._roundtrip(game)
+	_check(game != null, "Одновременная работа строителей восстанавливается")
+	if game == null:
+		return
+	for tick in range(150):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	var system := game.commands.action_queue.construction
+	for id in ids:
+		var worker := game.behavior.settler_for(id)
+		var site: Construction.Site = system.sites.get(worker.site_cell)
+		_check(site != null and site.is_complete() and site.builder_id == id, "Свой готовый шалаш у %d" % id)
+		var actor := game.registry.get_character(id)
+		game.commands.action_queue.cancel(id)
+		game.behavior._finish_job(actor)
+		actor.position = GatherSystem.cell_center(Vector2i(12, 12))
+		actor.needs.set_value(CharacterNeeds.Need.ENERGY, 20.0)
+	for tick in range(10):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	var restored := SaveGameTest.new()._roundtrip(game)
+	for id in ids:
+		_check(restored != null and restored.commands.action_queue.construction.rest_user(
+			game.behavior.settler_for(id).site_cell) == id, "После загрузки идёт отдыхать в свой дом %d" % id)
+
+
+func _test_shared_shortage() -> void:
+	var game := _group_fixture()
+	game.behavior.select_settlers()
+	game.resources.set_initial_amount(4, 4, WOOD, 1.0)
+	for tick in range(110):
+		game.runner.update(SimulationCore.TICK_INTERVAL)
+	var total := 0.0
+	for actor: CharacterData in game.registry.get_all_characters():
+		total += actor.inventory.get_amount(WOOD) + actor.inventory.get_amount(InventoryData.PREPARED_BRANCHES)
+	var available := 1.0 + game.resources.regrowth_totals[WOOD]
+	var remaining := game.resources.get_amount(4, 4, WOOD)
+	_check(total >= 1.0 and is_equal_approx(total + remaining, available)
+		and game.commands.action_queue.construction.sites.is_empty(),
+		"Единственная доступная ветка при конкуренции не дублируется и не даёт построить шалаш")
 
 
 func _test_distant_resources() -> void:

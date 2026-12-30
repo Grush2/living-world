@@ -29,7 +29,7 @@ var _side: int = 128
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty() or args.size() > 4 or args[0] not in ["10", "100", "500", "1000"] or (
-		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce", "dry", "depleted", "depleted5", "settler"]
+		args.size() >= 2 and args[1] not in ["1", "2", "5", "gather", "legacy", "save", "soak", "scarce", "dry", "depleted", "depleted5", "settler", "settlers"]
 	) or (
 		args.size() >= 3 and not args[2].is_valid_int()
 	) or (
@@ -58,6 +58,9 @@ func _initialize() -> void:
 	var setup_usec: int = Time.get_ticks_usec() - start_usec
 	if mode == "settler":
 		_behavior.select_first_settler()
+	elif mode == "settlers":
+		_behavior.select_settlers()
+	var with_settlers := mode in ["settler", "settlers"]
 	var spawn: Vector2i = _hero.get_cell(MovementSystem.TILE_SIZE)
 	var speed: int = 1
 	var delta: float = SimulationCore.TICK_INTERVAL
@@ -81,8 +84,8 @@ func _initialize() -> void:
 		push_error("Нет подходящего источника для замера сбора")
 		quit(1)
 		return
-	if mode in ["1", "2", "5", "depleted5", "settler"]:
-		speed = 5 if mode == "depleted5" else (1 if mode == "settler" else mode.to_int())
+	if with_settlers or mode in ["1", "2", "5", "depleted5"]:
+		speed = 5 if mode == "depleted5" else (1 if with_settlers else mode.to_int())
 		delta = 1.0 / UPDATES_PER_SECOND
 	_simulation.set_speed(speed)
 	var ticks_per_update: float = delta * speed / SimulationCore.TICK_INTERVAL
@@ -97,7 +100,7 @@ func _initialize() -> void:
 	samples.resize(measured_updates)
 	_behavior.collect_samples = true
 	_simulation.measure_regrowth = true
-	_simulation.measure_individual_ticks = speed > 1 or mode == "settler"
+	_simulation.measure_individual_ticks = speed > 1 or with_settlers
 	var initial_decisions: int = _behavior.decisions
 	var initial_requests: int = _movement.requests
 	var initial_failed_routes: int = _movement.failed_requests
@@ -156,7 +159,7 @@ func _initialize() -> void:
 		"scheduler": "legacy" if legacy else "per_tick",
 		"npc_gather_successes": _behavior.gather_successes,
 		"npc_drink_started": _behavior.drink_started,
-		"settler_enabled": mode == "settler",
+		"settler_enabled": with_settlers,
 		"settler_sites": _behavior.action_queue.construction.sites.size(),
 		"dry": mode == "dry",
 		"npc_gather_failures": _behavior.gather_failures,
@@ -167,9 +170,16 @@ func _initialize() -> void:
 		"regrowth_sources_total": _simulation.regrowth_sources,
 		"regrowth_sources_max_batch": _simulation.max_regrowth_sources,
 	}
-	if mode == "settler":
+	if with_settlers:
 		var site = _behavior.action_queue.construction.sites.get(_behavior.settler.site_cell)
 		report["settler_completed_hut"] = site != null and site.is_complete()
+		var completed := 0
+		for hut in _behavior.action_queue.construction.sites.values():
+			var owner := _behavior.settler_for(hut.builder_id)
+			if owner != null and hut.is_complete() and _behavior.action_queue.construction.sites.get(owner.site_cell) == hut:
+				completed += 1
+		report["settler_count"] = 1 + _behavior.additional_settlers.size()
+		report["settler_completed_huts"] = completed
 	if ticks_per_update == 1.0:
 		report["tick_ms"] = _statistics(samples)
 	else:

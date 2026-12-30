@@ -18,29 +18,29 @@ var needs: NeedsInspector
 var items := Items.new()
 var card := PanelContainer.new()
 var details := VBoxContainer.new()
-var fold := Button.new()
-var title := Label.new()
+var fold: Button
+var title: Label
 var portrait := TextureRect.new()
 var guide := CheckBox.new()
-var eat := Button.new()
-var hint := Label.new()
+var eat: Button
+var hint: Label
 var bars: Array[ProgressBar] = []
 var sidebar := PanelContainer.new()
 var scroll := ScrollContainer.new()
-var heading := Label.new()
+var heading: Label
 var pages: Array[VBoxContainer] = []
 var buttons: Array[Button] = []
-var hero_text := Label.new()
+var hero_text: Label
 var grid := GridContainer.new()
-var inventory_text := Label.new()
-var use_item := Button.new()
+var inventory_text: Label
+var use_item: Button
 var selected := -1
 var category := 0
 var filters: Array[Button] = []
 var inventory_key := ""
 var branch_page := VBoxContainer.new()
 var tool_page := VBoxContainer.new()
-var material_status := Label.new()
+var material_status: Label
 var _highlight := Panel.new()
 var place_button: Button
 var suggest_button: Button

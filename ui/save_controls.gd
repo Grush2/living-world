@@ -3,10 +3,13 @@ extends CanvasLayer
 
 signal save_requested
 signal load_requested
+signal tree_visibility_changed(enabled: bool)
 
 var _status: Label
 var _confirmation: ConfirmationDialog
 const LANGUAGE_FILE := "user://language.cfg"
+const VIEW_FILE := "user://world_view.cfg"
+var reveal_actors := true
 
 
 @export var title_screen := false
@@ -98,6 +101,20 @@ func _ready() -> void:
 		get_window().mode = Window.MODE_FULLSCREEN if enabled else Window.MODE_WINDOWED
 	)
 	_settings.add_child(fullscreen)
+	var view_options := ConfigFile.new()
+	if view_options.load(VIEW_FILE) == OK:
+		reveal_actors = view_options.get_value("graphics", "reveal_actors", true) == true
+	var reveal := CheckButton.new()
+	reveal.text = "menu.reveal_actors"
+	reveal.button_pressed = reveal_actors
+	reveal.toggled.connect(func(enabled: bool) -> void:
+		reveal_actors = enabled
+		tree_visibility_changed.emit(enabled)
+		view_options.set_value("graphics", "reveal_actors", enabled)
+		if view_options.save(VIEW_FILE) != OK:
+			push_warning("Не удалось сохранить настройку прозрачности деревьев")
+	)
+	_settings.add_child(reveal)
 	var language_row := HBoxContainer.new()
 	_settings.add_child(language_row)
 	_add_language_menu(language_row)

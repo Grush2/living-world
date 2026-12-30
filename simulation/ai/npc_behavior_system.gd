@@ -23,6 +23,8 @@ const INVALID_CELL := Vector2i(-1, -1)
 
 enum Phase { EXPLORE, GATHER, EATING, RESTING, DRINKING, WORKING }
 const Settler = preload("res://simulation/ai/npc_settler.gd")
+const WorldClock = preload("res://simulation/world_clock.gd")
+const MAX_SETTLERS := 3
 
 static var _food_offsets: Array[Vector2i] = _make_food_offsets()
 
@@ -35,9 +37,12 @@ var action_queue: ActionQueueSystem
 var trace_actions: bool
 var settler: Settler
 var settler_selected: bool = false
+var additional_settlers: Dictionary[int, Settler] = {}
 
 var _rng := RandomNumberGenerator.new()
 var _time: float = 0.0
+var _night: bool = false
+var _meal_threshold: float = CharacterNeeds.HIGH_THRESHOLD
 var _decision_cursor: int = 0
 var _decision_tick: int = 0
 var _roster: Array[CharacterData] = []
@@ -99,10 +104,35 @@ func select_first_settler() -> void:
 			return
 
 
-func update(delta: float) -> void:
+func select_settlers() -> void:
+	# Сохраняем назначение и дом первого строителя из старого сохранения.
+	select_first_settler()
+	if settler.actor_id == -1 or additional_settlers.size() >= MAX_SETTLERS - 1:
+		return
+	for actor: CharacterData in character_registry.get_all_characters():
+		if _can_control_npc(actor) and settler_for(actor.id) == null:
+			var worker := Settler.new(action_queue)
+			worker.actor_id = actor.id
+			additional_settlers[actor.id] = worker
+			if additional_settlers.size() >= MAX_SETTLERS - 1:
+				break
+
+
+func settler_for(actor_id: int) -> Settler:
+	if actor_id == settler.actor_id and actor_id != -1:
+		return settler
+	return additional_settlers.get(actor_id)
+
+
+func update(delta: float, tick: int = -1) -> void:
 	if not is_finite(delta) or delta <= 0.0:
 		return
 	_time += delta
+	if tick < 0:
+		tick = roundi(_time / SimulationCore.TICK_INTERVAL)
+	_night = WorldClock.phase(tick) == WorldClock.Phase.NIGHT
+	_meal_threshold = NpcUtilityAI.HUNGER_THRESHOLD if WorldClock.meal_time(tick) else CharacterNeeds.HIGH_THRESHOLD
+	action_queue.night_rest = _night
 	_update_active_jobs(delta)
 	_schedule_decisions()
 
@@ -150,7 +180,10 @@ func _decide(character: CharacterData) -> void:
 	var can_search: bool = _time + 0.000001 >= _food_retry_at.get(character.id, 0.0)
 	if can_search:
 		_gather_errors.erase(character.id)
-	var explore_cell: Vector2i = _find_explore_cell(character.position)
+	if _night and not _urgent_at_night(character):
+		_rest(character)
+		return
+	var explore_cell: Vector2i = INVALID_CELL if _night else _find_explore_cell(character.position)
 	var curiosity: float = character.personality.get_value(CharacterPersonality.Trait.CURIOSITY)
 	var shore: Vector2i = INVALID_CELL
 	if (action_queue.drinking != null
@@ -158,12 +191,12 @@ func _decide(character: CharacterData) -> void:
 		and character.needs.get_deficit(CharacterNeeds.Need.HYDRATION) >= NpcUtilityAI.THIRST_THRESHOLD):
 		shore = action_queue.drinking.nearest_shore(character.position)
 	var can_forage := food > 0.0 or can_search
-	var can_stock := can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
+	var can_stock := not _night and can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
 	var action: int
 	# В одном решении каждый недоступный способ проверяем не более одного раза.
 	while true:
 		action = NpcUtilityAI.choose_action(character.needs, curiosity, explore_cell != INVALID_CELL,
-			can_forage, can_stock, shore != INVALID_CELL)
+			can_forage, can_stock, shore != INVALID_CELL, _meal_threshold)
 		if action == NpcUtilityAI.Action.FORAGE:
 			if hungry and food > 0.0:
 				_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
@@ -189,10 +222,7 @@ func _decide(character: CharacterData) -> void:
 
 	match action:
 		NpcUtilityAI.Action.REST:
-			if settler.try_hut_rest(character, _time):
-				_jobs[character.id] = ActiveJob.new(character, Phase.WORKING)
-			else:
-				_start_recovery(character, Phase.RESTING, CharacterAction.ActionType.REST)
+			_rest(character)
 		NpcUtilityAI.Action.EXPLORE:
 			if _try_settler_work(character):
 				return
@@ -200,18 +230,33 @@ func _decide(character: CharacterData) -> void:
 				_jobs[character.id] = ActiveJob.new(character, Phase.EXPLORE)
 				_log(character, "Исследование")
 		_:
-			if not _try_settler_work(character):
+			if _night:
+				_rest(character)
+			elif not _try_settler_work(character):
 				character.activity = CharacterData.Activity.IDLE
 
 
+func _urgent_at_night(character: CharacterData) -> bool:
+	return character.needs.is_critical(CharacterNeeds.Need.SATIETY) or character.needs.is_critical(CharacterNeeds.Need.HYDRATION)
+
+
+func _rest(character: CharacterData) -> void:
+	var worker := settler_for(character.id)
+	if worker != null and worker.try_hut_rest(character, _time):
+		_jobs[character.id] = ActiveJob.new(character, Phase.WORKING)
+	else:
+		_start_recovery(character, Phase.RESTING, CharacterAction.ActionType.REST)
+
+
 func _try_settler_work(character: CharacterData) -> bool:
-	if (character.id != settler.actor_id or character.needs.is_critical(CharacterNeeds.Need.SATIETY)
+	var worker := settler_for(character.id)
+	if (worker == null or character.needs.is_critical(CharacterNeeds.Need.SATIETY)
 		or character.needs.is_critical(CharacterNeeds.Need.HYDRATION)):
 		return false
-	if not settler.try_work(character, _time, _food_offsets):
+	if not worker.try_work(character, _time, _food_offsets):
 		return false
 	_jobs[character.id] = ActiveJob.new(character, Phase.WORKING)
-	_log(character, settler.reason)
+	_log(character, worker.reason)
 	return true
 
 
@@ -281,8 +326,10 @@ func _on_action_failed(character_id: int, reason: String) -> void:
 		_water_retry_at[character_id] = _time + WATER_RETRY_DELAY
 		_log(job.character, reason)
 	elif job != null and job.phase == Phase.WORKING:
-		settler.reason = reason
-		settler.retry_at = _time + Settler.RETRY_DELAY
+		var worker := settler_for(character_id)
+		if worker != null:
+			worker.reason = reason
+			worker.retry_at = _time + Settler.RETRY_DELAY
 
 
 func _on_gather_finished(character_id: int, reason: String) -> void:
@@ -363,12 +410,13 @@ func get_activity_text(character_id: int) -> String:
 		return "Нет данных"
 	if not character.is_alive:
 		return "Мёртв"
-	if character_id == settler.actor_id and not settler.reason.is_empty():
+	var worker := settler_for(character_id)
+	if worker != null and not worker.reason.is_empty():
 		var work: ActiveJob = _jobs.get(character_id)
 		if work != null and work.phase == Phase.WORKING and action_queue.get_action_count(character_id) > 0:
-			return settler.reason
-		if _time < settler.retry_at:
-			return settler.reason
+			return worker.reason
+		if _time < worker.retry_at:
+			return worker.reason
 	var job: ActiveJob = _jobs.get(character_id)
 	if job != null:
 		match job.phase:
@@ -423,7 +471,7 @@ func _position_to_cell(position: Vector2) -> Vector2i:
 
 
 func _is_hungry(character: CharacterData) -> bool:
-	return character.needs.get_deficit(CharacterNeeds.Need.SATIETY) >= NpcUtilityAI.HUNGER_THRESHOLD
+	return character.needs.get_deficit(CharacterNeeds.Need.SATIETY) >= _meal_threshold
 
 
 func _log(character: CharacterData, message: String) -> void:

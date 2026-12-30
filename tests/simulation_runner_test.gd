@@ -356,6 +356,6 @@ class TracedNeeds extends NeedsSystem:
 class TracedBehavior extends NpcBehaviorSystem:
 	var trace: Array[String]
 
-	func update(delta: float) -> void:
+	func update(delta: float, tick: int = -1) -> void:
 		trace.append("ai")
-		super.update(delta)
+		super.update(delta, tick)

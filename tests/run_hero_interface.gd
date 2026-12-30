@@ -151,7 +151,17 @@ func _run() -> void:
 	root.push_input(motion, true)
 	await _capture("07_ghost")
 	_check(controls.placing_hut and controls._show_ghost and controls.recommended.is_empty(), "Свободная разметка")
-	var invalid := Vector2(420, 345)
+	var invalid := Vector2.ZERO
+	for y in range(game.world.height):
+		for x in range(game.world.width):
+			if game.world.is_water(x, y):
+				var screen := controls.get_global_transform_with_canvas() * GatherSystem.cell_center(Vector2i(x, y))
+				if Rect2(360, 260, 640, 310).has_point(screen):
+					invalid = screen
+					break
+		if invalid != Vector2.ZERO:
+			break
+	_check(invalid != Vector2.ZERO, "Вода в игровой области")
 	motion.position = invalid
 	root.push_input(motion, true)
 	await _capture("07_water")

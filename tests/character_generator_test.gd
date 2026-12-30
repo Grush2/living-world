@@ -202,6 +202,15 @@ func run() -> bool:
 	var positions_valid: bool = true
 
 	var finder := SpawnLocationFinder.new()
+	_check(finder.find_spawn_location(test_world, test_resources, 8).distance_to(Vector2i(8, 8)) <= 1.5,
+		"При равных условиях группа появляется у центра")
+	for kind in [ResourceData.ResourceType.WOOD, ResourceData.ResourceType.STONE, ResourceData.ResourceType.WILD_FOOD]:
+		test_resources.set_initial_amount(4, 8, kind, 50.0)
+	var camp := finder.find_spawn_location(test_world, test_resources, 8)
+	_check(Vector2i(4, 8) in finder.get_spawn_cells(test_world, camp, 8),
+		"Доступные ветки, камень и пища важнее пустого центра")
+	_check(camp == finder.find_spawn_location(test_world, test_resources, 8),
+		"Старт воспроизводим при той же карте")
 
 	for character in group:
 

@@ -1,6 +1,8 @@
 class_name NpcBehaviorSystemTest
 extends RefCounted
 
+const WorldClock = preload("res://simulation/world_clock.gd")
+
 var passed: int = 0
 var failed: int = 0
 
@@ -21,6 +23,8 @@ func run() -> bool:
 	_test_scheduler_and_time()
 	_test_meal_in_needs_inspector()
 	_test_meal_on_needs_update_tick()
+	_test_two_days()
+	_test_night_fallback()
 
 	print("")
 	print("Пройдено: ", passed)
@@ -214,7 +218,9 @@ func _test_behavior_system() -> void:
 
 	var hero_position: Vector2 = hero.position
 
-	hungry_npc.needs.set_value(satiety, 10.0)
+	# После первой порции NPC всё ещё хочет есть вне расписания.
+	const LOW_SATIETY := 5.0
+	hungry_npc.needs.set_value(satiety, LOW_SATIETY)
 	hungry_npc.needs.set_value(energy, 100.0)
 
 	tired_npc.needs.set_value(satiety, 100.0)
@@ -268,7 +274,7 @@ func _test_behavior_system() -> void:
 	_check(
 		resources.get_amount(food_cell.x, food_cell.y, NpcBehaviorSystem.FOOD) == 2.0
 		and hungry_npc.inventory.is_empty()
-		and _close(hungry_npc.needs.get_value(satiety), 10.0),
+		and _close(hungry_npc.needs.get_value(satiety), LOW_SATIETY),
 		"Сбор выдерживает длительность действия"
 	)
 
@@ -285,7 +291,7 @@ func _test_behavior_system() -> void:
 	_check(
 		gathered and hungry_npc.inventory.is_empty()
 		and resources.get_amount(food_cell.x, food_cell.y, NpcBehaviorSystem.FOOD) == 1.0
-		and _close(hungry_npc.needs.get_value(satiety), 10.0 + NpcBehaviorSystem.FOOD_SATIETY),
+		and _close(hungry_npc.needs.get_value(satiety), LOW_SATIETY + NpcBehaviorSystem.FOOD_SATIETY),
 		"Потребление реального ресурса из инвентаря"
 	)
 
@@ -574,6 +580,51 @@ func _test_meal_on_needs_update_tick() -> void:
 		"На общем тике расход потребности и восстановление от еды применяются вместе")
 
 
+func _test_two_days() -> void:
+	var game := FoodFixture.new(1, true)
+	var actor := game.npcs[0]
+	actor.needs.set_value(CharacterNeeds.Need.SATIETY, 80.0)
+	actor.needs.set_value(CharacterNeeds.Need.HYDRATION, 100.0)
+	actor.inventory.add(NpcBehaviorSystem.FOOD, 8.0)
+	var meals: Array[String] = []
+	var drinks: int = 0
+	var sleep_ticks: int = 0
+	var woke: int = 0
+	var all_meals_on_time := true
+	for tick in range(1, 2 * WorldClock.TICKS_PER_DAY + 1):
+		var before := actor.activity
+		game.step()
+		if actor.activity != before:
+			if actor.activity == CharacterData.Activity.EATING:
+				meals.append(WorldClock.formatted_time(tick))
+				all_meals_on_time = all_meals_on_time and WorldClock.meal_time(tick)
+			if actor.activity == CharacterData.Activity.DRINKING:
+				drinks += 1
+		if WorldClock.phase(tick) == WorldClock.Phase.NIGHT and actor.activity == CharacterData.Activity.SLEEPING:
+			sleep_ticks += 1
+		if tick % 14400 == 14100 and actor.activity != CharacterData.Activity.SLEEPING:
+			woke += 1
+	print("TIME-002 48h: meals ", meals, ", drinks ", drinks, ", night sleep ticks ", sleep_ticks)
+	_check(meals.size() == 4 and all_meals_on_time and drinks >= 4,
+		"Два дня с доступными запасами: два окна еды в сутки, питьё по потребности")
+	_check(sleep_ticks >= 9400 and woke == 2 and game.hero.activity == CharacterData.Activity.IDLE,
+		"Две ночи вне шалаша, пробуждение и отсутствие навязанного распорядка героя")
+
+
+func _test_night_fallback() -> void:
+	var game := FoodFixture.new()
+	game.runner._clock.current_tick = 9000
+	var actor := game.npcs[0]
+	actor.needs.set_value(CharacterNeeds.Need.HYDRATION, 5.0)
+	game.step(15)
+	_check(actor.activity == CharacterData.Activity.SLEEPING and actor.inventory.is_empty(),
+		"Без жилья, доступной еды и воды NPC может переночевать снаружи")
+	actor.inventory.add(NpcBehaviorSystem.FOOD, 1.0)
+	game.step(40)
+	_check(actor.inventory.is_empty() and actor.needs.get_value(CharacterNeeds.Need.SATIETY) > 40.0,
+		"Критический голод прерывает ночной сон при появлении пищи")
+
+
 class FoodFixture:
 	var world := WorldData.new(12, 12, 42)
 	var resources := ResourceData.new(12, 12)
@@ -589,10 +640,12 @@ class FoodFixture:
 	var runner: SimulationRunner
 	var needs_system: NeedsSystem
 
-	func _init(count: int = 1) -> void:
+	func _init(count: int = 1, fresh_water: bool = false) -> void:
 		world.terrain.fill(WorldData.Terrain.PLAINS)
 		for y in range(world.height):
 			world.terrain[world.get_index(4, y)] = WorldData.Terrain.DEEP_WATER
+		if fresh_water:
+			world.water_types[world.get_index(4, 4)] = WorldData.WaterType.FRESH
 		hero = registry.create_character()
 		hero.position = GatherSystem.cell_center(Vector2i(10, 4))
 		player = players.create_player()

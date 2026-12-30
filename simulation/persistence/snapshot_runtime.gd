@@ -106,6 +106,12 @@ func capture(game: SavedSimulation) -> Dictionary:
 	var errors: Dictionary = {}
 	for id in npc._gather_errors:
 		errors[str(id)] = npc._gather_errors[id]
+	var additional: Array[Dictionary] = []
+	for worker: NpcBehaviorSystem.Settler in npc.additional_settlers.values():
+		additional.append({
+			"actor": str(worker.actor_id), "retry": worker.retry_at, "reason": worker.reason,
+			"site": null if worker.site_cell == ConstructionSystem.NO_SITE else cell_pair(worker.site_cell),
+		})
 
 	return {
 		"clock": {"tick": str(clock.current_tick), "accumulator": clock._accumulator,
@@ -117,7 +123,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"water_retry": water_retry, "errors": errors,
 			"settler_selected": npc.settler_selected, "settler_actor": str(npc.settler.actor_id),
 			"settler_site": null if npc.settler.site_cell == ConstructionSystem.NO_SITE else cell_pair(npc.settler.site_cell),
-			"settler_retry": npc.settler.retry_at, "settler_reason": npc.settler.reason},
+			"settler_retry": npc.settler.retry_at, "settler_reason": npc.settler.reason,
+			"additional_settlers": additional},
 	}
 
 
@@ -390,6 +397,19 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 		if npc.settler.actor_id != -1 and (not npc.settler_selected or not game.registry.has_character(npc.settler.actor_id)):
 			reject("npc.settler_actor: персонаж не найден")
 			return
+	if _version >= 21:
+		for entry in items(raw.get("additional_settlers"), "npc.additional_settlers", NpcBehaviorSystem.MAX_SETTLERS - 1):
+			var data := object(entry, "npc.settler")
+			var worker := NpcBehaviorSystem.Settler.new(game.commands.action_queue)
+			worker.actor_id = _actor(data.get("actor"), game, false)
+			if npc.settler.actor_id == -1 or npc.settler_for(worker.actor_id) != null:
+				reject("npc.settler: повтор или нет первого строителя")
+				return
+			worker.retry_at = number(data.get("retry"), "npc.settler.retry", 0.0)
+			worker.reason = string(data.get("reason"), "npc.settler.reason")
+			if data.get("site") != null:
+				worker.site_cell = cell(data.get("site"), "npc.settler.site", game.world)
+			npc.additional_settlers[worker.actor_id] = worker
 	for entry in items(raw.get("jobs"), "npc.jobs", count):
 		var record: Dictionary = object(entry, "npc.job")
 		var id: int = _actor(record.get("actor"), game)
@@ -425,7 +445,7 @@ func _restore_npc(game: SavedSimulation, value: Variant) -> void:
 				or pending.recovery_action.action_type != kind):
 				reject("npc.job: потеряно действие питания или отдыха")
 		elif phase == NpcBehaviorSystem.Phase.WORKING:
-			if id != npc.settler.actor_id or (pending != null and (
+			if npc.settler_for(id) == null or (pending != null and (
 				pending.autonomous_recovery or pending.policy_recovery or pending.policy_stock_target != 0
 				or not pending.actions.is_empty() or pending.transfer != null
 				or (pending.gather_action != null and pending.gather_action.resource_type != ResourceData.ResourceType.WOOD)

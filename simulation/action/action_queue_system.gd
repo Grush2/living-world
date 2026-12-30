@@ -25,6 +25,7 @@ signal transfer_finished(character_id: int, recipient_id: int)
 var movement_system: MovementSystem
 var item_system: ItemSystem
 var policy_players: PlayerManager
+var night_rest: bool = false
 var construction: ConstructionSystem
 var gathering: GatherSystem
 var drinking: DrinkSystem
@@ -648,7 +649,13 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 		error = _advance_drink(pending.character, action, delta)
 	else:
 		var rate := ConstructionSystem.HUT_REST_RATE if pending.hut_rest_cell != ConstructionSystem.NO_SITE else RecoveryActionSystem.REST_RECOVERY_RATE
-		error = RecoveryActionSystem.advance(pending.character, action, delta, rate)
+		# Ночью сохраняем бронь шалаша или место сна до утра, даже при полной
+		# бодрости. Распорядок не продлевает команды игрока и его автодействия.
+		var sleep_until_morning := (night_rest and action.action_type == CharacterAction.ActionType.REST
+			and policy_players != null and policy_players.get_character_owner(character_id) == -1
+			and not pending.character.needs.is_critical(CharacterNeeds.Need.SATIETY)
+			and not pending.character.needs.is_critical(CharacterNeeds.Need.HYDRATION))
+		error = RecoveryActionSystem.advance(pending.character, action, delta, rate, sleep_until_morning)
 	if error.is_empty() and action.phase != CharacterAction.Phase.COMPLETED:
 		return false
 	if error.is_empty() and not pending.autonomous_recovery and _needs_another_recovery_cycle(pending.character, action):
@@ -813,6 +820,24 @@ func get_gather_text(character_id: int) -> String:
 		if waiting.action_type == CharacterAction.ActionType.GATHER:
 			return "Сбор в очереди · ожидание"
 	return ""
+
+
+# Presentation reads the actual action without parsing localized labels.
+func current_work(character_id: int) -> StringName:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null:
+		return &"idle"
+	if pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE:
+		return &"craft"
+	var action := pending.recovery_action
+	if action != null and action.phase != CharacterAction.Phase.TRAVEL:
+		match action.action_type:
+			CharacterAction.ActionType.DRINK: return &"drink"
+			CharacterAction.ActionType.EAT: return &"eat"
+			CharacterAction.ActionType.REST: return &"rest"
+	if pending.gather_action != null and pending.gather_action.phase == CharacterAction.Phase.GATHER:
+		return &"gather"
+	return &"idle"
 
 
 func get_activity_text(character_id: int) -> String:

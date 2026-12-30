@@ -12,7 +12,7 @@ enum Action {
 const ACTION_COUNT: int = 5
 const THIRST_THRESHOLD: float = 25.0
 const HUNGER_THRESHOLD: float = 20.0
-const REST_THRESHOLD: float = 25.0
+const REST_THRESHOLD: float = 60.0
 const RESERVE_SCORE: float = 19.0
 
 const ACTION_NAMES: Array[String] = [
@@ -31,7 +31,8 @@ static func evaluate(
 	can_explore: bool,
 	can_forage: bool,
 	can_stock: bool = false,
-	can_drink: bool = false
+	can_drink: bool = false,
+	hunger_threshold: float = HUNGER_THRESHOLD
 ) -> PackedFloat64Array:
 	var scores := PackedFloat64Array()
 
@@ -67,11 +68,11 @@ static func evaluate(
 
 	# Поиск еды возможен, только когда
 	# обнаружен доступный источник пищи.
-	if can_forage and hunger >= HUNGER_THRESHOLD:
+	if can_forage and hunger >= hunger_threshold:
 		scores[Action.FORAGE] = (
 			10.0 + hunger * 1.1
 		)
-	elif can_stock and hunger < HUNGER_THRESHOLD and fatigue < REST_THRESHOLD:
+	elif can_stock and hunger < hunger_threshold and fatigue < REST_THRESHOLD:
 		scores[Action.FORAGE] = RESERVE_SCORE
 
 	if can_drink:
@@ -88,7 +89,8 @@ static func choose_action(
 	can_explore: bool,
 	can_forage: bool,
 	can_stock: bool = false,
-	can_drink: bool = false
+	can_drink: bool = false,
+	hunger_threshold: float = HUNGER_THRESHOLD
 ) -> int:
 	var scores: PackedFloat64Array = evaluate(
 		needs,
@@ -96,7 +98,8 @@ static func choose_action(
 		can_explore,
 		can_forage,
 		can_stock,
-		can_drink
+		can_drink,
+		hunger_threshold
 	)
 
 	var best_action: int = Action.IDLE

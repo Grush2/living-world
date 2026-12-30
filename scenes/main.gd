@@ -2,6 +2,7 @@ extends Node2D
 
 const PreviewViewport = preload("res://presentation/characters/early_character_preview.gd")
 const ConstructionView = preload("res://presentation/world/construction_view.gd")
+const WorldClock = preload("res://simulation/world_clock.gd")
 const DEFAULT_PREVIEW_GLB := "G:/GameDev/Assets/Characters/ART-PIPE-004.5/godot/Bfitted.glb"
 const SHORT_HAIR_GLB := "G:/GameDev/Assets/Characters/MPFB-003.5/godot/Bcrop.glb"
 
@@ -60,10 +61,17 @@ func _load_early_variant(path: String, library: AnimationLibrary) -> PreviewView
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or event.physical_keycode != KEY_F7:
+	if not event is InputEventKey or not event.pressed or event.echo or event.physical_keycode not in [KEY_F6, KEY_F7]:
+		return
+	if is_instance_valid(character_renderer) and event.physical_keycode == KEY_F6:
+		character_renderer.illustrated = not character_renderer.illustrated
+		character_renderer.show_early_preview = not character_renderer.illustrated and is_instance_valid(character_renderer.early_preview)
+		character_renderer.queue_redraw()
+		get_viewport().set_input_as_handled()
 		return
 	if not is_instance_valid(character_renderer) or not is_instance_valid(character_renderer.early_preview):
 		return
+	character_renderer.illustrated = false
 	character_renderer.show_early_preview = not character_renderer.show_early_preview
 	character_renderer.queue_redraw()
 	get_viewport().set_input_as_handled()
@@ -154,11 +162,13 @@ func _ready() -> void:
 		world, resources, character_registry, player_manager, movement_system,
 		command_processor.action_queue, world.world_seed, OS.is_debug_build()
 	)
-	npc_behavior_system.select_first_settler()
+	npc_behavior_system.select_settlers()
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
 	_attach_game_view()
 	save_controls = SaveControls.new()
 	add_child(save_controls)
+	save_controls.tree_visibility_changed.connect(_set_tree_visibility)
+	_set_tree_visibility(save_controls.reveal_actors)
 	save_controls.save_requested.connect(_save_game, CONNECT_DEFERRED)
 	save_controls.load_requested.connect(_load_game, CONNECT_DEFERRED)
 	_create_developer_tools()
@@ -423,6 +433,9 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true, true)
 	nature.setup(world, resources)
 	character_renderer.set_nature(nature)
+	if is_instance_valid(save_controls):
+		_set_tree_visibility(save_controls.reveal_actors)
+	world_renderer.modulate = CharacterRenderer.NatureSprites.daylight(WorldClock.hour(simulation.get_current_tick()))
 
 	character_renderer.set_player_character(local_player.controlled_character_id)
 	_create_player_interface()
@@ -554,6 +567,7 @@ func _load_game() -> void:
 
 	var was_playing := player_controller.follow_controls
 	var was_collapsed := hero_interface.collapsed
+	var illustrated := character_renderer.illustrated
 	for node: Node in [hero_interface, needs_inspector, character_inspector, resource_inspector,
 		player_hud, camera_controller, time_controls, world_renderer]:
 		node.free()
@@ -567,10 +581,13 @@ func _load_game() -> void:
 	command_processor = game.commands
 	needs_system = game.needs
 	npc_behavior_system = game.behavior
-	npc_behavior_system.select_first_settler()
+	npc_behavior_system.select_settlers()
 	npc_behavior_system.trace_actions = OS.is_debug_build()
 	simulation = game.runner
 	_attach_game_view(game.tutorial_flags)
+	if illustrated:
+		character_renderer.illustrated = true
+		character_renderer.show_early_preview = false
 	hero_interface.set_collapsed(was_collapsed)
 	if was_playing:
 		camera_controller.toggle_follow()
@@ -600,6 +617,11 @@ func _print_resource_statistics() -> void:
 
 
 # Обновление симуляции.
+func _set_tree_visibility(enabled: bool) -> void:
+	character_renderer.nature.reveal_actors = enabled
+	character_renderer.queue_redraw()
+
+
 func _process(delta: float) -> void:
 	if simulation != null:
 		simulation.update(delta)
@@ -610,6 +632,7 @@ func _process(delta: float) -> void:
 
 
 func _on_tick_completed(tick: int) -> void:
+	world_renderer.modulate = CharacterRenderer.NatureSprites.daylight(WorldClock.hour(tick))
 	character_renderer.sample_simulation_positions()
 	if tick % 10 == 0:
 		character_renderer.queue_redraw()

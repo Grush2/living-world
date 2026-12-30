@@ -46,7 +46,8 @@ static func start(character: CharacterData, action: CharacterAction) -> void:
 			character.activity = CharacterData.Activity.SLEEPING
 
 
-static func advance(character: CharacterData, action: CharacterAction, delta: float, rest_rate: float = REST_RECOVERY_RATE) -> String:
+static func advance(character: CharacterData, action: CharacterAction, delta: float,
+	rest_rate: float = REST_RECOVERY_RATE, sleep_until_morning: bool = false) -> String:
 	if action.action_type == CharacterAction.ActionType.DRINK:
 		action.remaining -= delta
 		if action.remaining > 0.000001:
@@ -73,6 +74,10 @@ static func advance(character: CharacterData, action: CharacterAction, delta: fl
 		var recovery_time: float = minf(seconds, action.remaining)
 		character.needs.satisfy(CharacterNeeds.Need.ENERGY, recovery_time * rest_rate)
 		action.remaining -= recovery_time
+		if sleep_until_morning:
+			if action.remaining <= 0.0:
+				action.remaining = REST_DURATION
+			return ""
 		if action.remaining > 0.0 and character.needs.get_value(CharacterNeeds.Need.ENERGY) < 100.0:
 			return ""
 	action.phase = CharacterAction.Phase.COMPLETED

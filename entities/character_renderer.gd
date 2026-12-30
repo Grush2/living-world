@@ -20,6 +20,54 @@ var early_preview: PreviewViewport
 var early_appearances: Array[PreviewViewport] = []
 var _early_colors := PreviewColors.new()
 var show_early_preview: bool = false
+var illustrated: bool = false
+var _strides: Dictionary[int, float] = {}
+var _left: Dictionary[int, bool] = {}
+var _work: Dictionary[int, StringName] = {}
+var _elapsed: Dictionary[int, float] = {}
+const SHEETS := [
+	preload("res://assets/characters/first_night/man.png"),
+	preload("res://assets/characters/first_night/man2.png"),
+	preload("res://assets/characters/first_night/woman.png"),
+	preload("res://assets/characters/first_night/woman2.png")
+]
+const SEQUENCES := {
+	&"idle": [0], &"walk": [1, 2, 3, 4, 5, 3], &"gather": [6, 7, 8, 7],
+	&"craft": [9, 10, 11, 10], &"eat": [12, 13], &"drink": [14, 15], &"rest": [16, 17]
+}
+
+func _update_illustrations(seconds: float) -> void:
+	for actor in _visible_actors:
+		var id := actor.id
+		var step := visual_segment(id)
+		var work: StringName = &"walk" if step != Vector2.ZERO else action_queue.current_work(id)
+		if _work.get(id, &"") != work:
+			_work[id] = work
+			_elapsed[id] = 0.0
+			queue_redraw()
+		if seconds > 0.0 and work != &"idle":
+			_elapsed[id] += seconds
+			queue_redraw()
+
+
+func _draw_illustration(actor: CharacterData) -> void:
+	var id := actor.id
+	var work: StringName = _work.get(id, &"idle")
+	var sequence: Array = SEQUENCES[work]
+	var height := human_visual.height() * 1.4
+	var phase: float = _elapsed.get(id, 0.0) * (0.5 if work == &"rest" else 3.0)
+	if work == &"walk":
+		var distance: float = _strides.get(id, 0.0) - visual_segment(id).length() * (1.0 - _visual_fraction)
+		phase = distance * sequence.size() / (height * 0.82)
+	var frame: int = sequence[posmod(floori(phase), sequence.size())]
+	var source := Rect2((frame % 6) * 160, floori(frame / 6.0) * 192, 160, 192)
+	var size := source.size * height / 180.0
+	var rect := Rect2(visual_position(actor) - Vector2(size.x * 0.5, height * 186.0 / 180.0), size)
+	if _left.get(id, false):
+		rect.size.x *= -1.0
+	var variant := 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (hash(str(id)) & 1)
+	draw_texture_rect_region(SHEETS[variant], rect, source, Color(1, 1, 1, _sprite_opacity))
+
 var use_playtest_mouse_controls: bool = false
 var _visible_actors: Array[CharacterData] = []
 var _actor_previews: Dictionary[int, PreviewViewport] = {}
@@ -50,7 +98,12 @@ func sample_simulation_positions() -> void:
 			inside_huts[character.id] = true
 		var before: Vector2 = _previous_positions.get(character.id, character.position)
 		if before != character.position:
-			_visual_segments[character.id] = character.position - before
+			var step := character.position - before
+			_visual_segments[character.id] = step
+			if illustrated:
+				_strides[character.id] = fposmod(_strides.get(character.id, 0.0) + step.length(), human_visual.height() * 1.4 * 0.82)
+				if absf(step.x) > 0.001:
+					_left[character.id] = step.x < 0.0
 		_previous_positions[character.id] = character.position
 	if had_motion or not _visual_segments.is_empty() or inside_huts != _inside_huts:
 		queue_redraw()
@@ -72,6 +125,8 @@ func visual_position(character: CharacterData) -> Vector2:
 
 
 func update_early_actors(movement: MovementSystem, simulation_speed: float, delta: float) -> void:
+	if illustrated and action_queue != null:
+		_update_illustrations(simulation_speed * delta)
 	if not is_instance_valid(early_preview):
 		return
 	var active: Dictionary[int, bool] = {}
@@ -209,6 +264,10 @@ func _draw() -> void:
 
 func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline_width: float, view: Rect2) -> void:
 	var selection_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
+	nature.clear_actor_positions()
+	if nature.reveal_actors and _sprite_opacity > 0.0:
+		for actor in characters:
+			nature.mark_actor(visual_position(actor), human_visual.height() if human_visual != null else 32.0)
 	var trees: Array[Vector2] = nature.visible_trees(view, get_screen_scale())
 	visible_tree_count = trees.size()
 	var shadows_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
@@ -249,7 +308,9 @@ func _draw_character(character: CharacterData, radius: float, outline_width: flo
 		if selection_color.a > 0.0:
 			human_visual.draw_selection(self, visual_position(character), Color(selection_color, _sprite_opacity * 0.9))
 		var preview: PreviewViewport = _actor_previews.get(character.id)
-		if show_early_preview and is_instance_valid(preview):
+		if illustrated:
+			_draw_illustration(character)
+		elif show_early_preview and is_instance_valid(preview):
 			var height: float = human_visual.height() * 1.4
 			var bounds := preview.map_bounds(visual_position(character), height)
 			draw_texture_rect(preview.get_texture(), bounds, false, Color(1, 1, 1, _sprite_opacity))
