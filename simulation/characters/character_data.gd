@@ -161,7 +161,21 @@ func die() -> void:
 	activity = Activity.DEAD
 
 
-# Получение уровня навыка
+# Начисление практики только за завершённую работу.
+func practice(skill_id: StringName, amount: float = 1.0) -> void:
+	if not is_finite(amount) or amount <= 0.0:
+		return
+	# Округление практики до двоичной доли предотвращает дрейф при сохранении в JSON.
+	var gain := amount / (1.0 + get_skill(skill_id) / 10.0)
+	improve_skill(skill_id, maxf(1.0, roundf(gain * 1024.0)) / 1024.0)
+
+
+func work_ticks(skill_id: StringName, base_ticks: int) -> int:
+	# Уровень 10 даёт +60% к скорости, 30 — +100%, предел +150%.
+	var level := floorf(maxf(0.0, get_skill(skill_id)))
+	return ceili(base_ticks / (1.0 + 1.5 * level / (15.0 + level)))
+
+
 func get_skill(skill_id: StringName) -> float:
 
 	return float(skills.get(skill_id, 0.0))

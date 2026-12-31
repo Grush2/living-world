@@ -269,7 +269,7 @@ func _show_character(character: CharacterData) -> void:
 			ResourceData.RESOURCE_NAMES[character.last_gather_resource].to_lower()
 		])
 	else:
-		lines.append("1 ед. добычи даёт 1 ед. практики")
+		lines.append("Опыт за сбор зависит от навыка")
 	lines.append("")
 	lines.append("ИНФОРМАЦИЯ О ПЕРСОНАЖЕ")
 	lines.append("")
@@ -300,15 +300,15 @@ func _show_character(character: CharacterData) -> void:
 
 	lines.append("Действие: " + get_activity_text(character))
 
-	lines.append("Здоровье: " + str(character.health))
+	lines.append("Здоровье: " + str(roundi(character.health)))
 
 	lines.append(
-		"Психическое здоровье: " + str(character.mental_health)
+		"Психическое здоровье: " + str(roundi(character.mental_health))
 	)
 
-	lines.append("Настроение: " + str(character.mood))
+	lines.append("Настроение: " + str(roundi(character.mood)))
 
-	lines.append("Позиция: " + str(character.position))
+	lines.append("Позиция: " + str(Vector2i(character.position.round())))
 
 	lines.append("")
 	lines.append("=== ХАРАКТЕРИСТИКИ ===")
@@ -325,7 +325,7 @@ func _show_character(character: CharacterData) -> void:
 		)
 
 		lines.append(
-			attribute_name + ": " + str(attribute_value)
+			attribute_name + ": " + str(roundi(attribute_value))
 		)
 
 	lines.append("")
@@ -360,9 +360,9 @@ func _show_character(character: CharacterData) -> void:
 			trait_id
 		)
 
-		var value_text: String = "%.1f" % trait_value
+		var value_text: String = str(roundi(trait_value))
 
-		if trait_value > 0.0:
+		if roundi(trait_value) > 0:
 			value_text = "+" + value_text
 
 		var value_color: Color = _get_trait_color(trait_value)
@@ -393,7 +393,7 @@ func _show_character(character: CharacterData) -> void:
 			lines.append(
 				str(knowledge_id)
 				+ ": "
-				+ str(character.get_knowledge(knowledge_id))
+				+ str(floori(character.get_knowledge(knowledge_id)))
 			)
 
 	_label.add_text("\n".join(lines))
@@ -402,8 +402,7 @@ func _show_character(character: CharacterData) -> void:
 
 
 func _amount_text(value: float) -> String:
-	var amount := String.num_scientific(value) if value > 0.0 and value < 0.000001 else str(value)
-	return amount.trim_suffix(".0").replace(".", ",")
+	return PlayerController.quantity(value)
 
 
 func _show_inventory(inventory: InventoryData) -> void:

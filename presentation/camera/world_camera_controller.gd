@@ -2,7 +2,7 @@ class_name WorldCameraController
 extends Node
 
 const ZOOM_STEP: float = 1.2
-const MAX_SCALE: float = 3.0
+const MAX_SCALE: float = 5.0
 const PAN_SPEED: float = 500.0
 const FOCUS_SCALE: float = 1.0
 

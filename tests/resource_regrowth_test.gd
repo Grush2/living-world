@@ -55,18 +55,18 @@ func _test_order() -> void:
 	var cell := Vector2i.ZERO
 	first.position = GatherSystem.cell_center(cell)
 	second.position = first.position
-	game.resources.set_initial_amount(cell.x, cell.y, WOOD, 0.5)
+	game.resources.set_initial_amount(cell.x, cell.y, WOOD, 1.5)
 	_step(game, 9)
 	for person: CharacterData in [first, second]:
 		game.runner.enqueue_command(GatherCommand.new(game.players.get_character_owner(person.id), person.id, cell, WOOD))
-	_step(game, 20)
+	_step(game, GatherSystem.CYCLE_TICKS)
 	# Обе очереди уже работают, но результат ещё не зачислен.
 	game.resources.extract(cell.x, cell.y, WOOD, 0.5)
 	_step(game, 1)
 	var received: float = first.inventory.get_amount(WOOD) + second.inventory.get_amount(WOOD)
-	_check(received > 0.0 and received == game.resources.regrowth_totals[WOOD]
-		and game.resources.get_amount(cell.x, cell.y, WOOD) == 0.0,
-		"На тике 30 восстановление предшествует сбору, два персонажа делят один доступный запас")
+	_check(received == 1.0 and game.resources.regrowth_totals[WOOD] > 0.0
+		and game.resources.get_amount(cell.x, cell.y, WOOD) == game.resources.regrowth_totals[WOOD],
+		"На тике 50 восстановление предшествует сбору, два персонажа делят один доступный запас")
 	_check(first.inventory.get_amount(WOOD) == received and second.inventory.get_amount(WOOD) == 0.0,
 		"Порядок обработки завершений стабилен")
 
@@ -82,7 +82,7 @@ func _test_npc() -> void:
 	_check(game.behavior._jobs.get(npc.id) == null or game.behavior._jobs[npc.id].phase != NpcBehaviorSystem.Phase.GATHER,
 		"NPC пропускает источник с нулевым запасом")
 	var observed: bool = false
-	for tick in range(120):
+	for tick in range(2500):
 		_step(game, 1)
 		if npc.inventory.get_amount(FOOD) > 0.0:
 			observed = true

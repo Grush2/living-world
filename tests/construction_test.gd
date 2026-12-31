@@ -12,7 +12,7 @@ func run() -> bool:
 	var player := game.local_player.id
 	var hero := game.players.get_controlled_character(player)
 	var cell := Vector2i(12, 1)
-	var center := GatherSystem.cell_center(cell)
+	var center := GatherSystem.cell_center(cell + Vector2i.DOWN)
 	var place := Build.new(player, hero.id, Build.Action.PLACE, cell)
 	var work := Build.new(player, hero.id, Build.Action.WORK, cell)
 	var construction := game.commands.action_queue.construction
@@ -37,7 +37,7 @@ func run() -> bool:
 		return false
 	var resumed := loaded.registry.get_character(hero.id)
 	var sites := loaded.commands.action_queue.construction.sites
-	_arrive(loaded, hero.id, cell)
+	_arrive(loaded, hero.id, cell + Vector2i.DOWN)
 	_check(resumed.position == center and resumed.inventory.get_amount(BUNDLE) == 0.0
 		and sites[cell].bundles == 1 and sites[cell].labor == 0,
 		"Неполная доставка остаётся на площадке, труд ждёт недостающие связки")
@@ -90,7 +90,7 @@ func _test_removal() -> void:
 	var remove := Build.new(player, hero.id, Build.Action.REMOVE, cell)
 	hero.inventory.add(BUNDLE, 3.0)
 	var started := game.commands.execute(place) and game.commands.execute(work)
-	_step(game, 2)
+	_step(game, 15)
 	_check(started and not game.commands.execute(Build.new(player + 1, hero.id, Build.Action.REMOVE, cell)),
 		"Чужой игрок не может отправить команду удаления от имени героя")
 	game.runner.enqueue_command(remove)

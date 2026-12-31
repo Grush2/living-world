@@ -15,6 +15,8 @@ const PLAYER_COLOR: Color = Color("#ffd54f")
 const HERO_SELECTION: Color = Color("#e5c365")
 const NPC_SELECTION: Color = Color("#eeeeea")
 
+const ConstructionView := preload("res://presentation/world/construction_view.gd")
+var _construction_view: ConstructionView
 var nature: NatureSprites
 var early_preview: PreviewViewport
 var early_appearances: Array[PreviewViewport] = []
@@ -35,7 +37,11 @@ const SHEETS := [
 	preload("res://assets/characters/survival/walk_f.png"),
 	preload("res://assets/characters/survival/walk_f2.png"),
 	preload("res://assets/characters/survival/action.png"),
-	preload("res://assets/characters/survival/action2.png")
+	preload("res://assets/characters/survival/action2.png"),
+	preload("res://assets/characters/survival/idle.png"),
+	preload("res://assets/characters/survival/build.png"),
+	preload("res://assets/characters/survival/stride_a.png"),
+	preload("res://assets/characters/survival/stride_b.png")
 ]
 const MASKS := [
 	preload("res://assets/characters/survival/man_mask.png"),
@@ -47,33 +53,68 @@ const MASKS := [
 	preload("res://assets/characters/survival/walk_f_mask.png"),
 	preload("res://assets/characters/survival/walk_f2_mask.png"),
 	preload("res://assets/characters/survival/action_mask.png"),
-	preload("res://assets/characters/survival/action2_mask.png")
+	preload("res://assets/characters/survival/action2_mask.png"),
+	preload("res://assets/characters/survival/idle_mask.png"),
+	preload("res://assets/characters/survival/build_mask.png"),
+	preload("res://assets/characters/survival/stride_a_mask.png"),
+	preload("res://assets/characters/survival/stride_b_mask.png")
 ]
 const PROPS := {
 	ResourceData.ResourceType.WOOD: preload("res://assets/ui/hero/branches.svg"),
 	ResourceData.ResourceType.STONE: preload("res://assets/ui/hero/stone.svg"),
 	ResourceData.ResourceType.WILD_FOOD: preload("res://assets/ui/hero/food.svg"),
-	InventoryData.BAKED_ROOTS: preload("res://assets/ui/hero/baked_roots.svg")
+	InventoryData.BAKED_ROOTS: preload("res://assets/ui/hero/hot_berries.svg")
 }
 const HAND := [Vector2(103,112), Vector2(115,145), Vector2(112,177), Vector2(108,96), Vector2(110,63), Vector2(81,30)]
 const SKIN := [Color.TRANSPARENT, Color("#cf865b"), Color("#ffcea1")]
 const HAIR := [Color.TRANSPARENT, Color("#372733"), Color("#e69b53")]
 var _facing: Dictionary[int, int] = {}
 const SEQUENCES := {
-	&"idle": [0], &"walk": [0, 1, 2, 3], &"gather": [6, 7, 8, 7],
-	&"craft": [9, 10, 11, 10], &"eat": [3, 4, 5, 4], &"drink": [14, 15], &"rest": [16, 17]
+	&"idle": [0], &"walk": [0, 4, 1, 2, 5, 3], &"gather": [6, 7, 8, 7],
+	&"craft": [9, 10, 11, 10], &"eat": [3, 4, 5, 4], &"drink": [14, 15], &"rest": [16, 17],
+	&"construction": [0,1,2,3,4,1], &"cut": [9,10,11,10],
 }
+const WORKPIECES := {
+	&"chopper": ResourceData.ResourceType.STONE, &"bundle": ResourceData.ResourceType.WOOD,
+	&"bundle_tool": ResourceData.ResourceType.WOOD, &"drill": ResourceData.ResourceType.WOOD,
+	&"cook": ResourceData.ResourceType.WILD_FOOD, &"fire": ResourceData.ResourceType.WOOD,
+}
+const TOOL := preload("res://assets/ui/hero/chopper.svg")
+const DOOR_TIME := 0.6
+var _door: Dictionary[int, float] = {}
+var _idle_time := 0.0
+
+
+func set_construction_view(view: ConstructionView) -> void:
+	_construction_view = view
+	view.depth_layer = self
+	view.queue_redraw()
+	queue_redraw()
+
 
 func _update_illustrations(seconds: float) -> void:
+	for id: int in _door.keys():
+		_door[id] -= seconds
+		if _door[id] <= 0.0:
+			_door.erase(id)
+		queue_redraw()
+	if _sprite_opacity <= 0.0:
+		return
+	var before := floori(_idle_time * 10.0)
+	_idle_time += seconds
+	var next_idle := floori(_idle_time * 10.0) != before
 	for actor in _visible_actors:
 		var id := actor.id
 		var step := visual_segment(id)
-		var work: StringName = &"walk" if step != Vector2.ZERO else action_queue.current_work(id)
+		var work: StringName = &"walk" if step != Vector2.ZERO else action_queue.current_visual(id)
 		if _work.get(id, &"") != work:
 			_work[id] = work
 			_elapsed[id] = 0.0
 			queue_redraw()
-		if seconds > 0.0 and work != &"idle":
+		if work == &"idle":
+			if next_idle:
+				queue_redraw()
+		elif seconds > 0.0:
 			_elapsed[id] += seconds
 			queue_redraw()
 
@@ -81,31 +122,62 @@ func _update_illustrations(seconds: float) -> void:
 func _draw_illustration(actor: CharacterData) -> void:
 	var id := actor.id
 	var work: StringName = _work.get(id, &"idle")
-	var sequence: Array = SEQUENCES[work]
-	var height := human_visual.height() * 1.4
+	var height := human_visual.height()
 	var phase: float = _elapsed.get(id, 0.0) * (0.5 if work == &"rest" else 3.0)
-	if work == &"walk":
+	var direction: int = _facing.get(id, 0)
+	var mirrored: bool = _left.get(id, false)
+	var foot := visual_position(actor)
+	var opacity := _sprite_opacity
+	if _door.has(id):
+		var entering := _inside_huts.has(id)
+		var progress := 1.0 - _door[id] / DOOR_TIME
+		var outside := (1.0 - progress) if entering else progress
+		direction = 4 if entering else 0
+		foot.y += 12.0 * outside
+		height *= lerpf(0.52, 1.0, outside)
+		opacity *= smoothstep(0.0, 0.65, outside)
+		work = &"walk"
+		phase = progress * 5.0
+	elif work == &"walk":
 		var distance: float = _strides.get(id, 0.0) - visual_segment(id).length() * (1.0 - _visual_fraction)
-		phase = distance * sequence.size() / (height * 0.82)
+		phase = distance * SEQUENCES[&"walk"].size() / (height * 0.82)
+	elif work == &"idle":
+		height *= 1.0 + 0.008 * sin(_idle_time * 2.4 + id * 1.75)
+	var crafting := WORKPIECES.has(work)
+	var sequence: Array = [3,4] if crafting else SEQUENCES[work]
 	var frame: int = sequence[posmod(floori(phase), sequence.size())]
 	var appearance := hash(str(id))
 	var variant := 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (appearance & 1)
 	var sheet := variant
 	var source := Rect2((frame % 6) * 160, floori(frame / 6.0) * 192, 160, 192)
 	if work == &"walk":
-		sheet = 4 + variant
-		source.position = Vector2(_facing.get(id, 2) * 160, frame * 192)
-	elif work == &"eat" or work == &"gather":
+		sheet = 4 + variant if frame < 4 else 12 + frame - 4
+		source.position = Vector2(direction * 160, (frame if frame < 4 else variant) * 192)
+		if direction in [0, 4]:
+			mirrored = frame in [2,3,5]
+	elif work == &"idle":
+		sheet = 10
+		source.position = Vector2(direction * 160, variant * 192)
+	elif work == &"construction":
+		sheet = 11
+		source.position = Vector2(frame * 160, variant * 192)
+	elif work == &"eat" or work == &"gather" or crafting:
 		sheet = 8 + (variant & 1)
 		frame = frame % 6
 		source.position = Vector2(frame * 160, 192 * int(actor.sex == CharacterData.Sex.FEMALE))
 	var size := source.size * height / 180.0
-	var rect := Rect2(visual_position(actor) - Vector2(size.x * 0.5, height * 186.0 / 180.0), size)
-	if _left.get(id, false):
+	var rect := Rect2(foot - Vector2(size.x * 0.5, height * 186.0 / 180.0), size)
+	if mirrored:
 		rect.size.x *= -1.0
-	draw_layers(self, sheet, source, rect, appearance, _sprite_opacity)
+	draw_layers(self, sheet, source, rect, appearance, opacity)
 	if work == &"eat" or (work == &"gather" and frame == 2):
-		draw_prop(self, rect, frame, action_queue.current_resource(id), _sprite_opacity)
+		draw_prop(self, rect, frame, action_queue.current_resource(id), opacity)
+	elif crafting:
+		draw_prop(self, rect, frame, WORKPIECES[work], opacity, 0.17)
+		if work == &"bundle_tool":
+			var hand := prop_anchor(rect, frame)
+			var extent := Vector2.ONE * height * 0.15
+			draw_texture_rect(TOOL, Rect2(hand - extent * 0.85, extent), false, Color(1,1,1,opacity))
 
 
 static func draw_layers(canvas: CanvasItem, sheet: int, source: Rect2, rect: Rect2, appearance: int, opacity: float) -> void:
@@ -119,14 +191,18 @@ static func draw_layers(canvas: CanvasItem, sheet: int, source: Rect2, rect: Rec
 		canvas.draw_texture_rect_region(MASKS[sheet], rect, source, Color(hair, opacity * 0.72))
 
 
-static func draw_prop(canvas: CanvasItem, rect: Rect2, frame: int, kind: int, opacity: float) -> void:
-	if not PROPS.has(kind):
-		return
+static func prop_anchor(rect: Rect2, frame: int) -> Vector2:
 	var anchor: Vector2 = HAND[frame]
 	if rect.size.x < 0:
 		anchor.x = 160.0 - anchor.x
-	var center := rect.position + anchor * rect.size.y / 192.0
-	var side := rect.size.y * (0.18 if frame == 2 else 0.095)
+	return rect.position + anchor * rect.size.y / 192.0
+
+
+static func draw_prop(canvas: CanvasItem, rect: Rect2, frame: int, kind: int, opacity: float, factor := 0.0) -> void:
+	if not PROPS.has(kind):
+		return
+	var center := prop_anchor(rect, frame)
+	var side := rect.size.y * (factor if factor > 0.0 else (0.18 if frame == 2 else 0.095))
 	canvas.draw_texture_rect(PROPS[kind], Rect2(center - Vector2.ONE * side * 0.5, Vector2.ONE * side), false, Color(1, 1, 1, opacity))
 
 
@@ -161,12 +237,14 @@ func sample_simulation_positions() -> void:
 	for character in registry.get_living_characters():
 		if action_queue != null and action_queue.is_inside_hut(character.id):
 			inside_huts[character.id] = true
+		if illustrated and _previous_positions.has(character.id) and inside_huts.has(character.id) != _inside_huts.has(character.id):
+			_door[character.id] = DOOR_TIME
 		var before: Vector2 = _previous_positions.get(character.id, character.position)
 		if before != character.position:
 			var step := character.position - before
 			_visual_segments[character.id] = step
 			if illustrated:
-				_strides[character.id] = fposmod(_strides.get(character.id, 0.0) + step.length(), human_visual.height() * 1.4 * 0.82)
+				_strides[character.id] = fposmod(_strides.get(character.id, 0.0) + step.length(), human_visual.height() * 0.82)
 				_facing[character.id] = facing_column(step)
 				if absf(step.x) > 0.001:
 					_left[character.id] = step.x < 0.0
@@ -299,7 +377,7 @@ func _draw() -> void:
 	var bounds := Rect2(view.position - footprint.end, view.size + footprint.size)
 	var visible: Array[CharacterData] = []
 	for character: CharacterData in registry.get_living_characters():
-		if not _inside_huts.has(character.id) and bounds.has_point(visual_position(character)):
+		if (not _inside_huts.has(character.id) or (illustrated and _door.has(character.id))) and bounds.has_point(visual_position(character)):
 			visible.append(character)
 	visible_character_count = visible.size()
 	_visible_actors = visible
@@ -335,6 +413,19 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 		for actor in characters:
 			nature.mark_actor(visual_position(actor), human_visual.height() if human_visual != null else 32.0)
 	var trees: Array[Vector2] = nature.visible_trees(view, get_screen_scale())
+	var sites: Array[Vector2i] = []
+	if is_instance_valid(_construction_view):
+		sites = _construction_view.visible_sites(view.grow(52))
+		if not sites.is_empty():
+			# Jitter can move a bush in the same grid square in front of the doorway.
+			# Keep the world stock intact; removing the shelter reveals it again.
+			var occupied := _construction_view.construction.sites
+			var kept := 0
+			for position_on_map: Vector2 in trees:
+				if not occupied.has(Vector2i((position_on_map / WorldRenderer.TILE_SIZE).floor())):
+					trees[kept] = position_on_map
+					kept += 1
+			trees.resize(kept)
 	visible_tree_count = trees.size()
 	var shadows_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	nature.draw_shadows(self, trees)
@@ -342,15 +433,24 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 	var sprites_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
 		return a.id < b.id if visual_position(a).y == visual_position(b).y else visual_position(a).y < visual_position(b).y)
-	var tree_index: int = 0
-	for character: CharacterData in characters:
-		while tree_index < trees.size() and trees[tree_index].y <= visual_position(character).y:
+	var tree_index := 0
+	var site_index := 0
+	# Three sorted streams, with buildings after plants and before actors at equal depth.
+	for i in characters.size() + 1:
+		var limit := visual_position(characters[i]).y if i < characters.size() else INF
+		while site_index < sites.size() and GatherSystem.cell_center(sites[site_index]).y <= limit:
+			var site := sites[site_index]
+			var depth := GatherSystem.cell_center(site).y
+			while tree_index < trees.size() and trees[tree_index].y <= depth:
+				nature.draw_tree(self, trees[tree_index])
+				tree_index += 1
+			_construction_view.draw_site(self, site)
+			site_index += 1
+		while tree_index < trees.size() and trees[tree_index].y <= limit:
 			nature.draw_tree(self, trees[tree_index])
 			tree_index += 1
-		_draw_character(character, radius, outline_width)
-	while tree_index < trees.size():
-		nature.draw_tree(self, trees[tree_index])
-		tree_index += 1
+		if i < characters.size():
+			_draw_character(characters[i], radius, outline_width)
 	if nature.profile_enabled:
 		nature.profile["select_total_ms"] = (shadows_start - selection_start) / 1000.0
 		nature.profile["shadow_submit_ms"] = (sprites_start - shadows_start) / 1000.0

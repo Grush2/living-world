@@ -431,6 +431,7 @@ func _create_needs_inspector() -> void:
 
 
 func _attach_game_view(tutorial_flags: int = 0) -> void:
+	survival_audio._silence()
 	survival_audio.player = local_player
 	command_processor.action_queue.survival_finished.connect(survival_audio.play_action)
 	_create_world_view()
@@ -446,6 +447,7 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 
 	character_renderer.setup(character_registry)
 	character_renderer.action_queue = command_processor.action_queue
+	character_renderer.set_construction_view(construction_view)
 	character_renderer.sample_simulation_positions()
 	character_renderer.set_human_visual(_human_visual)
 	character_renderer.ground_selection = true
@@ -479,7 +481,7 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 	hero_interface.setup(player_hud, player_controller, character_inspector, resource_inspector, needs_inspector)
 	survival_panel = SurvivalPanel.new()
 	survival_panel.setup(hero_interface, command_processor, simulation)
-	player_controller.survival_panel = survival_panel
+	player_controller.survival_panel = hero_interface.sidebar
 	if developer_tools != null:
 		developer_tools.bind_view(world_renderer, resources)
 
@@ -670,6 +672,8 @@ func _process(delta: float) -> void:
 			character_renderer.set_visual_fraction(simulation.get_visual_tick_fraction())
 			var speed := 0.0 if simulation.is_paused() else simulation.get_speed()
 			character_renderer.update_early_actors(movement_system, speed, delta)
+			survival_audio.listen(delta, world, command_processor.action_queue, simulation,
+				player_manager.get_controlled_character(local_player.id), character_renderer._visible_actors)
 
 
 func _on_tick_completed(tick: int) -> void:

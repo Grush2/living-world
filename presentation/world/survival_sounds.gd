@@ -1,62 +1,159 @@
 extends AudioStreamPlayer
 
-# Short, non-musical Foley cues. Generate once per action and reuse.
-const Action = preload("res://simulation/commands/survival_command.gd")
-const RATE := 22050
-var enabled := true
+const Clock = preload("res://simulation/world_clock.gd")
+const ROOT := "res://assets/audio/field/"
+const FINISH := ["timber", "bundle", "leaves", "step", "sole", "knap", "pour", "leaves"]
+const WORK := {
+	&"construction": "timber", &"bundle": "bundle", &"bundle_tool": "bundle",
+	&"chopper": "knap", &"gather": "leaves", &"cut": "timber", &"drill": "bundle",
+	&"drink": "pour", &"eat": "leaves", &"fire": "bundle", &"cook": "leaves"
+}
+var enabled := true:
+	set(value):
+		enabled = value
+		if not enabled:
+			_silence()
 var player: PlayerData
 var cues: Dictionary[int, AudioStreamWAV] = {}
+var beds: Array[AudioStreamPlayer] = []
+var voices: Array[AudioStreamPlayer] = []
+var levels := Vector4.ZERO
+var _samples: Dictionary[String, AudioStreamWAV] = {}
+var _positions: Dictionary[int, Vector2] = {}
+var _steps: Dictionary[int, float] = {}
+var _last: Dictionary[int, int] = {}
+var _next_scan := 0.0
+var _alternate := false
+var _mix := RandomNumberGenerator.new()
+
+static func synthesize(kind: int) -> AudioStreamWAV:
+	# Baked offline. Preserve a distinct short envelope for each completion.
+	var clip: AudioStreamWAV = load(ROOT + FINISH[kind] + ".wav").duplicate()
+	var data := clip.data
+	var size := data.size() - kind * 220
+	data.resize(size)
+	for i in 512:
+		var j := size - 2 * (i + 1)
+		data.encode_s16(j, roundi(data.decode_s16(j) * i / 512.0))
+	clip.data = data
+	return clip
+
+func _ready() -> void:
+	for name in ["canopy", "dusk", "brook", "embers"]:
+		var bed := AudioStreamPlayer.new()
+		var clip: AudioStreamWAV = load(ROOT + name + ".wav").duplicate()
+		clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		clip.loop_end = clip.data.size() >> 1
+		bed.stream = clip
+		bed.volume_db = -80
+		add_child(bed)
+		beds.append(bed)
+	for i in 5:
+		var voice := AudioStreamPlayer.new()
+		add_child(voice)
+		voices.append(voice)
+	for name in FINISH:
+		_samples[name] = load(ROOT + name + ".wav")
+
+func _silence() -> void:
+	stop()
+	for voice in voices:
+		voice.stop()
+	for bed in beds:
+		bed.stop()
+		bed.volume_db = -80
+	_positions.clear()
+	_steps.clear()
+	_last.clear()
+	_next_scan = 0.0
+	levels = Vector4.ZERO
 
 func play_action(actor_id: int, kind: int) -> void:
 	if not enabled or player == null or actor_id != player.controlled_character_id:
 		return
 	if not cues.has(kind):
 		cues[kind] = synthesize(kind)
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() != "headless":
+		stream = cues[kind]
+		volume_db = -18
+		play()
+
+static func attenuation(distance: float, radius: float) -> float:
+	return 1.0 - smoothstep(0.0, radius, distance)
+
+static func surroundings(world: WorldData, fires: Dictionary, origin: Vector2i, hour: float) -> Vector4:
+	var trees := 0.0
+	var water := 0.0
+	var fire := 0.0
+	for dy in range(-7, 8):
+		for dx in range(-7, 8):
+			var cell := origin + Vector2i(dx, dy)
+			if not world.is_inside(cell.x, cell.y):
+				continue
+			var distance := origin.distance_to(cell)
+			if world.is_water(cell.x, cell.y):
+				water = maxf(water, attenuation(distance, 7.0))
+			elif ResourceGenerator.has_tree(world, cell):
+				trees += attenuation(distance, 7.0)
+			if fires.has(cell):
+				fire = maxf(fire, attenuation(distance, 6.0) * clampf(fires[cell] / 900.0, .15, 1))
+	var daylight := smoothstep(5, 7, hour) * (1 - smoothstep(18, 22, hour))
+	var forest := .038 + minf(.14, .023 * trees)
+	return Vector4(forest * daylight, forest * (1-daylight), .23 * water, .42 * fire)
+
+func listen(delta: float, world: WorldData, queue: ActionQueueSystem, runner: SimulationRunner,
+		hero: CharacterData, visible: Array[CharacterData]) -> void:
+	if not enabled or hero == null or runner.is_paused() or DisplayServer.get_name() == "headless":
+		if not beds.is_empty() and (beds[0].playing or playing):
+			_silence()
 		return
-	stream = cues[kind]
-	volume_db = -13
-	play()
+	_next_scan -= delta
+	if _next_scan <= 0:
+		_next_scan = .19
+		levels = surroundings(world, queue.survival.fires, hero.get_cell(), Clock.hour(runner.get_current_tick()))
+	for i in beds.size():
+		var bed := beds[i]
+		if not bed.playing:
+			bed.play()
+		bed.volume_linear = maxf(.0001, lerpf(bed.volume_linear, levels[i], 1-exp(-delta*4)))
+	var tick := runner.get_current_tick()
+	_actor(hero, queue, tick, 1.0)
+	var nearby := 0
+	for actor in visible:
+		if actor == hero:
+			continue
+		var distance := hero.position.distance_to(actor.position) / MovementSystem.TILE_SIZE
+		if distance < 5:
+			_actor(actor, queue, tick, .32 * attenuation(distance, 5))
+			nearby += 1
+			if nearby >= 6:
+				break
+	if _positions.size() > 64:
+		_positions.clear()
+		_last.clear()
+		_steps.clear()
 
-func _exit_tree() -> void:
-	stop()
-	stream = null
-	cues.clear()
-
-static func synthesize(kind: int) -> AudioStreamWAV:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42017 + kind
-	var duration: float = [0.35, 0.43, 0.72, 0.33, 0.44, 0.62, 0.22][kind]
-	var bytes := PackedByteArray()
-	bytes.resize(2 * roundi(duration * RATE))
-	var low := 0.0
-	var mid := 0.0
-	var impact := 0.0
-	for i in roundi(duration * RATE):
-		var t := float(i) / RATE
-		var noise := rng.randf_range(-1.0, 1.0)
-		low += 0.055 * (noise - low)
-		mid += 0.34 * (noise - mid)
-		var sound := 0.0
-		match kind:
-			Action.CUT, Action.LOG, Action.FEED:
-				var hz := 145.0 if kind == Action.LOG else 265.0
-				var offset := t - 0.092
-				sound = (0.28 * sin(t * TAU * hz) + mid) * exp(-24.0 * t)
-				if offset > 0.0:
-					sound += (0.21 * sin(offset * TAU * hz * 0.69) + low) * exp(-28.0 * offset)
-			Action.LIGHT, Action.COOK:
-				if rng.randf() < 0.0007:
-					impact = 0.27
-				impact *= 0.985
-				sound = low * 1.25 + (mid - low) * (impact + (0.21 if kind == Action.COOK else 0.07))
-			_:
-				sound = (mid * 0.4 + low * 0.5) * (0.55 + 0.45 * cos(44.0 * t))
-		var attack := 0.003 if kind in [Action.CUT, Action.LOG, Action.FEED] else 0.05
-		var gain := smoothstep(0.0, attack, t) * smoothstep(0.0, duration * 0.45, duration - t)
-		bytes.encode_s16(i*2, roundi(clampf(sound * gain, -0.92, 0.92) * 32767))
-	var cue := AudioStreamWAV.new()
-	cue.format = AudioStreamWAV.FORMAT_16_BITS
-	cue.mix_rate = RATE
-	cue.data = bytes
-	return cue
+func _actor(actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: float) -> void:
+	var id := actor.id
+	var moved := actor.position.distance_to(_positions.get(id, actor.position))
+	_positions[id] = actor.position
+	var cue := ""
+	if moved > 0:
+		var stride := MovementSystem.TILE_SIZE * .46
+		_steps[id] = _steps.get(id, 0.0) + moved
+		if _steps[id] >= stride:
+			_steps[id] = fmod(_steps[id], stride)
+			_alternate = not _alternate
+			cue = "step" if _alternate else "sole"
+	elif tick - _last.get(id, -100) >= 8:
+		cue = WORK.get(queue.current_visual(id), "")
+	if cue.is_empty():
+		return
+	_last[id] = tick
+	for voice in voices:
+		if not voice.playing:
+			voice.stream = _samples[cue]
+			voice.pitch_scale = _mix.randf_range(.92, 1.06)
+			voice.volume_linear = gain * (.29 if cue in ["knap","timber"] else .17)
+			voice.play()
+			break

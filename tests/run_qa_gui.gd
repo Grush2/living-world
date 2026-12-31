@@ -20,7 +20,7 @@ func _run() -> void:
 		await process_frame
 		var sizing: Rect2 = root.get_visible_rect()
 		var panels: Array[Control] = [
-			game.save_controls.get_child(0), game.time_controls.get_child(0).get_child(0),
+			game.save_controls.get_child(0), game.time_controls._panel,
 			game.character_inspector._panel, game.resource_inspector._panel, game.player_hud._panel,
 		]
 		_check_layout(sizing, panels)
@@ -384,11 +384,11 @@ func _check_resource_inspector(game: Node2D, hero: CharacterData) -> void:
 	var cell: Vector2i = hero.get_cell()
 	var resources: ResourceData = game.resources
 	var food: int = ResourceData.ResourceType.WILD_FOOD
-	resources.set_initial_amount(cell.x, cell.y, food, 0.5)
-	resources.extract(cell.x, cell.y, food, 0.5)
+	resources.set_initial_amount(cell.x, cell.y, food, 1.0)
+	resources.extract(cell.x, cell.y, food, 1.0)
 	game.resource_inspector._show_cell(cell.x, cell.y)
 	var description: String = game.resource_inspector._label.text
-	_check("Съедобные растения: 0.000 / 0.500" in description and "Восстанавливается на 0.005 в секунду" in description,
+	_check("Ягоды: 0 / 1 · 0%" in description and "Полное восстановление за 100 с" in description,
 		"Инспектор сохраняет строку истощённого источника и показывает скорость")
 	for i in range(ResourceData.REGROWTH_INTERVAL * 3):
 		game.simulation.update(SimulationCore.TICK_INTERVAL)

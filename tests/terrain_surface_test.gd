@@ -103,6 +103,13 @@ func _check_surface_stock() -> void:
 	sprites.lod_enabled = true
 	_check(visible and depleted and point not in sprites.visible_trees(view), "Нулевой запас исчезает с LOD и без LOD")
 
+	data.amounts[index] = 0.99
+	var immature := point not in sprites.visible_trees(view)
+	sprites.lod_enabled = false
+	_check(immature and point not in sprites.visible_trees(view), "Неполный ресурс скрыт с LOD и без LOD")
+	data.amounts[index] = 1.0
+	_check(point in sprites.visible_trees(view), "Ресурс возвращается при восстановлении целой единицы")
+
 
 func _check_generated_biomes() -> void:
 	for side: int in [128, 256]:

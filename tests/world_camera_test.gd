@@ -209,8 +209,8 @@ func _test_follow_zoom() -> void:
 	_check(controller._following and center.is_equal_approx(Vector2(250, 250)),
 		"Зум сохраняет слежение и центрирование выбранного героя")
 	controller._zoom_at(Vector2.ZERO, 10.0)
-	_check(controller.player_controller.follow_controls and is_equal_approx(controller.world_renderer.scale.x, 3.0),
-		"F3 сохраняет игровую мышь на новом пределе зума ×3")
+	_check(controller.player_controller.follow_controls and is_equal_approx(controller.world_renderer.scale.x, 5.0),
+		"F3 сохраняет игровую мышь на новом пределе зума ×5")
 	controller.toggle_follow()
 	_check(not controller.player_controller.follow_controls, "Повторный F3 возвращает управление разработчика")
 	controller.player_controller.free()

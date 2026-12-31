@@ -18,7 +18,7 @@ func _order(kind: int) -> bool:
 
 func _step(kind: int) -> void:
 	_check(_order(kind), "Запуск действия «%s»" % Order.LABELS[kind])
-	fixture._step(game, Duration)
+	fixture._step(game, game.commands.action_queue._craft_duration(hero, kind))
 
 func _load() -> bool:
 	game = fixture._roundtrip(game)
@@ -69,6 +69,12 @@ func run() -> bool:
 	if tree.x < 0:
 		return false
 	var origin := tree + Vector2i.UP
+	var near := Foley.surroundings(game.world, {origin: 1200}, origin, 12.0)
+	var far := Foley.surroundings(game.world, {origin: 1200}, Vector2i(0, 15), 23.0)
+	var dim := Foley.surroundings(game.world, {origin: 100}, origin, 12.0)
+	_check(near.x > 0 and near.y == 0 and far.x == 0 and far.y > 0, "Дневной и ночной лес")
+	_check(near.w > dim.w and dim.w > far.w and far.w == 0, "Затухание костра и удаление слушателя")
+	_check(Foley.attenuation(1, 7) > Foley.attenuation(4, 7) and Foley.attenuation(8, 7) == 0, "Граница слышимости")
 	hero.position = GatherSystem.cell_center(origin)
 	hero.inventory.add(Branch, 4)
 	hero.inventory.add(Food, 1)
@@ -103,7 +109,7 @@ func run() -> bool:
 	if not _load():
 		return false
 	var system := game.commands.survival
-	_check(system.remaining(hero) == 4140 and system.uses(hero) == 5 and system.timber_left(tree) == 0
+	_check(system.remaining(hero) == 4180 and system.uses(hero) == 5 and system.timber_left(tree) == 0
 		and hero.inventory.get_amount(Branch) == 0 and hero.inventory.get_amount(InventoryData.TIMBER) == 0,
 		"После загрузки сохранены огонь, износ, исчерпание и два типа топлива")
 	var raw := codec.capture(game)
@@ -112,7 +118,7 @@ func run() -> bool:
 	game.runner.set_paused(true)
 	fixture._step(game, 6)
 	game.runner.set_paused(false)
-	_check(system.remaining(hero) == 4140, "Огонь на паузе не тратится")
+	_check(system.remaining(hero) == 4180, "Огонь на паузе не тратится")
 	hero.position = GatherSystem.cell_center(fire + Vector2i.RIGHT * 2)
 	_check(not _order(Order.COOK), "Готовить издалека нельзя")
 	hero.position = GatherSystem.cell_center(fire + Vector2i.RIGHT)
@@ -125,7 +131,7 @@ func run() -> bool:
 		and hero.needs.get_value(Satiety) > 79.0 and hero.needs.get_value(Satiety) <= 80.0,
 		"Печёная порция даёт 55 сытости с учётом времени работы")
 	hero.inventory.add(Food, 1)
-	system.fires[fire] = Duration
+	system.fires[fire] = hero.work_ticks(&"craft", Duration)
 	_step(Order.COOK)
 	_check(system.fires.is_empty() and hero.inventory.get_amount(Food) == 1.125
 		and hero.inventory.get_amount(InventoryData.BAKED_ROOTS) == 0, "Потухший огонь не списывает продукты")
@@ -134,12 +140,13 @@ func run() -> bool:
 	game.runner.enqueue_command(RecoveryCommand.new(game.local_player.id, hero.id, CharacterAction.ActionType.EAT))
 	fixture._step(game, 1)
 	_check(game.commands.action_queue.current_resource(hero.id) == InventoryData.BAKED_ROOTS, "Кадр еды получает тип готовой порции")
-	fixture._step(game, 19)
-	_check(game.commands.action_queue.current_resource(hero.id) == Food, "После готовой порции рисуются сырые растения")
+	var eating_ticks := ceili(RecoveryActionSystem.EATING_DURATION / SimulationCore.TICK_INTERVAL)
+	fixture._step(game, eating_ticks - 1)
+	_check(game.commands.action_queue.current_resource(hero.id) == Food, "После готовой порции рисуются свежие ягоды")
 	_check(hero.inventory.get_amount(InventoryData.BAKED_ROOTS) == 0 and hero.inventory.get_amount(Food) == 1.125
 		and hero.needs.get_value(Satiety) > 87.0 and hero.needs.get_value(Satiety) <= 87.5,
 		"Обычная еда использует приготовленную половину порции, не списывая сырые запасы заранее")
-	fixture._step(game, 20)
+	fixture._step(game, eating_ticks)
 	_check(hero.needs.get_value(Satiety) == 100.0 and hero.inventory.get_amount(Food) == 0.125,
 		"После готовой порции герой доедает до насыщения")
 	return failed == 0

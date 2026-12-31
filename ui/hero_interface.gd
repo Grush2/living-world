@@ -1,9 +1,6 @@
 extends CanvasLayer
 
-signal survival_requested
-
-var survival_button: Button
-
+const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
 const Items = preload("res://ui/item_inventory_panel.gd")
 const Preview = preload("res://presentation/characters/early_character_preview.gd")
 const Construction = preload("res://simulation/world/construction_system.gd")
@@ -13,7 +10,7 @@ const GOLD := Color("#ecca87")
 const BUNDLE := InventoryData.PREPARED_BRANCHES
 const R := ResourceData.ResourceType
 const IMAGES := {R.STONE: "stone", R.WOOD: "branches", R.WILD_FOOD: "food", BUNDLE: "bundle",
-	InventoryData.TIMBER: "timber", InventoryData.BAKED_ROOTS: "baked_roots"}
+	InventoryData.TIMBER: "timber", InventoryData.BAKED_ROOTS: "hot_berries"}
 enum Page { HERO, BAG, GEAR, CRAFT, BUILD, POLICY }
 
 var hud: PlayerHUD
@@ -27,7 +24,6 @@ var fold: Button
 var title: Label
 var portrait := TextureRect.new()
 var guide := CheckBox.new()
-var eat: Button
 var hint: Label
 var bars: Array[ProgressBar] = []
 var sidebar := PanelContainer.new()
@@ -176,13 +172,10 @@ func _build_card() -> void:
 		bars.append(bar)
 	var actions := HBoxContainer.new()
 	details.add_child(actions)
-	for original: Button in [hud._eat_button, hud._rest_button]:
-		var button := _button(actions, original.text, func() -> void: original.pressed.emit())
-		_compact(button, true)
-		if original == hud._eat_button:
-			eat = button
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = original.tooltip_text
+	var rest := _button(actions, hud._rest_button.text, func() -> void: hud._rest_button.pressed.emit())
+	_compact(rest, true)
+	rest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rest.tooltip_text = hud._rest_button.tooltip_text
 	guide.add_theme_font_size_override("font_size", 12)
 	guide.text = "Подсказки"
 	guide.button_pressed = hud._guide_button.button_pressed
@@ -246,10 +239,6 @@ func _build_sidebar() -> void:
 		view.add_theme_constant_override("separation", 9)
 		stack.add_child(view)
 		pages.append(view)
-	survival_button = _button(strip, "Выживание", _show_survival)
-	_compact(survival_button, true)
-	survival_button.add_theme_color_override("font_color", GOLD)
-	survival_button.tooltip_text = "Топливо, костёр и приготовление пищи"
 	items._result.reparent(stack, false)
 	hero_text = _label(pages[Page.HERO], "")
 	hero_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -497,21 +486,19 @@ func _choose(kind: int) -> void:
 	_refresh()
 
 
-func _show_survival() -> void:
-	open_page(-1)
-	survival_requested.emit()
-
-
 func _use_selected() -> void:
 	match selected:
 		R.WOOD, R.STONE:
 			_recipe(selected == R.WOOD)
 		BUNDLE:
 			open_page(Page.BUILD)
-		InventoryData.TIMBER, InventoryData.BAKED_ROOTS:
-			_show_survival()
-		R.WILD_FOOD:
-			hud._eat_button.pressed.emit()
+		InventoryData.TIMBER:
+			_recipe(false)
+		InventoryData.BAKED_ROOTS, R.WILD_FOOD:
+			var hero := hud.player_manager.get_controlled_character(hud.player_id)
+			if hero != null:
+				var meal := SurvivalOrder.EAT_RAW if selected == R.WILD_FOOD else SurvivalOrder.EAT
+				items.runner.enqueue_command(SurvivalOrder.new(hud.player_id, hero.id, meal))
 		_:
 			open_page(Page.GEAR)
 
@@ -527,6 +514,8 @@ func _inventory(hero: CharacterData) -> void:
 			child.queue_free()
 		var kinds: Array[int] = []
 		for kind: int in hero.inventory.get_contents():
+			if hero.inventory.get_amount(kind) < 1.0:
+				continue
 			if category == 0 or category == (2 if kind in [R.WILD_FOOD, InventoryData.BAKED_ROOTS] else 1):
 				kinds.append(kind)
 		if category in [0, 3]:
@@ -570,10 +559,14 @@ func _inventory(hero: CharacterData) -> void:
 		use_item.text = "К рецепту"
 		if selected == BUNDLE:
 			use_item.text = "К строительству"
-		elif selected in [InventoryData.TIMBER, InventoryData.BAKED_ROOTS]:
-			use_item.text = "Выживание"
-		elif selected == R.WILD_FOOD:
+		elif selected == InventoryData.TIMBER:
+			use_item.text = "К огневому сверлу"
+		elif selected in [R.WILD_FOOD, InventoryData.BAKED_ROOTS]:
 			use_item.text = "Поесть"
+			var gain := RecoveryActionSystem.FOOD_SATIETY if selected == R.WILD_FOOD else RecoveryActionSystem.BAKED_SATIETY
+			inventory_text.text += "\nОдна порция даёт +%d к сытости." % gain
+			if selected == R.WILD_FOOD:
+				inventory_text.text += " Чтобы приготовить ягоды, нажми ПКМ по костру."
 
 
 func _process(delta: float) -> void:
@@ -591,7 +584,6 @@ func _refresh() -> void:
 		details.hide()
 		return
 	details.visible = not collapsed
-	eat.text = "Поесть (%s)" % PlayerController.quantity(RecoveryActionSystem.food_amount(hero))
 	var sources := [hud._health_bar, hud._food_bar, hud._water_bar, hud._energy_bar]
 	for i in bars.size():
 		bars[i].value = sources[i].value
@@ -611,7 +603,10 @@ func _refresh() -> void:
 	match page:
 		Page.HERO:
 			var lines := PackedStringArray([hero.get_full_name() + " · %d лет" % hero.age,
-				"Настроение · %d" % roundi(hero.mood), "Навык сбора · %s" % PlayerController.quantity(hero.get_skill(CharacterData.GATHERING_SKILL)), ""])
+				"Настроение · %d" % roundi(hero.mood), "Навык сбора · %d" % floori(hero.get_skill(CharacterData.GATHERING_SKILL)),
+				"Ремесло · %d" % floori(hero.get_skill(&"craft")),
+				"Рубка · %d" % floori(hero.get_skill(&"woodcutting")),
+				"Строительство · %d" % floori(hero.get_skill(&"construction")), ""])
 			for i in CharacterAttributes.ATTRIBUTE_COUNT:
 				lines.append("%s · %d" % [CharacterAttributes.ATTRIBUTE_NAMES[i], roundi(hero.attributes.get_value(i))])
 			hero_text.text = "\n".join(lines)

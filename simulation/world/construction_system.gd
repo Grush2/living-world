@@ -196,11 +196,17 @@ func _unindex_site(cell: Vector2i, builder: int) -> void:
 		_unfinished_by_builder.erase(builder)
 
 
+func work_cell(cell: Vector2i) -> Vector2i:
+	var entry := cell + Vector2i.DOWN
+	return entry if movement.is_position_walkable(GatherSystem.cell_center(entry)) and not sites.has(entry) and not fires.has(entry) else cell
+
+
 func contribute(actor: CharacterData, cell: Vector2i) -> String:
 	var site: Site = sites.get(cell)
 	if site == null or not is_buildable(cell):
 		return "Стройплощадка недоступна"
-	if actor.position.distance_to(GatherSystem.cell_center(cell)) > GatherSystem.ARRIVAL_DISTANCE:
+	if (actor.position.distance_to(GatherSystem.cell_center(cell)) > GatherSystem.ARRIVAL_DISTANCE
+		and actor.position.distance_to(GatherSystem.cell_center(cell + Vector2i.DOWN)) > GatherSystem.ARRIVAL_DISTANCE):
 		return "Персонаж не у стройплощадки"
 	if site.is_complete():
 		return ""
@@ -212,8 +218,11 @@ func contribute(actor: CharacterData, cell: Vector2i) -> String:
 			site_changed.emit(cell)
 		if site.bundles < BUNDLES_REQUIRED:
 			return "%s %d" % [NEED_MORE_BUNDLES, BUNDLES_REQUIRED - site.bundles]
-	site.labor += 1
+	var ticks := actor.work_ticks(&"construction", LABOR_TICKS)
+	var completed := floori(float(site.labor) * ticks / LABOR_TICKS)
+	site.labor = mini(LABOR_TICKS, ceili(float(completed + 1) * LABOR_TICKS / ticks))
 	if site.is_complete():
+		actor.practice(&"construction", 3.0)
 		_unindex_site(cell, site.builder_id)
 	site_changed.emit(cell)
 	return ""

@@ -92,7 +92,7 @@ static func kind_name(id: int) -> String:
 	if id == TIMBER:
 		return "Древесина"
 	if id == BAKED_ROOTS:
-		return "Печёные корни"
+		return "Печёные ягоды"
 	return ResourceData.RESOURCE_NAMES[id]
 
 

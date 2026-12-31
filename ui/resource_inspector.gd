@@ -147,7 +147,7 @@ func _show_cell(x: int, y: int) -> void:
 		lines.append("Тип воды: " + water_name)
 
 	lines.append(
-		"Высота: %.2f" % world.get_elevation(x, y)
+		"Высота: %d%%" % roundi(world.get_elevation(x, y) * 100.0)
 	)
 
 	lines.append(
@@ -187,9 +187,9 @@ func _show_cell(x: int, y: int) -> void:
 
 		found_resources = true
 		var amount: float = resources.get_amount(x, y, i)
-		lines.append("%s: %.3f / %.3f" % [ResourceData.RESOURCE_NAMES[i], amount, capacity])
+		lines.append(stock_text(i, amount, capacity))
 		if resources.is_renewable(i):
-			lines.append("  Восстанавливается на %.3f в секунду" % (capacity * ResourceData.REGROWTH_RATES[i]))
+			lines.append("  " + regrowth_text(i))
 		else:
 			lines.append("  Невозобновляемый")
 
@@ -202,3 +202,12 @@ func _show_cell(x: int, y: int) -> void:
 	if _label.text != description:
 		_label.text = description
 		_panel.reset_size()
+
+
+static func stock_text(kind: int, amount: float, capacity: float) -> String:
+	var percent := floori(amount * 100.0 / capacity) if capacity > 0 else 0
+	return "%s: %d / %d · %d%%" % [ResourceData.RESOURCE_NAMES[kind], floori(amount), floori(capacity), percent]
+
+
+static func regrowth_text(kind: int) -> String:
+	return "Полное восстановление за %d с" % ceili(1.0 / ResourceData.REGROWTH_RATES[kind])

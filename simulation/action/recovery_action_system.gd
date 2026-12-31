@@ -35,7 +35,7 @@ static func validate(character: CharacterData, kind: int) -> String:
 	if kind != CharacterAction.ActionType.EAT and kind != CharacterAction.ActionType.REST:
 		return "Неизвестное действие"
 	if kind == CharacterAction.ActionType.EAT and food_amount(character) <= 0.0:
-		return "Нет съедобных растений"
+		return "Нет ягод"
 	return ""
 
 
@@ -69,7 +69,7 @@ static func advance(character: CharacterData, action: CharacterAction, delta: fl
 		var portion: float = minf(before, FOOD_AMOUNT)
 		if portion <= 0.0 or not character.inventory.remove(resource, portion):
 			action.phase = CharacterAction.Phase.FAILED
-			return "Не удалось употребить растения: нет доступной порции"
+			return "Не удалось съесть ягоды: нет доступной порции"
 		var consumed: float = before - character.inventory.get_amount(resource)
 		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * (BAKED_SATIETY if baked else FOOD_SATIETY))
 	else:

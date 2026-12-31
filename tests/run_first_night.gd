@@ -46,7 +46,7 @@ func _run() -> void:
 	_key(KEY_F6)
 	var renderer: CharacterRenderer = game.character_renderer
 	_check(renderer.illustrated and not renderer.show_early_preview, "F6")
-	_check(renderer.SHEETS.size() == 10, "sheets")
+	_check(renderer.SHEETS.size() == 14, "sheets")
 	for sheet: Texture2D in renderer.SHEETS:
 		var pixels := sheet.get_image()
 		var cols := floori(pixels.get_width()/160.0)

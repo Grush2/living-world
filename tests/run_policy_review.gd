@@ -23,6 +23,9 @@ func _run() -> void:
 	game.player_hud._refresh()
 	var hero: CharacterData = game.player_manager.get_controlled_character(game.local_player.id)
 	var cell := hero.get_cell(MovementSystem.TILE_SIZE)
+	# Нужен гарантированный запас и на повторный сбор после сна, и на конкурирующих NPC.
+	game.resources.set_initial_amount(cell.x, cell.y, WOOD, 24.0)
+	game.resources.set_initial_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD, 24.0)
 	var controller: PlayerController = game.player_controller
 	var position := controller.get_global_transform_with_canvas() * GatherSystem.cell_center(cell)
 	var hud: PlayerHUD = game.player_hud
@@ -38,7 +41,7 @@ func _run() -> void:
 		_fail("При полном насыщении водой шкала жажды должна показывать 100%")
 		return
 	hud._policy_button.pressed.emit()
-	if (not hud._policy_dialog.visible or hud._policy_checks.size() != 4 or hud._policy_checks[hud.PersonalPolicyCommand.BUILD].button_pressed or hud._policy_checks[REST].button_pressed
+	if (not hud._policy_dialog.visible or hud._policy_checks.size() != 8 or hud._policy_checks[hud.PersonalPolicyCommand.BUILD].button_pressed or hud._policy_checks[REST].button_pressed
 		or hud._policy_dialog.get_ok_button().visible or hud._policy_sliders[CharacterAction.ActionType.DRINK].value != 75.0
 		or not await _capture(review_dir.path_join("01_policies.png"))):
 		_fail("Три независимых переключателя должны быть выключены по умолчанию")
@@ -46,11 +49,11 @@ func _run() -> void:
 	hud._policy_checks[REST].button_pressed = true
 	hud._policy_sliders[REST].value = 65
 	hud._policy_sliders[CharacterAction.ActionType.DRINK].value = 55
-	hud._policy_dialog.close_requested.emit()
 	_step(game.simulation, 1)
-	if hud._policy_dialog.visible or game.local_player.policy_deficits[REST - CharacterAction.ActionType.EAT] != 35:
-		_fail("Крестик не применил порог отдыха")
+	if not hud._policy_dialog.visible or game.local_player.policy_deficits[REST - CharacterAction.ActionType.EAT] != 35:
+		_fail("Порог отдыха не применился при открытом окне")
 		return
+	hud._policy_dialog.close_requested.emit()
 	if game.local_player.policy_deficits[CharacterAction.ActionType.DRINK - CharacterAction.ActionType.EAT] != 45:
 		_fail("Порог питья должен совпадать с направлением шкалы жажды")
 		return
@@ -121,7 +124,7 @@ func _run() -> void:
 	_step(game.simulation, 30)
 	if (game.local_player.plant_stock_target != 2 or hero.inventory.get_amount(ResourceData.ResourceType.WILD_FOOD) != 2.0
 		or game.command_processor.action_queue.get_action_count(hero.id) != 0):
-		_fail("Запас растений не остановился на указанной величине")
+		_fail("Запас ягод не остановился на указанной величине")
 		return
 	hud._refresh()
 	game.character_inspector.show_player_character()
@@ -136,7 +139,7 @@ func _run() -> void:
 		"seed": 42, "switches_default_off": true, "rest_toggle_from_menu": true,
 		"automatic_rest": true, "save_during_policy_rest": true,
 		"gather_resumed": true, "manual_stop": true, "policy_remained_enabled": true,
-		"rest_threshold_percent": 65, "close_applied_threshold": true, "stock_target": 2, "stock_reached": true,
+		"rest_threshold_percent": 65, "immediate_threshold": true, "stock_target": 2, "stock_reached": true,
 		"thirst_full_percent": 100, "drink_threshold_display_percent": 55,
 	}, "\t"))
 	report.close()

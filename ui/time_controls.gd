@@ -25,25 +25,24 @@ var _shown_behind: bool = false
 func setup(simulation: SimulationRunner) -> void:
 	_simulation = simulation
 	layer = 21
-	var top := CenterContainer.new()
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(top)
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top.offset_top = 8.0
-
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	top.add_child(_panel)
+	add_child(_panel)
+	_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_panel.offset_left = -8
+	_panel.offset_right = -8
+	_panel.offset_top = 8
 	_panel.add_theme_stylebox_override("panel", _style(Color("#142620f5")))
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 4)
-	margin.add_theme_constant_override("margin_bottom", 4)
+	margin.add_theme_constant_override("margin_left", 2)
+	margin.add_theme_constant_override("margin_right", 2)
+	margin.add_theme_constant_override("margin_top", 1)
+	margin.add_theme_constant_override("margin_bottom", 1)
 	_panel.add_child(margin)
 
 	var content := HBoxContainer.new()
-	content.add_theme_constant_override("separation", 9)
+	content.add_theme_constant_override("separation", 5)
 	margin.add_child(content)
 	var readout := HBoxContainer.new()
 	readout.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -65,13 +64,13 @@ func setup(simulation: SimulationRunner) -> void:
 	var controls := HBoxContainer.new()
 	content.add_child(controls)
 	_pause_button = _add_button(controls, "Пауза", _toggle_pause)
-	_pause_button.custom_minimum_size.x = 63.0
+	_pause_button.custom_minimum_size.x = 26.0
 	_pause_button.tooltip_text = "Пауза и продолжение (пробел)"
 	var key_number: int = 1
 	for speed: int in SPEED_KEYS.values():
 		var button := _add_button(controls, "×%d" % speed, _select_speed.bind(speed))
 		button.toggle_mode = true
-		button.custom_minimum_size.x = 31.0
+		button.custom_minimum_size.x = 28.0
 		button.tooltip_text = "Скорость ×%d (клавиша %d)" % [speed, key_number]
 		_speed_buttons[speed] = button
 		key_number += 1
@@ -140,7 +139,8 @@ func _refresh() -> void:
 		_shown_seconds = seconds
 		_phase = WorldClock.phase(tick)
 		_phase_icon.queue_redraw()
-		_time_label.text = "День %d · %s · %s" % [WorldClock.day(tick), WorldClock.formatted_time(tick), tr(PHASE_NAMES[_phase])]
+		_time_label.text = "День %d · %s" % [WorldClock.day(tick), WorldClock.formatted_time(tick)]
+		_phase_icon.tooltip_text = tr(PHASE_NAMES[_phase])
 
 	var paused: bool = _simulation.is_paused()
 	var speed: float = _simulation.get_speed()
@@ -150,7 +150,7 @@ func _refresh() -> void:
 	_shown_paused = paused
 	_shown_speed = speed
 	_shown_behind = behind
-	_pause_button.text = "Дальше" if paused else "Пауза"
+	_pause_button.text = "▶" if paused else "Ⅱ"
 	_pause_button.modulate = Color("#eed08b") if paused else Color.WHITE
 	_status.visible = paused or behind
 	_status.text = "На паузе" if paused else "Отставание"

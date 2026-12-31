@@ -61,7 +61,7 @@ msgid "policy.priority"
 msgstr "Приоритет работ · 1 — первый"
 
 msgid "craft.benefit"
-msgstr "Ускоряет подготовку связок в 2,5 раза."
+msgstr "Экономит 60% времени при подготовке связок."
 
 msgid "craft.requires"
 msgstr "Требуется камень ({amount})"
@@ -82,7 +82,7 @@ msgid "policy.stocks"
 msgstr "Автосбор · запас в инвентаре"
 
 msgid "stock.food"
-msgstr "Съедобные растения"
+msgstr "Ягоды"
 
 msgid "stock.wood"
 msgstr "Ветки"
@@ -175,7 +175,7 @@ msgid "menu.fullscreen"
 msgstr "Полноэкранный режим"
 
 msgid "menu.action_sounds"
-msgstr "Звуки выживания"
+msgstr "Звуки мира и действий"
 
 msgid "menu.reveal_actors"
 msgstr "Показывать героев и жителей за деревьями"
@@ -212,3 +212,33 @@ msgstr "Возьми рубило в правую руку в «Экипиров
 
 msgid "guide.use_tool"
 msgstr "Выбери «Подготовить рубилом», чтобы связать ветки быстрее."
+
+msgid "policy.night"
+msgstr "Распорядок ночи"
+
+msgid "policy.from"
+msgstr "С"
+
+msgid "policy.to"
+msgstr "до"
+
+msgid "policy.sleep"
+msgstr "Спать в своём шалаше"
+
+msgid "policy.fire"
+msgstr "Разводить и поддерживать огонь"
+
+msgid "policy.learned"
+msgstr "После первой ручной работы"
+
+msgid "stock.bundles"
+msgstr "Связки веток"
+
+msgid "stock.timber"
+msgstr "Рубка на дрова"
+
+msgid "policy.chopper"
+msgstr "Делать рубило на замену"
+
+msgid "policy.drill"
+msgstr "Делать новое огневое сверло"

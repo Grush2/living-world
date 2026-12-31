@@ -27,6 +27,9 @@ var _transfer_target_id: int = -1
 var _choosing_transfer_item: bool = false
 var item_system: CommandProcessor.ItemSystem
 var _menu_cell: Vector2i
+var _menu_tree := Vector2i(-1, -1)
+var _tree_atlas: Texture2D
+var _tree_mask := BitMap.new()
 var _menu_append: bool
 var _menu_anchor: Vector2
 var _selection_shift: bool
@@ -41,6 +44,12 @@ const MENU_PLACE_HUT: int = 102
 const MENU_WORK_HUT: int = 103
 const MENU_REMOVE_HUT: int = 104
 const MENU_REST_HUT: int = 105
+const Order = preload("res://simulation/commands/survival_command.gd")
+const MENU_SURVIVAL := 110
+const SURVIVAL_OPTIONS := {
+	Order.CUT: "Срубить сухой сук", Order.FEED: "Подбросить ветку",
+	Order.LOG: "Подложить дрова", Order.COOK: "Запечь ягоды · 1 порция",
+}
 var _remove_dialog: ConfirmationDialog
 var _remove_cell: Vector2i
 var _remove_site: ActionQueueSystem.ConstructionSystem.Site
@@ -274,9 +283,7 @@ func _to_cell(target: Vector2) -> Vector2i:
 
 
 static func quantity(value: float) -> String:
-	if value > 0 and value < 0.01:
-		return "<0,01"
-	return String.num(value, 2).trim_suffix(".0").replace(".", ",")
+	return str(floori(value))
 
 
 func _default_action(cell: Vector2i) -> int:
@@ -304,6 +311,8 @@ func _primary_action(cell: Vector2i) -> int:
 	for resource_type: int in GatherSystem.ACTION_NAMES:
 		if action_queue.gathering != null and _preview_error(resource_type, cell).is_empty():
 			available.append(resource_type)
+	if _last_context_action >= MENU_SURVIVAL and _preview_error(_last_context_action, cell).is_empty():
+		return _last_context_action
 	if available.has(_last_context_action):
 		return _last_context_action
 	if available.has(fallback):
@@ -312,6 +321,9 @@ func _primary_action(cell: Vector2i) -> int:
 
 
 func _preview_error(option: int, cell: Vector2i) -> String:
+	if option >= MENU_SURVIVAL:
+		var actor := player_manager.get_controlled_character(player_id)
+		return action_queue.survival.reason(actor, option - MENU_SURVIVAL, cell)
 	var center: Vector2 = GatherSystem.cell_center(cell)
 	if option == MENU_MOVE:
 		return "" if movement_system.is_position_walkable(center) else "Непроходимая клетка"
@@ -433,7 +445,7 @@ func _process(_delta: float) -> void:
 			match option:
 				MENU_MOVE: _hover_action = "Переместиться"
 				MENU_DRINK: _hover_action = "Попить воды"
-				_: _hover_action = GatherSystem.ACTION_NAMES[option]
+				_: _hover_action = SURVIVAL_OPTIONS[option - MENU_SURVIVAL] if option >= MENU_SURVIVAL else GatherSystem.ACTION_NAMES[option]
 	var label: String = _placement_hint(cell) if placing_hut else _hover_hint_text(cell)
 	if _context_hint.text != label:
 		_context_hint.text = label
@@ -460,14 +472,19 @@ func _hover_hint_text(cell: Vector2i) -> String:
 	if not site.is_empty():
 		label += "\n" + site
 	var gathering: GatherSystem = action_queue.gathering if action_queue != null else null
-	if gathering != null and gathering.resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) > 0.0:
-		label += "\nЕсть съедобные растения"
+	if gathering != null and gathering.resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) >= 1.0:
+		label += "\nЕсть спелые ягоды"
+	if action_queue.survival != null and action_queue.survival.fires.has(cell):
+		label += "\n" + _fire_title(cell)
 	return label
 
 
 func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 	var character: CharacterData = player_manager.get_controlled_character(player_id)
 	if character == null:
+		return
+	if option >= MENU_SURVIVAL:
+		simulation.enqueue_command(Order.new(player_id, character.id, option - MENU_SURVIVAL, cell))
 		return
 	var command: SimulationCommand
 	match option:
@@ -491,15 +508,53 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 func _building_cell_at(world_position: Vector2) -> Vector2i:
 	var cell := _to_cell(world_position)
 	var sites := action_queue.construction.sites
+	if action_queue.survival != null and action_queue.survival.fires.has(cell):
+		return cell
 	if sites.has(cell):
 		return cell
-	# Верх крыши выступает на четыре пикселя в клетку выше.
+	# Верх крыши выступает в клетку выше входа.
 	var below := cell + Vector2i.DOWN
 	if sites.has(below) and sites[below].is_complete():
 		var offset := world_position - GatherSystem.cell_center(below)
-		if offset.y >= -20.0 and absf(offset.x) <= (offset.y + 20.0) * 0.5:
+		if offset.y >= -27.0 and absf(offset.x) <= (offset.y + 27.0) * 0.6:
 			return below
 	return ActionQueueSystem.ConstructionSystem.NO_SITE
+
+
+func _tree_at(point: Vector2) -> Vector2i:
+	const Catalog = preload("res://presentation/world/tree_catalog.gd")
+	var none := ActionQueueSystem.ConstructionSystem.NO_SITE
+	if character_renderer == null or not character_renderer.is_visible_in_tree():
+		return none
+	var nature := character_renderer.nature
+	if nature == null or nature.catalog == null:
+		return none
+	# Только при вызове меню. Ищем спереди назад, учитывая сдвиг ствола и отражение кроны.
+	var trees := nature.visible_trees(Rect2(point, Vector2.ONE), character_renderer.get_screen_scale())
+	trees.reverse()
+	for foot in trees:
+		var style: int = nature.styles[foot]
+		var species := Catalog.species_for(style)
+		var rect: Rect2 = nature.catalog.rects[style]
+		rect.position += foot
+		if not rect.has_point(point):
+			continue
+		var uv := (point - rect.position) / rect.size
+		if style % 2 == 1:
+			uv.x = 1.0 - uv.x
+		var region: Rect2 = nature.catalog.regions[species]
+		var pixel := Vector2i(region.position + uv * region.size)
+		if _tree_atlas != nature.catalog.atlas:
+			_tree_atlas = nature.catalog.atlas
+			_tree_mask.create_from_image_alpha(_tree_atlas.get_image(), 0.3)
+		if _tree_mask.get_bitv(pixel):
+			return _to_cell(foot) if species < Catalog.Plant.TEMPERATE_SHRUB else none
+	return none
+
+
+func _fire_title(cell: Vector2i) -> String:
+	var seconds := ceili(action_queue.survival.fires[cell] * SimulationCore.TICK_INTERVAL)
+	return "Костёр · %d:%02d" % [floori(seconds / 60.0), seconds % 60]
 
 
 func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vector2i = ActionQueueSystem.ConstructionSystem.NO_SITE) -> void:
@@ -508,6 +563,7 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 	_cell_menu.hide_on_item_selection = true
 	var gathering: GatherSystem = action_queue.gathering
 	_menu_cell = _to_cell(make_canvas_position_local(screen_position)) if selected_cell == ActionQueueSystem.ConstructionSystem.NO_SITE else selected_cell
+	_menu_tree = _menu_cell
 	if context_trace != null:
 		context_trace.record("OPEN_MENU_CALLED", {"point": str(screen_position), "cell": str(_menu_cell), "append": append})
 	if gathering == null or not gathering.resources.is_inside(_menu_cell.x, _menu_cell.y):
@@ -529,6 +585,19 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 		_add_option("%s · запас %s" % [
 			GatherSystem.ACTION_NAMES[resource_type], quantity(amount)
 		], resource_type)
+	if not append and action_queue.survival != null:
+		var survival := action_queue.survival
+		if selected_cell == ActionQueueSystem.ConstructionSystem.NO_SITE and not survival.fires.has(_menu_cell) and not action_queue.construction.sites.has(_menu_cell):
+			var picked := _tree_at(make_canvas_position_local(screen_position))
+			if picked != ActionQueueSystem.ConstructionSystem.NO_SITE:
+				_menu_tree = picked
+		if ResourceGenerator.has_tree(movement_system.world, _menu_tree):
+			_cell_menu.add_separator("Дерево · сухих сучьев: %d" % survival.timber_left(_menu_tree))
+			_add_option(SURVIVAL_OPTIONS[Order.CUT], MENU_SURVIVAL + Order.CUT)
+		if survival.fires.has(_menu_cell):
+			_cell_menu.add_separator(_fire_title(_menu_cell))
+			for kind: int in [Order.FEED, Order.LOG, Order.COOK]:
+				_add_option(SURVIVAL_OPTIONS[kind], MENU_SURVIVAL + kind)
 	if not append and action_queue.construction.is_buildable(_menu_cell):
 		var site := action_queue.construction.describe(_menu_cell)
 		if site.is_empty():
@@ -588,7 +657,9 @@ func _open_transfer_items(target_id: int) -> void:
 	var resources := contents.keys()
 	resources.sort()
 	for resource: int in resources:
-		var amount: float = contents[resource]
+		var amount := floorf(contents[resource])
+		if amount < 1:
+			continue
 		if amount > 1.0:
 			_add_resource_transfer(resource, 1.0, "1 ед.")
 		_add_resource_transfer(resource, amount, "%s ед. · весь запас" % quantity(amount))
@@ -665,7 +736,7 @@ func _place_menu() -> void:
 
 
 func _add_option(label: String, option: int) -> void:
-	var reason: String = _preview_error(option, _menu_cell)
+	var reason: String = _preview_error(option, _menu_tree if option == MENU_SURVIVAL + Order.CUT else _menu_cell)
 	_cell_menu.add_item(label if reason.is_empty() else label + " · " + reason, option)
 	_cell_menu.set_item_disabled(_cell_menu.item_count - 1, not reason.is_empty())
 
@@ -710,6 +781,8 @@ func _on_menu_selected(option: int) -> void:
 	if option == MENU_REMOVE_HUT:
 		_open_build_removal.call_deferred(_menu_cell)
 		return
+	if option == MENU_SURVIVAL + Order.CUT:
+		_menu_cell = _menu_tree
 	var append: bool = _menu_append or _selection_shift or Input.is_physical_key_pressed(KEY_SHIFT)
 	if option != MENU_PLACE_HUT and option != MENU_WORK_HUT and option != MENU_REST_HUT and _preview_error(option, _menu_cell).is_empty():
 		_last_context_action = option

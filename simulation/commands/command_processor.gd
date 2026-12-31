@@ -7,6 +7,8 @@ const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
 const BuildCommand = preload("res://simulation/commands/build_command.gd")
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
+const Clock = preload("res://simulation/world_clock.gd")
+const Policy = PersonalPolicyCommand
 const MANUAL_POLICY_DELAY := 50
 const POLICY_CHECK_INTERVAL := 20
 const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
@@ -41,7 +43,7 @@ func _init(
 
 func _on_policy_owner_changed(character_id: int) -> void:
 	var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(character_id)
-	if pending != null and (pending.policy_recovery or pending.policy_stock_target > 0 or pending.policy_build):
+	if pending != null and (pending.routine != 0 or pending.policy_recovery or pending.policy_stock_target > 0 or pending.policy_build):
 		action_queue.cancel(character_id)
 
 
@@ -79,6 +81,23 @@ func execute(command: SimulationCommand) -> bool:
 		return false
 
 	if command is PersonalPolicyCommand:
+		if Policy.DEFAULTS.has(command.action_type):
+			var kind: int = command.action_type
+			var value: int = command.value
+			if kind in [Policy.NIGHT_REST, Policy.NIGHT_FIRE, Policy.CHOPPER, Policy.DRILL]:
+				value = int(command.enabled)
+			if not Policy.valid_routine(kind, value, player):
+				last_error = "Сначала выполни действие вручную или проверь настройку"
+				return false
+			player.routines[kind] = value
+			var pending: ActionQueueSystem.PendingQueue = action_queue._pending.get(character.id)
+			if pending != null and pending.routine == kind:
+				if (value == 0
+					or (kind == Policy.BUNDLES and character.inventory.get_amount(InventoryData.PREPARED_BRANCHES) >= value)
+					or (kind == Policy.TIMBER and character.inventory.get_amount(InventoryData.TIMBER) >= value)):
+					action_queue.cancel(character.id)
+			player.policy_retry_tick = 0
+			return true
 		if command.action_type == PersonalPolicyCommand.PRIORITIES:
 			if not PersonalPolicyCommand.valid_order(command.order):
 				last_error = "Некорректный порядок работ"
@@ -92,6 +111,7 @@ func execute(command: SimulationCommand) -> bool:
 				return false
 			if command.enabled:
 				player.personal_policy |= PersonalPolicyCommand.BUILD_BIT
+				player.policy_retry_tick = 0
 			else:
 				player.personal_policy &= ~PersonalPolicyCommand.BUILD_BIT
 				action_queue.disable_policy_build(character.id)
@@ -102,6 +122,7 @@ func execute(command: SimulationCommand) -> bool:
 				return false
 			var resource: int = PersonalPolicyCommand.STOCK_RESOURCES[command.action_type]
 			player.stock_targets[resource] = command.value
+			player.policy_retry_tick = 0
 			action_queue.trim_policy_gather(character, command.value, resource)
 			return true
 		if not RecoveryActionSystem.supports(command.action_type):
@@ -112,17 +133,19 @@ func execute(command: SimulationCommand) -> bool:
 				last_error = "Недопустимый порог действия"
 				return false
 			player.policy_deficits[command.action_type - CharacterAction.ActionType.EAT] = command.value
+			player.policy_retry_tick = 0
 			return true
 		var bit: int = 1 << command.action_type
 		if command.enabled:
 			player.personal_policy |= bit
+			player.policy_retry_tick = 0
 		else:
 			player.personal_policy &= ~bit
 			action_queue.disable_policy_recovery(character.id, command.action_type)
 		return true
 
 	if command is SurvivalOrder:
-		last_error = action_queue.submit_survival(character, command.kind)
+		last_error = action_queue.submit_survival(character, command.kind, command.cell)
 		return last_error.is_empty()
 
 	if command is MovementCommand:
@@ -230,10 +253,19 @@ func update() -> void:
 
 func update_personal_policies(tick: int) -> void:
 	for player: PlayerData in player_manager._players.values():
-		if tick < player.policy_retry_tick or (player.personal_policy == 0 and player.stock_targets.values().max() == 0):
+		if tick < player.policy_retry_tick or (player.personal_policy == 0 and player.stock_targets.values().max() == 0 and player.routines.is_empty()):
 			continue
 		var actor := player_manager.get_controlled_character(player.id)
-		if actor == null or not action_queue.can_start_policy_recovery(actor.id):
+		if actor == null or not actor.is_alive:
+			continue
+		if not player.routines.is_empty():
+			var running: ActionQueueSystem.PendingQueue = action_queue._pending.get(actor.id)
+			var sleeping := running != null and running.routine == Policy.NIGHT_REST
+			if sleeping or action_queue.get_action_count(actor.id) == 0 or (running != null and running.policy_stock_target > 0):
+				if _schedule(player, actor, tick, sleeping):
+					player.policy_retry_tick = tick + POLICY_CHECK_INTERVAL
+					continue
+		if not action_queue.can_start_policy_recovery(actor.id):
 			continue
 		player.policy_retry_tick = tick + POLICY_CHECK_INTERVAL
 		var available := player.personal_policy & ~PersonalPolicyCommand.BUILD_BIT
@@ -247,6 +279,8 @@ func update_personal_policies(tick: int) -> void:
 			pending.policy_stock_target > 0 or pending.gather_action.repeat_gather)
 		if not collecting and action_queue.get_action_count(actor.id) != 0:
 			continue
+		if not collecting and not player.routines.is_empty() and _start_production(player, actor):
+			continue
 		for task in player.work_order:
 			if task == PersonalPolicyCommand.BUILD:
 				if (player.personal_policy & PersonalPolicyCommand.BUILD_BIT) != 0 and action_queue.start_policy_build(actor, collecting):
@@ -258,6 +292,92 @@ func update_personal_policies(tick: int) -> void:
 			var target := player.stock_targets[resource]
 			if target > 0 and action_queue.start_policy_gather(actor, target, resource):
 				break
+
+
+func _schedule(player: PlayerData, actor: CharacterData, tick: int, sleeping: bool) -> bool:
+	var start: int = player.routines.get(Policy.SLEEP_HOUR, 22)
+	var end: int = player.routines.get(Policy.WAKE_HOUR, 6)
+	var hour := floori(Clock.hour(tick))
+	var night := posmod(hour - start, 24) < posmod(end - start, 24)
+	var critical := actor.needs.is_critical(CharacterNeeds.Need.SATIETY) or actor.needs.is_critical(CharacterNeeds.Need.HYDRATION)
+	if sleeping and (not night or critical):
+		action_queue.cancel(actor.id)
+	if not night or critical or (player.routines.get(Policy.NIGHT_REST, 0) == 0 and player.routines.get(Policy.NIGHT_FIRE, 0) == 0):
+		return false
+	var hut := SurvivalSystem.NONE
+	var distance := 1.0e20
+	for cell: Vector2i in action_queue.construction.sites:
+		var site := action_queue.construction.sites[cell]
+		if site.builder_id == actor.id and site.is_complete() and action_queue.construction.hut_rest_error(actor.id, cell).is_empty():
+			var d := actor.position.distance_squared_to(GatherSystem.cell_center(cell))
+			if d < distance:
+				hut = cell
+				distance = d
+	if player.routines.get(Policy.NIGHT_FIRE, 0) == 1:
+		var anchor := actor.get_cell() if hut == SurvivalSystem.NONE else hut
+		var fire := SurvivalSystem.NONE
+		for offset: Vector2i in SurvivalSystem.OFFSETS:
+			if survival.fires.has(anchor + offset):
+				fire = anchor + offset
+				break
+		var kind := SurvivalOrder.LIGHT
+		if fire == SurvivalSystem.NONE:
+			for offset: Vector2i in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]:
+				if survival.reason(actor, kind, anchor + offset).is_empty() and anchor + offset != SurvivalSystem.NONE:
+					fire = anchor + offset
+					break
+		elif survival.fires[fire] < 180:
+			kind = SurvivalOrder.LOG if actor.inventory.has_amount(InventoryData.TIMBER, 1.0) else SurvivalOrder.FEED
+		else:
+			kind = -1
+		if kind != -1 and fire != SurvivalSystem.NONE and action_queue.submit_survival(actor, kind, fire).is_empty():
+			action_queue._pending[actor.id].routine = Policy.NIGHT_FIRE
+			return true
+	if sleeping:
+		return true
+	if player.routines.get(Policy.NIGHT_REST, 0) == 1 and hut != SurvivalSystem.NONE and action_queue.submit_hut_rest(actor, hut, true).is_empty():
+		action_queue._pending[actor.id].routine = Policy.NIGHT_REST
+		return true
+	return false
+
+
+func _start_production(player: PlayerData, actor: CharacterData) -> bool:
+	var started := 0
+	if player.routines.get(Policy.CHOPPER, 0) == 1:
+		var usable := false
+		for id: int in items.item_ids(actor.id):
+			if items.get_item(id).condition >= SurvivalSystem.WEAR:
+				usable = true
+				break
+		if not usable and action_queue.submit_craft(actor).is_empty():
+			started = Policy.CHOPPER
+	if started == 0 and player.routines.get(Policy.DRILL, 0) == 1 and action_queue.submit_survival(actor, SurvivalOrder.DRILL).is_empty():
+		started = Policy.DRILL
+	if started == 0 and player.routines.get(Policy.BUNDLES, 0) > actor.inventory.get_amount(InventoryData.PREPARED_BRANCHES):
+		if action_queue.submit_branch_work(actor, action_queue.get_usable_chopper_id(actor) > 0).is_empty():
+			started = Policy.BUNDLES
+	if (started == 0 and player.routines.get(Policy.TIMBER, 0) > actor.inventory.get_amount(InventoryData.TIMBER)
+		and action_queue.get_usable_chopper_id(actor) > 0):
+		var attempts := 0
+		var origin := actor.get_cell()
+		for radius in range(1, 7):
+			for y in range(-radius, radius + 1):
+				for x in range(-radius, radius + 1):
+					if maxi(absi(x), absi(y)) != radius:
+						continue
+					var tree := origin + Vector2i(x, y)
+					if survival.timber_left(tree) <= 0:
+						continue
+					attempts += 1
+					if attempts > 4:
+						return false
+					if action_queue.submit_survival(actor, SurvivalOrder.CUT, tree).is_empty():
+						action_queue._pending[actor.id].routine = Policy.TIMBER
+						return true
+	if started == 0:
+		return false
+	action_queue._pending[actor.id].routine = started
+	return true
 
 
 func _choose_policy_recovery(actor: CharacterData, mask: int, thresholds: Array[int]) -> int:

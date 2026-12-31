@@ -99,6 +99,7 @@ func update_fires(fires: Dictionary[Vector2i, int]) -> void:
 			_campfires[cell] = view
 			add_child(view)
 		_campfires[cell].set_ambient(modulate)
+		_campfires[cell].update_fuel(fires[cell])
 
 
 func set_world(new_world: WorldData) -> void:

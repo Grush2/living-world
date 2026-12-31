@@ -1,14 +1,14 @@
 class_name GatherSystem
 extends RefCounted
 
-const CYCLE_SECONDS: float = 2.0
+const CYCLE_SECONDS: float = 4.0
 const CYCLE_TICKS: int = int(CYCLE_SECONDS / SimulationCore.TICK_INTERVAL)
 const MAX_AMOUNT: float = 1.0
 const ARRIVAL_DISTANCE: float = 0.1
 const ACTION_NAMES: Dictionary[int, String] = {
 	ResourceData.ResourceType.WOOD: "Сбор веток",
 	ResourceData.ResourceType.STONE: "Сбор камней",
-	ResourceData.ResourceType.WILD_FOOD: "Сбор растений",
+	ResourceData.ResourceType.WILD_FOOD: "Сбор ягод",
 }
 
 var resources: ResourceData
@@ -25,9 +25,13 @@ func validate(cell: Vector2i, resource_type: int) -> String:
 		return "Этот ресурс пока нельзя собирать"
 	if not resources.is_inside(cell.x, cell.y) or not _movement.is_position_walkable(cell_center(cell)):
 		return "Источник недоступен"
-	if resources.get_amount(cell.x, cell.y, resource_type) <= 0.0:
+	if resources.get_amount(cell.x, cell.y, resource_type) < MAX_AMOUNT:
 		return "Источник исчерпан"
 	return ""
+
+
+static func cycle_ticks(actor: CharacterData) -> int:
+	return actor.work_ticks(CharacterData.GATHERING_SKILL, CYCLE_TICKS)
 
 
 func advance(character: CharacterData, action: CharacterAction) -> String:
@@ -52,16 +56,16 @@ func advance(character: CharacterData, action: CharacterAction) -> String:
 		return ""
 
 	action.gather_ticks += 1
-	if action.gather_ticks < CYCLE_TICKS:
+	if action.gather_ticks < cycle_ticks(character):
 		return ""
 
 	var error: String = validate(cell, action.resource_type)
 	if error.is_empty():
 		var collected: float = resources.collect_into(
-			cell, action.resource_type, action.gather_limit, character.inventory
+			cell, action.resource_type, MAX_AMOUNT, character.inventory
 		)
 		if collected > 0.0:
-			character.improve_skill(CharacterData.GATHERING_SKILL, collected)
+			character.practice(CharacterData.GATHERING_SKILL, collected)
 			character.last_gather_gain = collected
 			character.last_gather_resource = action.resource_type
 		else:

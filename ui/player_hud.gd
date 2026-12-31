@@ -22,12 +22,15 @@ var _notice_until := 0
 var _dismissed_hints: Dictionary[String, bool] = {}
 var _policy_button: Button
 var _policy_dialog: AcceptDialog
+var _policy_scroll := ScrollContainer.new()
 var policy_content: VBoxContainer
 var _policy_checks: Dictionary[int, CheckBox] = {}
 var _policy_sliders: Dictionary[int, HSlider] = {}
 var _work_rows := VBoxContainer.new()
 var _work_order: Array[int] = PersonalPolicyCommand.TASKS.duplicate()
 var _task_controls: Dictionary[int, HBoxContainer] = {}
+var _routine_rows: Dictionary[int, Control] = {}
+var _hours: Dictionary[int, OptionButton] = {}
 var _policy_labels: Array[Callable] = []
 
 
@@ -51,7 +54,6 @@ var _food_bar: ProgressBar
 var _water_bar: ProgressBar
 var _energy_bar: ProgressBar
 var _hint_label: Label
-var _eat_button: Button
 var _rest_button: Button
 
 var _refresh_timer: float = 0.0
@@ -166,7 +168,6 @@ func _ready() -> void:
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(actions)
-	_eat_button = _create_action_button(actions, "Поесть", CharacterAction.ActionType.EAT)
 	_rest_button = _create_action_button(actions, "Отдохнуть", CharacterAction.ActionType.REST)
 	_guide_button = Button.new()
 	_guide_button.toggle_mode = true
@@ -330,7 +331,11 @@ func _create_policy_dialog() -> void:
 	content.custom_minimum_size.x = 310
 	policy_content = content
 	content.add_theme_constant_override("separation", 4)
-	_policy_dialog.add_child(content)
+	_policy_scroll.custom_minimum_size = Vector2(335, 340)
+	_policy_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_policy_dialog.add_child(_policy_scroll)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_policy_scroll.add_child(content)
 	_policy_heading(content, "policy.needs")
 	_add_policy_row(content, CharacterAction.ActionType.EAT, "policy.eat", "policy.satiety")
 	_add_policy_row(content, CharacterAction.ActionType.DRINK, "policy.drink", "policy.hydration")
@@ -348,6 +353,52 @@ func _create_policy_dialog() -> void:
 	_policy_checks[PersonalPolicyCommand.BUILD] = build
 	_task_row(PersonalPolicyCommand.BUILD).add_child(build)
 	_refresh_order()
+	content.add_child(HSeparator.new())
+	_policy_heading(content, "policy.night")
+	var hours := HBoxContainer.new()
+	content.add_child(hours)
+	_add_hour(hours, PersonalPolicyCommand.SLEEP_HOUR, "policy.from")
+	_add_hour(hours, PersonalPolicyCommand.WAKE_HOUR, "policy.to")
+	_routine_toggle(content, PersonalPolicyCommand.NIGHT_REST, "policy.sleep")
+	_routine_toggle(content, PersonalPolicyCommand.NIGHT_FIRE, "policy.fire")
+	_policy_heading(content, "policy.learned")
+	for kind: int in [PersonalPolicyCommand.BUNDLES, PersonalPolicyCommand.TIMBER]:
+		var group := VBoxContainer.new()
+		_routine_rows[kind] = group
+		content.add_child(group)
+		_add_policy_row(group, kind, "stock.bundles" if kind == PersonalPolicyCommand.BUNDLES else "stock.timber", "")
+	_routine_toggle(content, PersonalPolicyCommand.CHOPPER, "policy.chopper")
+	_routine_toggle(content, PersonalPolicyCommand.DRILL, "policy.drill")
+	for kind in _policy_checks:
+		_policy_checks[kind].toggled.connect(_toggle_policy.bind(kind))
+	for kind in _policy_sliders:
+		_policy_sliders[kind].value_changed.connect(_change_threshold.bind(kind))
+
+
+func _add_hour(row: Control, kind: int, title: String) -> void:
+	var label := Label.new()
+	label.text = title
+	row.add_child(label)
+	var hour := OptionButton.new()
+	row.add_child(hour)
+	for i in 24:
+		hour.add_item("%02d:00" % i)
+	_hours[kind] = hour
+	hour.item_selected.connect(func(value: int) -> void: _send_policy(kind, true, value))
+
+
+func _routine_toggle(content: Control, kind: int, title: String) -> void:
+	var check := CheckBox.new()
+	check.text = title
+	check.add_theme_font_size_override("font_size", 14)
+	content.add_child(check)
+	_routine_rows[kind] = check
+	_policy_checks[kind] = check
+
+
+func _refresh_unlocks(player: PlayerData) -> void:
+	for kind: int in PersonalPolicyCommand.UNLOCKS:
+		_routine_rows[kind].visible = player.has_automation(PersonalPolicyCommand.UNLOCKS[kind])
 
 
 func _task_row(kind: int) -> HBoxContainer:
@@ -374,6 +425,7 @@ func _move_priority(kind: int, direction: int) -> void:
 	_work_order[position] = _work_order[next]
 	_work_order[next] = kind
 	_refresh_order()
+	_send_policy(PersonalPolicyCommand.PRIORITIES, false, -1, _work_order)
 
 
 func _refresh_order() -> void:
@@ -393,8 +445,8 @@ func _policy_heading(content: VBoxContainer, key: String) -> void:
 
 
 func _add_policy_row(content: VBoxContainer, kind: int, title: String, format: String) -> void:
-	var stock := PersonalPolicyCommand.STOCK_RESOURCES.has(kind)
-	if stock:
+	var stock := kind < 0
+	if PersonalPolicyCommand.STOCK_RESOURCES.has(kind):
 		var group := VBoxContainer.new()
 		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		group.add_theme_constant_override("separation", 0)
@@ -432,33 +484,28 @@ func _add_policy_row(content: VBoxContainer, kind: int, title: String, format: S
 	refresh.call()
 
 
+func _send_policy(kind: int, enabled: bool, value := -1, order: Array[int] = []) -> void:
+	var actor := player_manager.get_controlled_character(player_id)
+	if actor != null:
+		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, actor.id, kind, enabled, value, order))
+
+
+func _toggle_policy(enabled: bool, kind: int) -> void:
+	_send_policy(kind, enabled, int(enabled) if kind < 0 else -1)
+
+
+func _change_threshold(value: float, kind: int) -> void:
+	_send_policy(kind, false, int(value) if kind < 0 else 100 - int(value))
+
+
 func _apply_policy_dialog() -> void:
 	_policy_dialog.hide()
-	var hero := player_manager.get_controlled_character(player_id)
-	var player := player_manager.get_player(player_id)
-	if hero == null or player == null:
-		return
-	if _work_order != player.work_order:
-		_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, PersonalPolicyCommand.PRIORITIES, false, -1, _work_order))
-	for kind in _policy_checks:
-		var enabled := _policy_checks[kind].button_pressed
-		if enabled != ((player.personal_policy & (1 << kind)) != 0):
-			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, enabled))
-		if not _policy_sliders.has(kind):
-			continue
-		var shown := int(_policy_sliders[kind].value)
-		var deficit := 100 - shown
-		if deficit != player.policy_deficits[kind - CharacterAction.ActionType.EAT]:
-			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, false, deficit))
-	for kind: int in PersonalPolicyCommand.STOCK_RESOURCES:
-		var target := int(_policy_sliders[kind].value)
-		if target != player.stock_targets[PersonalPolicyCommand.STOCK_RESOURCES[kind]]:
-			_simulation.enqueue_command(PersonalPolicyCommand.new(player_id, hero.id, kind, false, target))
 
 
 func _open_policy_dialog() -> void:
 	load_policy_controls()
-	_policy_dialog.popup_centered()
+	var height := mini(670, int(get_viewport().get_visible_rect().size.y) - 64)
+	_policy_dialog.popup_centered(Vector2i(362, height))
 
 
 func load_policy_controls() -> void:
@@ -468,13 +515,23 @@ func load_policy_controls() -> void:
 	_work_order.assign(player.work_order)
 	_refresh_order()
 	for kind in _policy_checks:
-		_policy_checks[kind].button_pressed = (player.personal_policy & (1 << kind)) != 0
+		if kind < 0:
+			_policy_checks[kind].set_pressed_no_signal(player.routines.get(kind, 0) > 0)
+			continue
+		_policy_checks[kind].set_pressed_no_signal((player.personal_policy & (1 << kind)) != 0)
 		if not _policy_sliders.has(kind):
 			continue
 		var deficit := player.policy_deficits[kind - CharacterAction.ActionType.EAT]
-		_policy_sliders[kind].value = 100 - deficit
+		_policy_sliders[kind].set_value_no_signal(100 - deficit)
 	for kind: int in PersonalPolicyCommand.STOCK_RESOURCES:
-		_policy_sliders[kind].value = player.stock_targets[PersonalPolicyCommand.STOCK_RESOURCES[kind]]
+		_policy_sliders[kind].set_value_no_signal(player.stock_targets[PersonalPolicyCommand.STOCK_RESOURCES[kind]])
+	for kind in _hours:
+		_hours[kind].select(player.routines.get(kind, PersonalPolicyCommand.DEFAULTS[kind]))
+	for kind: int in [PersonalPolicyCommand.BUNDLES, PersonalPolicyCommand.TIMBER]:
+		_policy_sliders[kind].set_value_no_signal(player.routines.get(kind, 0))
+	for refresh in _policy_labels:
+		refresh.call()
+	_refresh_unlocks(player)
 
 
 func attach_policy_controls(parent: Control) -> void:
@@ -484,7 +541,7 @@ func attach_policy_controls(parent: Control) -> void:
 
 func release_policy_controls() -> void:
 	_apply_policy_dialog()
-	policy_content.reparent(_policy_dialog, false)
+	policy_content.reparent(_policy_scroll, false)
 
 
 # Подключение игрока
@@ -629,6 +686,8 @@ func _refresh() -> void:
 		)
 	)
 	_show_guide(character)
+	if policy_content.is_visible_in_tree() and player_manager.get_player(player_id) != null:
+		_refresh_unlocks(player_manager.get_player(player_id))
 
 	if character == null:
 		_policy_button.disabled = true
@@ -642,7 +701,6 @@ func _refresh() -> void:
 		_water_bar.value = 0.0
 		_energy_bar.value = 0.0
 		_hint_label.text = ""
-		_eat_button.disabled = true
 		_rest_button.disabled = true
 
 		return
@@ -667,11 +725,8 @@ func _refresh() -> void:
 	_energy_bar.value = character.needs.get_value(
 		CharacterNeeds.Need.ENERGY
 	)
-	_eat_button.disabled = false
 	_rest_button.disabled = false
 	_policy_button.disabled = false
-	var food: float = RecoveryActionSystem.food_amount(character)
-	_eat_button.text = "Поесть (%s)" % String.num_scientific(food)
 	var activity: String = action_queue.get_activity_text(character.id)
 	if activity.is_empty():
 		activity = "Движение" if character.activity == CharacterData.Activity.MOVING else "Ожидание"

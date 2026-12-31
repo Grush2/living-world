@@ -39,8 +39,8 @@ func _test_route_and_cycle() -> void:
 		and game.actions.get_gather_text(game.hero.id) == "Сбор веток — 0%", "Сбор начинается при прибытии")
 	game.step(TICKS - 1)
 	_check(game.hero.get_skill(&"gathering") == 0.0, "До передачи ресурса практики нет")
-	_check(game.actions.get_gather_text(game.hero.id) == "Сбор веток — 95%"
-		and game.hero.inventory.is_empty() and game.stock(SOURCE) == 3.5, "До завершения 20 тиков запасы не меняются")
+	_check(game.actions.get_gather_text(game.hero.id) == "Сбор веток — 98%"
+		and game.hero.inventory.is_empty() and game.stock(SOURCE) == 3.5, "До завершения полного цикла запасы не меняются")
 	game.step()
 	_check(game.hero.inventory.get_amount(WOOD) == 1.0 and game.stock(SOURCE) == 2.5
 		and game.actions.get_action_count(game.hero.id) == 0, "Завершение списывает и зачисляет ровно единицу")
@@ -139,7 +139,7 @@ func _test_queue_and_cancellation() -> void:
 	game.step(19)
 	_check(game.hero.position == GatherSystem.cell_center(SOURCE) and game.hero.inventory.is_empty(),
 		"Следующий маршрут ждёт окончания сбора")
-	game.step(35)
+	game.step(TICKS + 15)
 	_check(game.hero.position == GatherSystem.cell_center(HOME) and game.hero.inventory.get_amount(WOOD) == 1.0,
 		"Движение, сбор и следующее движение выполняются по порядку")
 
@@ -178,15 +178,15 @@ func _test_stock_contention() -> void:
 	var before: float = game.stock(HOME, FOOD)
 	game.gather(HOME, FOOD)
 	game.step(TICKS + 1)
-	_check(game.stock(HOME, FOOD) == 0.0 and game.hero.inventory.get_amount(FOOD) == before,
-		"Дробный остаток выдаётся точно по фактическому Float32")
-	_check(game.hero.get_skill(&"gathering") == before, "Практика равна фактическому дробному остатку")
+	_check(game.stock(HOME, FOOD) == before and game.hero.inventory.is_empty(),
+		"Незрелый запас остаётся на карте")
+	_check(game.hero.get_skill(&"gathering") == 0.0, "Дробный остаток не даёт практики")
 
 	game = Fixture.new()
-	game.resources.set_initial_amount(HOME.x, HOME.y, FOOD, 0.75)
+	game.resources.set_initial_amount(HOME.x, HOME.y, FOOD, 1.0)
 	game.gather(HOME, FOOD)
 	game.step(TICKS)
-	game.resources.extract(HOME.x, HOME.y, FOOD, 0.75)
+	game.resources.extract(HOME.x, HOME.y, FOOD, 1.0)
 	game.step()
 	_check(game.hero.inventory.is_empty() and game.stock(HOME, FOOD) == 0.0
 		and game.errors == ["Источник исчерпан"], "Исчерпание источника во время сбора не даёт бесплатной награды")
@@ -211,10 +211,10 @@ func _test_stock_contention() -> void:
 	game.gather(HOME, FOOD)
 	game.runner.enqueue_command(GatherCommand.new(game.other_player.id, game.other.id, HOME, FOOD))
 	game.step(TICKS + 1)
-	_check(game.hero.get_skill(&"gathering") == 1.0 and game.other.get_skill(&"gathering") == 0.25,
+	_check(game.hero.get_skill(&"gathering") == 1.0 and game.other.get_skill(&"gathering") == 0.0,
 		"Соперники получают практику только за свою долю")
-	_check(game.hero.inventory.get_amount(FOOD) == 1.0 and game.other.inventory.get_amount(FOOD) == 0.25
-		and game.stock(HOME, FOOD) == 0.0, "Два сборщика делят фактический остаток в порядке исполнения")
+	_check(game.hero.inventory.get_amount(FOOD) == 1.0 and game.other.inventory.get_amount(FOOD) == 0.0
+		and game.stock(HOME, FOOD) == 0.25, "Два сборщика не могут забрать дробный остаток")
 
 
 func _test_time() -> void:

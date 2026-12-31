@@ -7,16 +7,19 @@ const FEED := 3
 const LOG := 4
 const COOK := 5
 const EAT := 6
+const EAT_RAW := 7
 const LABELS := [
 	"Заготовка древесины", "Изготовление огневого сверла", "Разведение костра",
-	"Подкладывание веток", "Подкладывание дров", "Запекание корней", "Приём пищи"
+	"Подкладывание веток", "Подкладывание дров", "Запекание ягод", "Приём пищи", "Приём пищи"
 ]
 
 var kind: int
+var cell: Vector2i
 
-func _init(issuer: int, actor: int, action_kind: int) -> void:
+func _init(issuer: int, actor: int, action_kind: int, target: Vector2i = Vector2i(-1, -1)) -> void:
 	super(issuer, actor)
 	kind = action_kind
+	cell = target
 
 func snapshot() -> SimulationCommand:
-	return get_script().new(player_id, character_id, kind)
+	return get_script().new(player_id, character_id, kind, cell)

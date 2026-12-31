@@ -213,10 +213,8 @@ func _refresh() -> void:
 	for kind: int in _buttons:
 		var capacity: float = _resources.get_capacity(_selected.x, _selected.y, kind)
 		var renewable: bool = _resources.is_renewable(kind)
-		var growth: String = "Восстанавливается на %.3f в секунду" % (capacity * ResourceData.REGROWTH_RATES[kind]) if renewable else "Запас не восстанавливается"
-		var summary: String = "%s: %.3f / %.3f\n%s" % [
-			ResourceData.RESOURCE_NAMES[kind], _resources.get_amount(_selected.x, _selected.y, kind), capacity, growth,
-		]
+		var growth := ResourceInspector.regrowth_text(kind) if renewable else "Запас не восстанавливается"
+		var summary := ResourceInspector.stock_text(kind, _resources.get_amount(_selected.x, _selected.y, kind), capacity) + "\n" + growth
 		if _buttons[kind].text != summary:
 			_buttons[kind].text = summary
 	_actions.visible = _kind >= 0

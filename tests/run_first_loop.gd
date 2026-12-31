@@ -55,9 +55,14 @@ func _play(game: Node, tool: bool, auto_build: bool) -> Dictionary:
 		var target := 3 if resource == WOOD else 1
 		for amount in range(1, target + 1):
 			var cell := _nearest(game, hero, resource)
-			if cell.x < 0 or not _order(runner, GatherCommand.new(player, hero.id, cell, resource),
-					func() -> bool: return hero.inventory.get_amount(resource) >= amount):
+			if cell.x < 0:
 				return {"failed_gather": resource}
+			# Match a normal map click. If a neighbour takes the last unit,
+			# the repeated order must find the next whole one within the same budget.
+			var order := GatherCommand.new(player, hero.id, cell, resource, false, true)
+			if not _order(runner, order, func() -> bool: return hero.inventory.get_amount(resource) >= amount):
+				return {"failed_gather": resource, "source_left": game.resources.get_amount(cell.x, cell.y, resource)}
+			processor.action_queue.cancel(hero.id)
 			if not result.has("first_tick"):
 				result["first_tick"] = runner.get_current_tick()
 			if resource == STONE:

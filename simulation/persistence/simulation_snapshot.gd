@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 22
+const SCHEMA_VERSION: int = 23
 const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
@@ -24,7 +24,11 @@ func capture(game: SavedSimulation) -> Dictionary:
 		people.append(_save_character(person))
 	var players: Array[Dictionary] = []
 	for player: PlayerData in game.players._players.values():
+		var routines: Dictionary = {}
+		for key: int in player.routines:
+			routines[str(key)] = player.routines[key]
 		players.append({
+			"routines": routines,
 			"id": str(player.id), "name": player.player_name, "controlled": str(player.controlled_character_id),
 			"automation": player.unlocked_automation.duplicate(true),
 			"work_order": player.work_order.duplicate(), "personal_policy": player.personal_policy, "policy_retry_tick": str(player.policy_retry_tick),
@@ -397,6 +401,15 @@ func _restore_players(game: SavedSimulation, data: Dictionary, version: int) -> 
 			return
 		var player := PlayerData.new(id, string(raw.get("name"), "player.name"))
 		player.unlocked_automation = _profile_values(raw.get("automation"), "automation", true)
+		if version >= 23:
+			var routines := object(raw.get("routines"), "player.routines")
+			for key in routines:
+				var kind := int(str(key))
+				var setting := small_int(routines[key], "player.routines.value", 0, PersonalPolicyCommand.MAX_PLANT_STOCK)
+				if str(kind) != str(key) or not PersonalPolicyCommand.valid_routine(kind, setting, player):
+					reject("player.routines")
+					return
+				player.routines[kind] = setting
 		if version >= 15:
 			var policy_bits := (1 << CharacterAction.ActionType.EAT) | (1 << CharacterAction.ActionType.REST) | (1 << CharacterAction.ActionType.DRINK)
 			if version >= 19:

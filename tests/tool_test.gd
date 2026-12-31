@@ -70,7 +70,7 @@ func _test_comparison() -> void:
 	var base := SaveGameTest.new()._fixture()
 	var hero := base.players.get_controlled_character(base.local_player.id)
 	var cell := hero.get_cell(MovementSystem.TILE_SIZE)
-	hero.inventory.add(WOOD, 2.0)
+	hero.inventory.add(WOOD, 3.0)
 	base.resources.set_initial_amount(cell.x, cell.y, STONE, 1.0)
 	var codec := SimulationSnapshot.new()
 	var snapshot := codec.capture(base)
@@ -94,18 +94,23 @@ func _test_comparison() -> void:
 		_check(false, "Изготовлено одно рубило")
 		return
 	tool.commands.items.apply(actor, ids[0], Items.Action.EQUIP)
-	for count in range(1, 3):
+	var manual_ticks := 0
+	var tool_ticks := elapsed
+	for count in range(1, 4):
 		var manual_actor := hand.registry.get_character(hero.id)
 		var accepted := hand.commands.execute(Prepare.new(hand.local_player.id, hero.id, false))
 		accepted = tool.commands.execute(Prepare.new(tool.local_player.id, hero.id, true)) and accepted
-		_step(hand, ActionQueueSystem.MANUAL_BRANCH_TICKS)
-		_step(tool, ActionQueueSystem.CHOPPER_BRANCH_TICKS)
-		var manual_ticks := count * ActionQueueSystem.MANUAL_BRANCH_TICKS
-		var tool_ticks := elapsed + count * ActionQueueSystem.CHOPPER_BRANCH_TICKS
+		var manual_cost := manual_actor.work_ticks(&"craft", ActionQueueSystem.MANUAL_BRANCH_TICKS)
+		var tool_cost := actor.work_ticks(&"craft", ActionQueueSystem.CHOPPER_BRANCH_TICKS)
+		_step(hand, manual_cost)
+		_step(tool, tool_cost)
+		manual_ticks += manual_cost
+		tool_ticks += tool_cost
 		print("TOOL-001 comparison: %d bundle(s), manual %d ticks, chopper %d ticks" % [count, manual_ticks, tool_ticks])
 		_check(accepted and manual_actor.inventory.get_amount(BUNDLE) == count and actor.inventory.get_amount(BUNDLE) == count
 			and manual_actor.inventory.get_amount(WOOD) == actor.inventory.get_amount(WOOD)
-			and (manual_ticks < tool_ticks if count == 1 else tool_ticks < manual_ticks),
+			and tool.commands.items.get_item(ids[0]).condition == 100 - 4 * count
+			and (manual_ticks < tool_ticks if count <= 2 else tool_ticks < manual_ticks),
 			"Сопоставлены время и одинаковый выход для %d связок" % count)
 
 

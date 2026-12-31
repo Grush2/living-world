@@ -83,7 +83,7 @@ func _update_buttons() -> void:
 	_recipe.text = "%s · Камень: %s · %s с · Качество: %d%%" % [
 		"Рубило" if known else "Пробная обработка",
 		str(ActionQueueSystem.CHOPPER_STONE).trim_suffix(".0"),
-		str(ActionQueueSystem.CRAFT_TICKS * SimulationCore.TICK_INTERVAL).trim_suffix(".0"),
+		str(ceili(_actor.work_ticks(&"craft", ActionQueueSystem.CRAFT_TICKS) * SimulationCore.TICK_INTERVAL)),
 		ActionQueueSystem.CHOPPER_QUALITY]
 	if not available:
 		_recipe.text += "\n" + "Не хватает камня."
@@ -115,8 +115,8 @@ func _update_buttons() -> void:
 		_branch_info.text += "\n" + "Не хватает веток."
 	if not tool and not preparing and not play_mode:
 		_branch_info.text += "\nДля быстрого способа понадобится рубило."
-	_manual_branches.text = "%s · %d с" % [TIE_BRANCHES_LABEL, roundi(ActionQueueSystem.MANUAL_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)]
-	_chopper_branches.text = "Подготовить рубилом · %d с" % roundi(ActionQueueSystem.CHOPPER_BRANCH_TICKS * SimulationCore.TICK_INTERVAL)
+	_manual_branches.text = "%s · %d с" % [TIE_BRANCHES_LABEL, ceili(_actor.work_ticks(&"craft", ActionQueueSystem.MANUAL_BRANCH_TICKS) * SimulationCore.TICK_INTERVAL)]
+	_chopper_branches.text = "Подготовить рубилом · %d с" % ceili(_actor.work_ticks(&"craft", ActionQueueSystem.CHOPPER_BRANCH_TICKS) * SimulationCore.TICK_INTERVAL)
 	_manual_branches.disabled = not wood or preparing or _request >= 0
 	_chopper_branches.disabled = _manual_branches.disabled or not tool
 

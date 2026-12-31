@@ -314,14 +314,14 @@ func _has_stock(position: Vector2) -> bool:
 		return true
 	if lod_enabled:
 		var index: int = _stock_indices.get(position, -1)
-		return index < 0 or _resources.amounts[index] > 0.0
+		return index < 0 or _resources.amounts[index] >= 1.0
 	var kind: int = ResourceData.ResourceType.WOOD
 	if catalog != null:
 		kind = _resource_kind(TreeCatalog.species_for(styles[position]))
 		if kind < 0:
 			return true
 	var cell := Vector2i((position / CELL_SIZE).floor())
-	return _resources.get_amount(cell.x, cell.y, kind) > 0.0
+	return _resources.get_amount(cell.x, cell.y, kind) >= 1.0
 
 
 func clear_actor_positions() -> void:
@@ -369,24 +369,6 @@ func draw_tree(canvas: CanvasItem, foot: Vector2) -> void:
 	var opacity: float = _detail_opacity[_detail_for(species)] if lod_enabled else 1.0
 	if species < TreeCatalog.Plant.TEMPERATE_SHRUB:
 		opacity *= canopy_opacity(foot, rect)
-		if _detail_opacity[Detail.SMALL] > 0.0 and catalog.has_ground:
-			var cell := Vector2i((foot / CELL_SIZE).floor())
-			for i in range(2 - harvested.get(cell, 0)):
-				var log_pos := foot + Vector2(-6, 3 + i * 2)
-				var end := log_pos + Vector2(8, -1.5)
-				var alpha := _detail_opacity[Detail.SMALL]
-				canvas.draw_line(log_pos, end, Color(0.27, 0.14, 0.07, alpha), 2.4, true)
-				canvas.draw_line(log_pos, end, Color(0.85, 0.58, 0.31, alpha), 1.1, true)
-				canvas.draw_circle(log_pos, 1.0, Color(1.0, 0.83, 0.57, alpha))
-	elif _stock_indices.has(foot):
-		# Незрелый прирост остаётся доступен дробно по правилам WORLD-005.
-		var index: int = _stock_indices[foot]
-		var available := _resources.amounts[index]
-		if available < 1.0:
-			var factor := lerpf(0.28, 1.0, sqrt(available))
-			rect.position = foot + (rect.position - foot) * factor
-			rect.size *= factor
-			opacity *= factor
 	if style % 2 == 1:
 		rect.size.x = -rect.size.x
 	canvas.draw_texture_rect_region(catalog.atlas, rect, catalog.regions[species], Color(1, 1, 1, opacity), false, false)

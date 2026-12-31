@@ -53,7 +53,7 @@ func _run() -> void:
 				food_mapping = food_mapping and biome in [WorldData.Biome.TAIGA, WorldData.Biome.TEMPERATE_FOREST]
 			elif species == Catalog.Plant.RED_BERRIES:
 				food_mapping = food_mapping and biome in [WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.GRASSLAND]
-			if resources.get_amount(cell.x, cell.y, FOOD) > 0.0:
+			if resources.get_amount(cell.x, cell.y, FOOD) >= 1.0:
 				food_foot = foot
 		else:
 			eligible = eligible and species == Nature.SHRUBS[biome]
@@ -90,11 +90,11 @@ func _run() -> void:
 	var amount: float = resources.get_amount(food_cell.x, food_cell.y, FOOD)
 	var food_style: int = nature.styles[food_foot]
 	_check(food_foot not in nature.visible_trees(full, 0.15)
-		and main.player_controller._hover_hint_text(food_cell).contains("Есть съедобные растения"),
+		and main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
 		"На общем обзоре скрытый ресурс доступен через подсказку")
 	resources.extract(food_cell.x, food_cell.y, FOOD, amount)
 	_check(food_foot not in nature.visible_trees(full, 0.15)
-		and not main.player_controller._hover_hint_text(food_cell).contains("Есть съедобные растения"),
+		and not main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
 		"Истощение скрытого спрайта обновляет подсказку")
 	_check(food_foot not in nature.visible_trees(full), "После исчерпания еды спрайт скрывается")
 	_check(shrub_foot in nature.visible_trees(full), "Декоративный куст остаётся виден")
@@ -108,7 +108,7 @@ func _run() -> void:
 		"После загрузки режим общего обзора и скрытая клетка корректны")
 	main.resources.regenerate(food_cell.x, food_cell.y, FOOD, amount)
 	_check(food_foot not in loaded.visible_trees(full, 0.15)
-		and main.player_controller._hover_hint_text(food_cell).contains("Есть съедобные растения"),
+		and main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
 		"Ресурс восстановился при скрытом спрайте, подсказка снова доступна")
 	_check(food_foot in loaded.visible_trees(full) and loaded.styles[food_foot] == food_style,
 		"Восстановление возвращает тот же спрайт на прежнее место")
@@ -117,6 +117,10 @@ func _run() -> void:
 		if centers.has(species):
 			await _capture(main, folder.path_join("plants-%d.png" % species), centers[species], 2.0)
 	var scenic_focus: Vector2 = centers.get(Catalog.Plant.TROPICAL_SHRUB, shrub_foot)
+	# Автообновление сведений о клетке меняет HUD при смене масштаба.
+	main.resource_inspector.hide()
+	main.character_inspector.hide()
+	main.player_hud.hide()
 	await _capture(main, folder.path_join("plants-mid.png"), scenic_focus, 1.0)
 	await _capture(main, folder.path_join("plants-overview.png"), scenic_focus, 0.6)
 	await _review_lod(main, folder, full, scenic_focus, food_cell)
@@ -128,6 +132,9 @@ func _run() -> void:
 	var test_shrub: Vector2 = depth.styles.keys()[0]
 	main.character_renderer.set_nature(depth)
 	# Этот прежний тест изолирует сортировку меток. Спрайт проверяется отдельно.
+	main.world_renderer.modulate = Color.WHITE
+	main.character_renderer.illustrated = false
+	main.character_renderer.show_early_preview = false
 	main.character_renderer.set_human_visual(null)
 	var character: CharacterData = main.character_registry.create_character()
 	main.character_renderer.setup(main.character_registry)

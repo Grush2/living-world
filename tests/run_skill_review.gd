@@ -22,19 +22,19 @@ func _run() -> void:
 	inspector.show_player_character()
 	var sheet := Image.create_empty(1080, 492, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color("#202329"))
-	var expected := ["Навык сбора: 0", "Последний сбор: +1 (ветки)", "Последний сбор: +0,25 (съедобные растения)"]
+	var expected := ["Навык сбора: 0", "Последний сбор: +1 (ветки)", "Последний сбор: +1 (ягоды)"]
 	for index in range(3):
 		if index == 1:
 			game.gather(GatherSystemTest.HOME)
 		elif index == 2:
-			game.resources.set_initial_amount(1, 1, GatherSystemTest.FOOD, 0.25)
+			game.resources.set_initial_amount(1, 1, GatherSystemTest.FOOD, 1.0)
 			game.gather(GatherSystemTest.HOME, GatherSystemTest.FOOD)
 		game.step(GatherSystemTest.TICKS + 1)
 		inspector._process(CharacterInspector.REFRESH_INTERVAL)
 		for frame in range(4):
 			await RenderingServer.frame_post_draw
 		var content := inspector._label.get_parsed_text()
-		if not content.contains(expected[index]) or (index == 2 and not content.contains("Навык сбора: 1,25")):
+		if not content.contains(expected[index]) or (index == 2 and not content.contains("Навык сбора: 1\n")):
 			push_error(content)
 			quit(1)
 			return

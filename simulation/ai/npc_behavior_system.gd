@@ -191,7 +191,7 @@ func _decide(character: CharacterData) -> void:
 		and character.needs.get_deficit(CharacterNeeds.Need.HYDRATION) >= NpcUtilityAI.THIRST_THRESHOLD):
 		shore = action_queue.drinking.nearest_shore(character.position)
 	var can_forage := food > 0.0 or can_search
-	var can_stock := not _night and can_search and food < FOOD_RESERVE_TARGET - FOOD_RESERVE_EPSILON
+	var can_stock := not _night and can_search and food + FOOD_AMOUNT <= FOOD_RESERVE_TARGET + FOOD_RESERVE_EPSILON
 	var action: int
 	# В одном решении каждый недоступный способ проверяем не более одного раза.
 	while true:
@@ -271,7 +271,7 @@ func _try_gather_food(character: CharacterData, amount: float) -> bool:
 		var cell: Vector2i = origin + offset
 		if search != null and search.unreachable.has(cell):
 			continue
-		if resources.get_amount(cell.x, cell.y, FOOD) <= 0.0:
+		if resources.get_amount(cell.x, cell.y, FOOD) < 1.0:
 			continue
 		if not movement_system.is_position_walkable(GatherSystem.cell_center(cell)):
 			continue

@@ -18,7 +18,7 @@ const TIMBER_TICKS := 2400
 const SATIETY := RecoveryActionSystem.BAKED_SATIETY
 const DELTAS := [
 	{TIMBER: 1.0}, {TIMBER: -1.0, BRANCH: -1.0}, {BRANCH: -2.0},
-	{BRANCH: -1.0}, {TIMBER: -1.0}, {FOOD: -1.0, ROOTS: 1.0}, {ROOTS: -1.0}
+	{BRANCH: -1.0}, {TIMBER: -1.0}, {FOOD: -1.0, ROOTS: 1.0}, {ROOTS: -1.0}, {FOOD: -1.0}
 ]
 const OFFSETS := [
 	Vector2i.ZERO, Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN,
@@ -76,15 +76,17 @@ func fire_site(actor: CharacterData) -> Vector2i:
 	return NONE
 
 
-func reason(actor: CharacterData, kind: int) -> String:
+func reason(actor: CharacterData, kind: int, target: Vector2i = NONE) -> String:
 	if actor == null or not actor.is_alive or kind < 0 or kind >= DELTAS.size():
 		return "Недоступное действие"
+	if target != NONE and (not _world.is_inside(target.x, target.y) or kind in [Order.DRILL, Order.EAT, Order.EAT_RAW]):
+		return "Недопустимая цель"
 	match kind:
 		Order.CUT:
 			var tool := _items.get_item(_items.equipped_id(actor.id))
 			if tool == null or tool.owner_id != actor.id or tool.kind != Items.STONE_CHOPPER or tool.condition < WEAR:
 				return "Возьми исправное рубило в правую руку"
-			if nearby(actor, true) == NONE:
+			if (nearby(actor, true) == NONE if target == NONE else timber_left(target) <= 0):
 				return "Подойди к дереву с сухими сучьями"
 		Order.DRILL:
 			if not known(actor):
@@ -94,15 +96,17 @@ func reason(actor: CharacterData, kind: int) -> String:
 		Order.LIGHT:
 			if uses(actor) == 0:
 				return "Изготовь огневое сверло"
-			if fire_site(actor) == NONE:
+			if target != NONE and (not _construction.placement_error(target).is_empty() or ResourceGenerator.has_tree(_world, target)):
+				return "Для костра нужна свободная клетка суши"
+			if target == NONE and fire_site(actor) == NONE:
 				return "Для костра нужна свободная клетка суши"
 		Order.FEED, Order.LOG, Order.COOK:
-			var ticks := remaining(actor)
+			var ticks: int = remaining(actor) if target == NONE else fires.get(target, 0)
 			if ticks <= 0:
 				return "Подойди к горящему костру"
 			if kind != Order.COOK and ticks + (TIMBER_TICKS if kind == Order.LOG else BRANCH_TICKS) > MAX_FIRE_TICKS:
 				return "Костру пока хватает топлива"
-		Order.EAT:
+		Order.EAT, Order.EAT_RAW:
 			if actor.needs.get_deficit(CharacterNeeds.Need.SATIETY) <= 0.0:
 				return "Герой сыт"
 	for resource: int in DELTAS[kind]:
@@ -113,15 +117,17 @@ func reason(actor: CharacterData, kind: int) -> String:
 
 
 # Повторная проверка в конце работы учитывает конкуренцию и угасание огня.
-func finish(actor: CharacterData, kind: int) -> String:
-	var error := reason(actor, kind)
+func finish(actor: CharacterData, kind: int, target: Vector2i = NONE) -> String:
+	var error := reason(actor, kind, target)
+	if target != NONE and target - actor.get_cell() not in OFFSETS:
+		return "Персонаж слишком далеко"
 	if not error.is_empty():
 		return error
 	if not actor.inventory.transform_materials(DELTAS[kind]):
 		return "Не удалось изменить запасы"
 	match kind:
 		Order.CUT:
-			var cell := nearby(actor, true)
+			var cell := nearby(actor, true) if target == NONE else target
 			harvested[cell] = harvested.get(cell, 0) + 1
 			var tool := _items.get_item(_items.equipped_id(actor.id))
 			tool.condition -= WEAR
@@ -131,11 +137,11 @@ func finish(actor: CharacterData, kind: int) -> String:
 			actor.fire_drill_uses = DRILL_USES
 		Order.LIGHT:
 			actor.fire_drill_uses -= 1
-			fires[fire_site(actor)] = START_TICKS
+			fires[fire_site(actor) if target == NONE else target] = START_TICKS
 		Order.FEED, Order.LOG:
-			fires[nearby(actor, false)] += TIMBER_TICKS if kind == Order.LOG else BRANCH_TICKS
-		Order.EAT:
-			actor.needs.modify(CharacterNeeds.Need.SATIETY, SATIETY)
+			fires[nearby(actor, false) if target == NONE else target] += TIMBER_TICKS if kind == Order.LOG else BRANCH_TICKS
+		Order.EAT, Order.EAT_RAW:
+			actor.needs.modify(CharacterNeeds.Need.SATIETY, SATIETY if kind == Order.EAT else RecoveryActionSystem.FOOD_SATIETY)
 	return ""
 
 

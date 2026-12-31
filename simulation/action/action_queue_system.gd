@@ -45,6 +45,8 @@ class PendingQueue:
 	var craft_ticks_left: int = 0
 	var craft_is_probe: bool = false
 	var survival_kind: int = -1
+	var survival_cell := SurvivalSystem.NONE
+	var routine: int = 0
 	var branch_ticks_left: int = 0
 	var branch_tool_id: int = -1
 	var build_cell: Vector2i = ConstructionSystem.NO_SITE
@@ -91,7 +93,7 @@ func submit_build(actor: CharacterData, cell: Vector2i) -> String:
 		return ""
 	if site.bundles < ConstructionSystem.BUNDLES_REQUIRED and not actor.inventory.has_amount(InventoryData.PREPARED_BRANCHES, 1.0):
 		return ConstructionSystem.NEED_FIRST_BUNDLE
-	var target := GatherSystem.cell_center(cell)
+	var target := GatherSystem.cell_center(construction.work_cell(cell))
 	if actor.position.distance_to(target) <= GatherSystem.ARRIVAL_DISTANCE:
 		movement_system.stop_character(actor.id)
 	elif not movement_system.set_target(actor.id, target):
@@ -119,11 +121,11 @@ func remove_building(actor_id: int, cell: Vector2i) -> String:
 	return ""
 
 
-func submit_hut_rest(actor: CharacterData, cell: Vector2i) -> String:
+func submit_hut_rest(actor: CharacterData, cell: Vector2i, scheduled := false) -> String:
 	var error := construction.hut_rest_error(actor.id, cell)
 	if not error.is_empty():
 		return error
-	if actor.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0:
+	if not scheduled and actor.needs.get_value(CharacterNeeds.Need.ENERGY) >= 100.0:
 		return "Бодрость уже полная"
 	var current: PendingQueue = _pending.get(actor.id)
 	if current != null and current.hut_rest_cell == cell:
@@ -210,7 +212,7 @@ func disable_policy_build(character_id: int) -> void:
 
 
 func start_policy_gather(actor: CharacterData, target: int, resource: int) -> bool:
-	var remaining := target - actor.inventory.get_amount(resource)
+	var remaining := target - floorf(actor.inventory.get_amount(resource))
 	if gathering == null or remaining <= 0.0001:
 		return false
 	var origin := actor.get_cell(MovementSystem.TILE_SIZE)
@@ -241,7 +243,7 @@ func trim_policy_gather(actor: CharacterData, target: int, resource: int) -> boo
 	var pending: PendingQueue = _pending.get(actor.id)
 	if pending == null or pending.policy_stock_target == 0 or pending.gather_action.resource_type != resource:
 		return false
-	var remaining := target - actor.inventory.get_amount(resource)
+	var remaining := target - floorf(actor.inventory.get_amount(resource))
 	if remaining <= 0.0001:
 		movement_system.stop_character(actor.id)
 		pending.policy_stock_target = 0
@@ -340,7 +342,7 @@ func submit_branch_work(actor: CharacterData, use_chopper: bool) -> String:
 	_discard(actor.id)
 	movement_system.stop_character(actor.id)
 	var pending := PendingQueue.new(actor, actor.position)
-	pending.branch_ticks_left = CHOPPER_BRANCH_TICKS if use_chopper else MANUAL_BRANCH_TICKS
+	pending.branch_ticks_left = actor.work_ticks(&"craft", CHOPPER_BRANCH_TICKS if use_chopper else MANUAL_BRANCH_TICKS)
 	pending.branch_tool_id = tool
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
@@ -357,6 +359,13 @@ func _advance_branch_work(id: int, pending: PendingQueue) -> void:
 	if pending.branch_ticks_left > 0:
 		return
 	var completed := pending.character.inventory.prepare_branch_bundle()
+	if completed:
+		if pending.branch_tool_id > 0:
+			var tool := item_system.get_item(pending.branch_tool_id)
+			tool.condition = maxi(0, tool.condition - 4)
+			item_system.revision += 1
+		pending.character.practice(&"craft")
+		_unlock(pending, &"bundles")
 	_advance_queue(id, pending)
 	if completed:
 		branch_work_finished.emit(id)
@@ -364,17 +373,37 @@ func _advance_branch_work(id: int, pending: PendingQueue) -> void:
 		action_failed.emit(id, "Не удалось сделать связку из веток")
 
 
-func submit_survival(actor: CharacterData, kind: int) -> String:
+func _unlock(pending: PendingQueue, key: StringName) -> void:
+	if policy_players == null or pending.routine != 0:
+		return
+	var owner := policy_players.get_player(policy_players.get_character_owner(pending.character.id))
+	if owner != null:
+		owner.unlocked_automation[key] = true
+
+
+func submit_survival(actor: CharacterData, kind: int, cell: Vector2i = SurvivalSystem.NONE) -> String:
 	var current: PendingQueue = _pending.get(actor.id)
 	if current != null and current.craft_ticks_left > 0:
 		return "Дождись завершения текущей работы"
-	var error := survival.reason(actor, kind)
+	var error := survival.reason(actor, kind, cell)
 	if not error.is_empty():
 		return error
+	var destination := actor.position
+	if cell != SurvivalSystem.NONE and (cell - actor.get_cell() not in SurvivalSystem.OFFSETS or cell == actor.get_cell()):
+		for offset: Vector2i in [Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP,
+				Vector2i(1,1), Vector2i(-1,1), Vector2i(1,-1), Vector2i(-1,-1)]:
+			var candidate := GatherSystem.cell_center(cell + offset)
+			if movement_system.is_position_walkable(candidate) and movement_system.set_target(actor.id, candidate):
+				destination = candidate
+				break
+		if destination == actor.position:
+			return "Не удалось подойти к цели"
+	else:
+		movement_system.stop_character(actor.id)
 	_discard(actor.id)
-	movement_system.stop_character(actor.id)
-	var pending := PendingQueue.new(actor, actor.position)
-	pending.craft_ticks_left = CRAFT_TICKS
+	var pending := PendingQueue.new(actor, destination)
+	pending.craft_ticks_left = _craft_duration(actor, kind)
+	pending.survival_cell = cell
 	pending.survival_kind = kind
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
@@ -396,21 +425,43 @@ func submit_craft(actor: CharacterData, probe: bool = false) -> String:
 	_discard(actor.id)
 	movement_system.stop_character(actor.id)
 	var pending := PendingQueue.new(actor, actor.position)
-	pending.craft_ticks_left = CRAFT_TICKS
+	pending.craft_ticks_left = _craft_duration(actor, -1)
 	pending.craft_is_probe = probe
 	_pending[actor.id] = pending
 	queue_changed.emit(actor.id)
 	return ""
 
 
+func _craft_duration(actor: CharacterData, kind: int) -> int:
+	match kind:
+		SurvivalOrder.EAT, SurvivalOrder.EAT_RAW: return ceili(RecoveryActionSystem.EATING_DURATION / SimulationCore.TICK_INTERVAL)
+		SurvivalOrder.FEED, SurvivalOrder.LOG: return 10
+		SurvivalOrder.CUT: return actor.work_ticks(&"woodcutting", CRAFT_TICKS)
+		_: return actor.work_ticks(&"craft", CRAFT_TICKS)
+
+
 func _advance_craft(id: int, pending: PendingQueue) -> void:
+	if movement_system.is_moving(id):
+		return
 	pending.craft_ticks_left -= 1
 	if pending.craft_ticks_left > 0:
 		return
 	if pending.survival_kind >= 0:
 		var kind := pending.survival_kind
-		var result := survival.finish(pending.character, kind)
+		var result := survival.finish(pending.character, kind, pending.survival_cell)
+		pending.survival_cell = SurvivalSystem.NONE
 		if result.is_empty():
+			match kind:
+				SurvivalOrder.CUT:
+					pending.character.practice(&"woodcutting")
+					_unlock(pending, &"timber")
+				SurvivalOrder.FEED, SurvivalOrder.LOG:
+					_unlock(pending, &"night_fire")
+				SurvivalOrder.DRILL:
+					_unlock(pending, &"drill")
+					pending.character.practice(&"craft")
+				SurvivalOrder.COOK, SurvivalOrder.LIGHT:
+					pending.character.practice(&"craft")
 			survival_finished.emit(id, kind)
 		pending.survival_kind = -1
 		_advance_queue(id, pending)
@@ -432,6 +483,8 @@ func _advance_craft(id: int, pending: PendingQueue) -> void:
 	if error.is_empty():
 		if pending.craft_is_probe:
 			pending.character.knows_stone_chopper = true
+		pending.character.practice(&"craft")
+		_unlock(pending, &"chopper")
 	_advance_queue(id, pending)
 	if error.is_empty():
 		craft_finished.emit(id, item_id)
@@ -549,7 +602,7 @@ func submit_gather(
 		return "Персонаж мёртв"
 	if gathering == null:
 		return "Сбор ресурсов недоступен"
-	if not is_finite(limit) or limit <= 0.0:
+	if not is_finite(limit) or limit < GatherSystem.MAX_AMOUNT:
 		return "Недопустимый объём сбора"
 	var error: String = gathering.validate(cell, resource_type)
 	if not error.is_empty():
@@ -688,8 +741,8 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 		var rate := ConstructionSystem.HUT_REST_RATE if pending.hut_rest_cell != ConstructionSystem.NO_SITE else RecoveryActionSystem.REST_RECOVERY_RATE
 		# Ночью сохраняем бронь шалаша или место сна до утра, даже при полной
 		# бодрости. Распорядок не продлевает команды игрока и его автодействия.
-		var sleep_until_morning := (night_rest and action.action_type == CharacterAction.ActionType.REST
-			and policy_players != null and policy_players.get_character_owner(character_id) == -1
+		var sleep_until_morning := (action.action_type == CharacterAction.ActionType.REST
+			and (pending.routine != 0 or (night_rest and policy_players != null and policy_players.get_character_owner(character_id) == -1))
 			and not pending.character.needs.is_critical(CharacterNeeds.Need.SATIETY)
 			and not pending.character.needs.is_critical(CharacterNeeds.Need.HYDRATION))
 		error = RecoveryActionSystem.advance(pending.character, action, delta, rate, sleep_until_morning)
@@ -770,7 +823,7 @@ func _start_gather(pending: PendingQueue, action: CharacterAction) -> String:
 func _continue_gather(pending: PendingQueue, action: CharacterAction) -> bool:
 	var origin := action.source_cell
 	if (action.phase == CharacterAction.Phase.COMPLETED
-		and gathering.resources.get_amount(origin.x, origin.y, action.resource_type) > 0.0):
+		and gathering.resources.get_amount(origin.x, origin.y, action.resource_type) >= 1.0):
 		action.gather_ticks = 0
 		action.phase = CharacterAction.Phase.GATHER
 		return true
@@ -785,7 +838,7 @@ func _continue_gather(pending: PendingQueue, action: CharacterAction) -> bool:
 				if maxi(absi(dx), absi(dy)) != radius:
 					continue
 				next.source_cell = origin + Vector2i(dx, dy)
-				if gathering.resources.get_amount(next.source_cell.x, next.source_cell.y, next.resource_type) <= 0.0:
+				if gathering.resources.get_amount(next.source_cell.x, next.source_cell.y, next.resource_type) < 1.0:
 					continue
 				next.target_position = GatherSystem.cell_center(next.source_cell)
 				if _start_gather(pending, next).is_empty():
@@ -851,7 +904,7 @@ func get_gather_text(character_id: int) -> String:
 			CharacterAction.Phase.GATHER:
 				return prefix + ("%s — %d%%" % [
 					GatherSystem.ACTION_NAMES[action.resource_type],
-					roundi(100.0 * action.gather_ticks / GatherSystem.CYCLE_TICKS),
+					roundi(100.0 * action.gather_ticks / GatherSystem.cycle_ticks(pending.character)),
 				])
 	for waiting in pending.actions:
 		if waiting.action_type == CharacterAction.ActionType.GATHER:
@@ -864,6 +917,8 @@ func current_resource(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return -1
+	if pending.survival_kind == SurvivalOrder.EAT_RAW:
+		return RecoveryActionSystem.FOOD
 	if pending.survival_kind == SurvivalOrder.EAT:
 		return InventoryData.BAKED_ROOTS
 	if pending.recovery_action != null and pending.recovery_action.action_type == CharacterAction.ActionType.EAT:
@@ -875,11 +930,29 @@ func current_resource(character_id: int) -> int:
 	return pending.gather_action.resource_type
 
 
+func current_visual(character_id: int) -> StringName:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null or movement_system.is_moving(character_id):
+		return &"idle"
+	if pending.build_cell != ConstructionSystem.NO_SITE:
+		return &"construction"
+	if pending.branch_ticks_left > 0:
+		return &"bundle_tool" if pending.branch_tool_id > 0 else &"bundle"
+	if pending.craft_ticks_left > 0:
+		match pending.survival_kind:
+			-1: return &"chopper"
+			SurvivalOrder.CUT: return &"cut"
+			SurvivalOrder.DRILL: return &"drill"
+			SurvivalOrder.COOK: return &"cook"
+			SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG: return &"fire"
+	return current_work(character_id)
+
+
 func current_work(character_id: int) -> StringName:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return &"idle"
-	if pending.survival_kind == SurvivalOrder.EAT:
+	if pending.survival_kind in [SurvivalOrder.EAT, SurvivalOrder.EAT_RAW]:
 		return &"eat"
 	if pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE:
 		return &"craft"
@@ -908,9 +981,12 @@ func get_activity_text(character_id: int) -> String:
 		var title := "Пробует обработать камень" if pending.craft_is_probe else "Изготавливает рубило"
 		if pending.survival_kind >= 0:
 			title = SurvivalOrder.LABELS[pending.survival_kind]
-		return "%s — %d%%" % [title, 100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS]
+		if movement_system.is_moving(character_id):
+			return "Идёт к цели · " + title
+		var duration := _craft_duration(pending.character, pending.survival_kind)
+		return "%s — %d%%" % [title, maxf(0.0, 100.0 * (duration - pending.craft_ticks_left) / duration)]
 	if pending != null and pending.branch_ticks_left > 0:
-		var duration := CHOPPER_BRANCH_TICKS if pending.branch_tool_id > 0 else MANUAL_BRANCH_TICKS
+		var duration := pending.character.work_ticks(&"craft", CHOPPER_BRANCH_TICKS if pending.branch_tool_id > 0 else MANUAL_BRANCH_TICKS)
 		return "Подготовка веток — %d%%" % (100.0 * (duration - pending.branch_ticks_left) / duration)
 	var recovery: CharacterAction = get_recovery_action(character_id)
 	if recovery != null:
@@ -961,7 +1037,7 @@ func update() -> void:
 				var owner := policy_players.get_player(policy_players.get_character_owner(character_id))
 				if owner != null:
 					var target: int = owner.stock_targets.get(action.resource_type, 0)
-					var left := target - pending.character.inventory.get_amount(action.resource_type)
+					var left := target - floorf(pending.character.inventory.get_amount(action.resource_type))
 					if target > 0 and left <= 0.0001:
 						movement_system.stop_character(character_id)
 						pending.gather_action = null
@@ -971,7 +1047,7 @@ func update() -> void:
 					action.gather_limit = minf(left, GatherSystem.MAX_AMOUNT) if target > 0 else GatherSystem.MAX_AMOUNT
 			var error := ""
 			if (action.phase == CharacterAction.Phase.TRAVEL
-				and gathering.resources.get_amount(action.source_cell.x, action.source_cell.y, action.resource_type) <= 0.0):
+				and gathering.resources.get_amount(action.source_cell.x, action.source_cell.y, action.resource_type) < 1.0):
 				action.phase = CharacterAction.Phase.FAILED
 				movement_system.stop_character(character_id)
 				error = "Источник исчерпан"
@@ -1000,6 +1076,7 @@ func update() -> void:
 
 
 func _advance_queue(character_id: int, pending: PendingQueue) -> void:
+	pending.routine = 0
 	while not pending.actions.is_empty():
 		var action: CharacterAction = pending.actions.pop_front()
 		if action.action_type == CharacterAction.ActionType.GATHER:

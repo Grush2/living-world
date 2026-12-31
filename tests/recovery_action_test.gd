@@ -60,7 +60,7 @@ func _test_food_and_rejection() -> void:
 	_request(game, REST, true)
 	_request(game, EAT)
 	_step(game, 1)
-	_check(results.back() == "Нет съедобных растений" and game.movement.is_moving(hero.id)
+	_check(results.back() == "Нет ягод" and game.movement.is_moving(hero.id)
 		and game.commands.action_queue.get_action_count(hero.id) == 2,
 		"Отказ без пищи сохраняет текущий маршрут и очередь")
 

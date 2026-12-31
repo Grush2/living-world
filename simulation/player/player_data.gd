@@ -15,6 +15,7 @@ var controlled_character_id: int = -1
 var unlocked_automation: Dictionary = {}
 const Policy = preload("res://simulation/commands/personal_policy_command.gd")
 var work_order: Array[int] = Policy.TASKS.duplicate()
+var routines: Dictionary[int, int] = {}
 var personal_policy: int = 0
 var policy_retry_tick: int = 0
 var policy_deficits: Array[int] = [20, 25, 25]
@@ -51,6 +52,4 @@ func has_automation(
 	automation_id: StringName
 ) -> bool:
 
-	return unlocked_automation.has(
-		automation_id
-	)
+	return unlocked_automation.get(automation_id, false)

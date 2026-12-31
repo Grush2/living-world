@@ -23,7 +23,8 @@ func _test_snapshot_and_continuation() -> void:
 	var hero: CharacterData = game.players.get_controlled_character(game.local_player.id)
 	var helper: PlayerData = game.players.get_player(game.local_player.id + 1)
 	var worker: CharacterData = game.players.get_controlled_character(helper.id)
-	worker.improve_skill(&"gathering", 99.875)
+	game.resources.set_initial_amount(2, 2, WOOD, 1.375)
+	worker.improve_skill(&"gathering", 100.125)
 	_send_move(game, hero.id, Vector2i(12, 1))
 	game.runner.enqueue_command(GatherCommand.new(game.local_player.id, hero.id, Vector2i(12, 2), WOOD, true))
 	_send_move(game, hero.id, Vector2i(12, 3), true)
@@ -44,13 +45,13 @@ func _test_snapshot_and_continuation() -> void:
 	var restored: Dictionary = codec.capture(loaded)
 	_check(_json(snapshot["world"]) == _json(restored["world"]), "Seed, карта и все клеточные данные восстановлены")
 	_check(_json(snapshot["characters"]) == _json(restored["characters"]), "Характеристики, потребности и связи персонажей восстановлены")
-	_check(loaded.resources.get_amount(2, 2, WOOD) == 0.375
+	_check(loaded.resources.get_amount(2, 2, WOOD) == 1.375
 		and loaded.registry.get_character(hero.id).inventory.get_amount(FOOD) == 0.125,
 		"Дробные ресурсы и инвентари сохраняются")
 	_check(loaded.movement.is_moving(hero.id) and loaded.movement.get_remaining_path(hero.id) == game.movement.get_remaining_path(hero.id)
 		and loaded.registry.get_character(hero.id).position == hero.position, "Маршрут и движение восстановлены")
 	var restored_actions: ActionQueueSystem = loaded.commands.action_queue
-	_check(restored_actions.get_gather_text(worker.id) == "Сбор веток — 40%", "Сбор восстановлен посередине цикла")
+	_check(restored_actions.get_gather_text(worker.id) == "Сбор веток — 44%", "Сбор восстановлен посередине цикла")
 	_check(loaded.behavior.get_activity_text(hero.id + 2) == "Приём пищи"
 		and loaded.behavior.get_activity_text(hero.id + 3) == "Отдых", "Незавершённое питание и отдых восстановлены")
 	_check(restored_actions.get_action_count(hero.id) == 3, "Смешанная очередь восстановлена")
@@ -81,15 +82,15 @@ func _test_snapshot_and_continuation() -> void:
 		_step(state, 17)
 	var live: Dictionary = codec.capture(game)
 	var trained: CharacterData = loaded.registry.get_character(worker.id)
-	_check(trained.get_skill(&"gathering") == 100.25, "Загрузка в середине сбора даёт +0,375 ровно один раз")
+	_check(trained.get_skill(&"gathering") == 100.125 + 93.0 / 1024.0, "Загрузка в середине сбора даёт практику ровно один раз")
 	var replay: Dictionary = codec.capture(loaded)
 	_check(_json(live) == _json(replay) and live_results == loaded_results and not live_results.is_empty(),
 		"Одинаковые тики и команды воспроизводят состояние и результаты после загрузки")
-	_check(loaded.registry.get_character(worker.id).inventory.get_amount(WOOD) == 0.375
-		and loaded.resources.get_amount(2, 2, WOOD) == loaded.resources.regrowth_totals[WOOD],
+	_check(loaded.registry.get_character(worker.id).inventory.get_amount(WOOD) == 1.0
+		and loaded.resources.get_amount(2, 2, WOOD) == 0.375 + loaded.resources.regrowth_totals[WOOD],
 		"Ресурс незавершённого сбора выдаётся один раз")
 	var repeated: SavedSimulation = _roundtrip(loaded)
-	_check(repeated != null and repeated.registry.get_character(worker.id).get_skill(&"gathering") == 100.25,
+	_check(repeated != null and repeated.registry.get_character(worker.id).get_skill(&"gathering") == 100.125 + 93.0 / 1024.0,
 		"Навык выше 100 с дробной частью сохраняется после повторной загрузки")
 	_check(repeated != null and _json(codec.capture(repeated)) == _json(replay),
 		"Повторный цикл сохраняет состояние без повторного запуска действий")
@@ -99,12 +100,13 @@ func _test_last_gather_tick() -> void:
 	var game := _fixture()
 	var helper := game.players.get_player(game.local_player.id + 1)
 	var worker := game.players.get_controlled_character(helper.id)
+	game.resources.set_initial_amount(2, 2, WOOD, 1.375)
 	worker.improve_skill(&"gathering", 100.0)
 	game.runner.enqueue_command(GatherCommand.new(helper.id, worker.id, Vector2i(2, 2), WOOD))
-	_step(game, GatherSystem.CYCLE_TICKS)
+	_step(game, GatherSystem.cycle_ticks(worker))
 	var pending := _roundtrip(game)
 	_check(pending != null and pending.registry.get_character(worker.id).get_skill(&"gathering") == 100.0
-		and pending.commands.action_queue.get_gather_text(worker.id).ends_with("95%"),
+		and pending.commands.action_queue.get_gather_text(worker.id).ends_with("94%"),
 		"Старое значение 100 загружается перед последним тиком без аванса")
 	if pending == null:
 		return
@@ -115,8 +117,8 @@ func _test_last_gather_tick() -> void:
 		return
 	_step(done, 2)
 	var restored := done.registry.get_character(worker.id)
-	_check(restored.get_skill(&"gathering") == 100.375 and restored.last_gather_gain == 0.0
-		and restored.inventory.get_amount(WOOD) == 0.375, "Загрузка до и после последнего тика не дублирует практику")
+	_check(restored.get_skill(&"gathering") == 100.0 + 93.0 / 1024.0 and restored.last_gather_gain == 0.0
+		and restored.inventory.get_amount(WOOD) == 1.0, "Загрузка до и после последнего тика не дублирует практику")
 
 
 func _test_validation() -> void:

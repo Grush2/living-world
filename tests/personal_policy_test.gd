@@ -15,6 +15,8 @@ var failed: int = 0
 
 
 func run() -> bool:
+	_test_scheduled_work()
+	_test_targeted_tree()
 	_test_food_and_water()
 	_test_interrupted_gather()
 	_test_build_and_manual_priority()
@@ -25,6 +27,95 @@ func run() -> bool:
 	_test_repeat_limit()
 	_test_work_order()
 	return failed == 0
+
+
+const Order = preload("res://simulation/commands/survival_command.gd")
+const Prepare = preload("res://simulation/commands/prepare_branches_command.gd")
+const Item = preload("res://simulation/characters/item_system.gd")
+const Construction = preload("res://simulation/world/construction_system.gd")
+
+
+func _test_targeted_tree() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var player := game.local_player
+	var hero := game.players.get_controlled_character(player.id)
+	game.world.biome.fill(WorldData.Biome.GRASSLAND)
+	var tree := Vector2i(-1, -1)
+	for x in range(2, 14):
+		game.world.biome[game.world.get_index(x, 6)] = WorldData.Biome.TEMPERATE_FOREST
+		if ResourceGenerator.has_tree(game.world, Vector2i(x, 6)):
+			tree = Vector2i(x, 6)
+			break
+	var items := game.commands.items
+	var tool := items.create_stone_chopper(hero, 50)
+	items.apply(hero, tool, Item.Action.EQUIP)
+	_check(not game.commands.execute(Policy.new(player.id, hero.id, Policy.TIMBER, true, 2)), "Рубка требует первого ручного успеха")
+	game.runner.enqueue_command(Order.new(player.id, hero.id, Order.CUT, tree))
+	var loaded := SaveGameTest.new()._roundtrip(game)
+	if loaded != null:
+		_step(loaded, 3)
+		loaded = SaveGameTest.new()._roundtrip(loaded)
+	_check(loaded != null and loaded.movement.is_moving(hero.id) and loaded.commands.survival.timber_left(tree) == 2,
+		"Сохранение приказа и подхода к выбранному дереву без удалённой добычи")
+	if loaded == null:
+		return
+	_step(loaded, 170)
+	_check(loaded.local_player.has_automation(&"timber") and loaded.commands.survival.timber_left(tree) == 1,
+		"Срублен сук именно у выбранного дерева")
+	loaded.commands.execute(Policy.new(player.id, hero.id, Policy.TIMBER, true, 2))
+	_step(loaded, 70)
+	_check(loaded.commands.survival.timber_left(tree) == 0 and loaded.commands.items.get_item(tool).condition == 80
+		and loaded.registry.get_character(hero.id).inventory.get_amount(InventoryData.TIMBER) == 2, "Автоматическая рубка до запаса с износом")
+	var first := GatherSystem.cycle_ticks(hero)
+	hero.practice(CharacterData.GATHERING_SKILL)
+	var initial := hero.get_skill(CharacterData.GATHERING_SKILL)
+	hero.improve_skill(CharacterData.GATHERING_SKILL, 29.0)
+	hero.practice(CharacterData.GATHERING_SKILL)
+	_check(first == 40 and GatherSystem.cycle_ticks(hero) == 20 and hero.get_skill(CharacterData.GATHERING_SKILL) - 30.0 < initial,
+		"На 30 уровне сбор вдвое быстрее, прирост практики ниже")
+
+
+func _test_scheduled_work() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var player := game.local_player
+	var hero := game.players.get_controlled_character(player.id)
+	hero.inventory.add(WOOD, 9.0)
+	var auto := Policy.new(player.id, hero.id, Policy.BUNDLES, true, 3)
+	_check(not game.commands.execute(auto) and game.commands.execute(Prepare.new(player.id, hero.id, false)),
+		"Автоматическая связка закрыта до первой ручной")
+	_step(game, 50)
+	_check(game.commands.execute(auto), "Ручной успех открывает связки")
+	_step(game, 1)
+	var loaded := SaveGameTest.new()._roundtrip(game)
+	_check(loaded != null and loaded.commands.action_queue.current_visual(hero.id) == &"bundle", "Автокрафт начинается сразу и сохраняется")
+	if loaded == null:
+		return
+	_step(loaded, 130)
+	hero = loaded.registry.get_character(hero.id)
+	_check(hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 3.0, "Связки останавливаются на цели")
+	var hut := Vector2i(8, 8)
+	var fire := hut + Vector2i.RIGHT
+	var queue := loaded.commands.action_queue
+	loaded.commands.execute(Build.new(player.id, hero.id, Build.Action.PLACE, hut))
+	queue.construction.sites[hut].labor = Construction.LABOR_TICKS
+	queue.construction.sites[hut].bundles = Construction.BUNDLES_REQUIRED
+	loaded.commands.survival.fires[fire] = 1000
+	_check(loaded.commands.execute(Order.new(player.id, hero.id, Order.FEED, fire)), "Принята команда у дальнего огня")
+	_step(loaded, 160)
+	_check(loaded.local_player.has_automation(&"night_fire") and loaded.commands.survival.fires[fire] == 1440,
+		"Подход и подача ветки в выбранный костёр открывают ночное поддержание")
+	loaded.commands.survival.fires[fire] = 150
+	loaded.commands.execute(Policy.new(player.id, hero.id, Policy.SLEEP_HOUR, true, 7))
+	loaded.commands.execute(Policy.new(player.id, hero.id, Policy.WAKE_HOUR, true, 9))
+	_enable(loaded, hero, Policy.NIGHT_REST)
+	_enable(loaded, hero, Policy.NIGHT_FIRE)
+	_step(loaded, 100)
+	_check(loaded.commands.survival.fires[fire] > 600 and queue.is_inside_hut(hero.id), "Герой поддерживает огонь и возвращается спать в свой шалаш")
+	var replay := SaveGameTest.new()._roundtrip(loaded)
+	_check(replay != null and replay.commands.action_queue.is_inside_hut(hero.id), "Сон по расписанию сохраняется")
+	if replay != null:
+		replay.commands.execute(Policy.new(player.id, hero.id, Policy.NIGHT_REST, false))
+		_check(not replay.commands.action_queue.is_inside_hut(hero.id), "Выключение режима сразу освобождает шалаш")
 
 
 func _test_regrowth_policy() -> void:
@@ -74,9 +165,9 @@ func _test_stock_targets() -> void:
 	if saved == null:
 		return
 	saved.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.STONE_STOCK, false, 1))
-	_step(saved, 180)
+	_step(saved, 250)
 	var bag := saved.registry.get_character(hero.id).inventory
-	_check(bag.get_amount(WOOD) == 3.0 and bag.get_amount(STONE) == 1.0,
+	_check(bag.get_amount(WOOD) == 3.25 and bag.get_amount(STONE) == 1.0,
 		"Ветки и камни достигают независимых целей с учётом дробного остатка")
 	bag.remove(STONE, 1.0)
 	_step(saved, 50)
@@ -85,7 +176,7 @@ func _test_stock_targets() -> void:
 	_step(saved, 12)
 	saved.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.WOOD_STOCK, false, 0))
 	_step(saved, 50)
-	_check(bag.get_amount(WOOD) == 2.0 and saved.local_player.stock_targets[STONE] == 1,
+	_check(bag.get_amount(WOOD) == 2.25 and saved.local_player.stock_targets[STONE] == 1,
 		"Отключение веток оставляет настройку камней")
 
 
@@ -162,7 +253,7 @@ func _test_work_order() -> void:
 	var saved := SaveGameTest.new()._roundtrip(restored)
 	_check(saved != null and saved.local_player.work_order == first, "Выбранный порядок работ переживает загрузку")
 	restored.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.PRIORITIES, false, -1, Policy.TASKS))
-	_step(restored, 5)
+	_step(restored, 20)
 	_check(queue.construction.sites[here].labor > 0, "Перенос стройки выше сбора переключает работу")
 	_step(restored, 300)
 	_check(queue.construction.sites[here].is_complete() and restored.registry.get_character(hero.id).inventory.get_amount(WOOD) == 5.0,
@@ -244,13 +335,16 @@ func _test_build_and_manual_priority() -> void:
 	game.commands.execute(Build.new(game.local_player.id, hero.id, Build.Action.PLACE, cell))
 	hero.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
 	game.commands.execute(Build.new(game.local_player.id, hero.id, Build.Action.WORK, cell))
-	_step(game, 5)
+	for tick in range(25):
+		_step(game, 1)
+		if queue.construction.sites[cell].labor == 5:
+			break
 	var site := queue.construction.sites[cell]
 	hero.needs.set_value(ENERGY, 40.0)
 	_enable(game, hero, REST)
 	_check(queue._pending[hero.id].resume_build == cell and site.labor == 5,
 		"Отдых сохраняет положение и уже выполненную работу на стройплощадке")
-	_step(game, 140)
+	_step(game, 175)
 	_check(site.is_complete() and hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 0.0,
 		"Возобновлённая стройка завершается без повторного расхода")
 	hero.needs.set_value(ENERGY, 35.0)
@@ -287,9 +381,9 @@ func _test_custom_settings() -> void:
 		"Настроенный запас и порог сохраняются во время сбора")
 	if saved == null:
 		return
-	_step(saved, 105)
-	_check(saved.registry.get_character(hero.id).inventory.get_amount(FOOD) == 2.0 and saved.commands.action_queue.get_action_count(hero.id) == 0,
-		"Сбор запаса прекращается ровно на цели, включая последнюю дробную порцию")
+	_step(saved, 145)
+	_check(saved.registry.get_character(hero.id).inventory.get_amount(FOOD) == 2.125 and saved.commands.action_queue.get_action_count(hero.id) == 0,
+		"Сбор запаса прекращается ровно на цели, сохраняя прежний остаток и добавляя только целые порции")
 
 
 func _enable(game: SavedSimulation, hero: CharacterData, kind: int) -> void:

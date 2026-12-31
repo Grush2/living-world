@@ -77,10 +77,11 @@ func _run() -> void:
 		for i in 4:
 			await process_frame
 		var bounds := root.get_visible_rect()
-		_check(bounds.encloses(ui.survival_button.get_global_rect())
+		_check(bounds.encloses(ui.buttons.back().get_global_rect()) and ui.buttons.size() == 6
+			and absf(game.time_controls._panel.get_global_rect().end.x - bounds.end.x - (-8.0)) < 1.0
 			and bounds.encloses(ui.buttons.front().get_global_rect()) and bounds.encloses(ui.card.get_global_rect())
 			and not ui.card.get_global_rect().intersects(game.time_controls._panel.get_global_rect()),
-			"Часы и семь кнопок при %s" % sample)
+			"Часы справа и шесть кнопок при %s" % sample)
 	_click(ui.fold)
 	await _capture("02_folded")
 	_check(ui.collapsed and ui.card.size.y < height and not ui.details.visible, "Сворачивание")
@@ -89,7 +90,7 @@ func _run() -> void:
 	_click(ui.buttons[0])
 	await _capture("03_hero")
 	_check(not ui.collapsed and ui.page == 0, "Раскрытие и герой")
-	_check("30,7" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
+	_check("Навык сбора · 30\n" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
 	_click(ui.buttons[3])
 	await _capture("04_craft")
 	var stone := ui.items._recipe.get_parent().get_child(0) as TextureRect
@@ -136,8 +137,8 @@ func _run() -> void:
 	_click(ui.grid.get_child(0))
 	await _capture("06_inventory")
 	_check(ui.grid.get_child_count() == 4, "Предметы")
-	_check("83,45" in ui.inventory_text.text and ui.grid.get_child(0).text == "83,45", "Точность количества в обеих надписях")
-	_check(PlayerController.quantity(5.0) == "5" and PlayerController.quantity(0.001) == "<0,01", "Целые числа и малый остаток")
+	_check("83" in ui.inventory_text.text and ui.grid.get_child(0).text == "83" and not "," in ui.inventory_text.text, "Точность количества в обеих надписях")
+	_check(PlayerController.quantity(5.0) == "5" and PlayerController.quantity(0.001) == "0", "Целые числа и малый остаток")
 	ui._recipe(true)
 	for frame in 5:
 		await process_frame
@@ -203,6 +204,17 @@ func _run() -> void:
 	hud._policy_sliders[hud.PersonalPolicyCommand.PLANT_STOCK].value = 7
 	hud._policy_sliders[hud.PersonalPolicyCommand.WOOD_STOCK].value = 12
 	hud._policy_sliders[hud.PersonalPolicyCommand.STONE_STOCK].value = 5
+	_step(1)
+	_check(ui.page == 5 and game.local_player.plant_stock_target == 7
+		and game.local_player.stock_targets[ResourceData.ResourceType.WOOD] == 12,
+		"Настройки применились при открытом окне")
+	_check(hud._routine_rows[hud.PersonalPolicyCommand.BUNDLES].visible and hud._routine_rows[hud.PersonalPolicyCommand.CHOPPER].visible
+		and not hud._routine_rows[hud.PersonalPolicyCommand.TIMBER].visible, "Автоматизация появилась для выполненных рецептов")
+	var sleep_hour := hud._hours[hud.PersonalPolicyCommand.SLEEP_HOUR] as OptionButton
+	sleep_hour.select(21)
+	sleep_hour.item_selected.emit(21)
+	_step(1)
+	_check(game.local_player.routines.get(hud.PersonalPolicyCommand.SLEEP_HOUR) == 21, "Изменение графика до закрытия")
 	await _capture("08_policy")
 	var build_toggle := hud._policy_checks[hud.PersonalPolicyCommand.BUILD] as CheckBox
 	_check(root.get_visible_rect().encloses(build_toggle.get_global_rect()) and build_toggle.is_visible_in_tree()
@@ -284,17 +296,17 @@ func _run() -> void:
 	ui.open_page(ui.Page.BAG)
 	ui._filter(2)
 	ui._choose(InventoryData.BAKED_ROOTS)
-	_check(ui.selected == InventoryData.BAKED_ROOTS and ui.use_item.text == "Выживание"
-		and ui.eat.text == "Поесть (%s)" % PlayerController.quantity(meals_before + 2.0), "Печёные корни учтены в запасе еды")
+	_check(ui.selected == InventoryData.BAKED_ROOTS and ui.use_item.text == "Поесть"
+		and RecoveryActionSystem.food_amount(hero) == meals_before + 2.0, "Печёные ягоды доступны в еде")
 	ui._filter(1)
 	ui._choose(InventoryData.TIMBER)
-	_check(ui.selected == InventoryData.TIMBER and ui.use_item.text == "Выживание", "Древесина в сырье")
+	_check(ui.selected == InventoryData.TIMBER and ui.use_item.text == "К огневому сверлу", "Древесина в сырье")
 	await _capture("14_timber")
 	_check(not game.save_controls._status.get_global_rect().intersects(ui.card.get_global_rect()),
 		"Сообщение о загрузке не перекрывает свёрнутую карточку")
 	_click(ui.use_item)
 	await process_frame
-	_check(game.survival_panel.visible and not ui.sidebar.visible, "Из запаса древесины в выживание")
+	_check(ui.tool_page.is_visible_in_tree() and ui.sidebar.visible, "Из запаса древесины к инструментам")
 	_click(ui.buttons[0])
 	_check(not game.survival_panel.visible and ui.sidebar.visible, "Панели не перекрывают друг друга")
 	_f3()
