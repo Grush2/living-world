@@ -70,6 +70,17 @@ func _run() -> void:
 	_check(ui.visible and not game.character_inspector.visible, "F3")
 	_check(ui.portrait.texture != null and ui.details.visible, "Портрет")
 	var height: float = ui.card.size.y
+	_check(height < 232.0 and ui.card.size.x < 248.0 and game.time_controls._panel.size.y < 48.0,
+		"Компактная карточка и часы")
+	for sample in [Vector2i(520,360), Vector2i(1280,720)]:
+		root.size = sample
+		for i in 4:
+			await process_frame
+		var bounds := root.get_visible_rect()
+		_check(bounds.encloses(ui.survival_button.get_global_rect())
+			and bounds.encloses(ui.buttons.front().get_global_rect()) and bounds.encloses(ui.card.get_global_rect())
+			and not ui.card.get_global_rect().intersects(game.time_controls._panel.get_global_rect()),
+			"Часы и семь кнопок при %s" % sample)
 	_click(ui.fold)
 	await _capture("02_folded")
 	_check(ui.collapsed and ui.card.size.y < height and not ui.details.visible, "Сворачивание")
@@ -264,6 +275,28 @@ func _run() -> void:
 	var restored_hud: PlayerHUD = game.player_hud
 	_check(restored_hud._policy_checks[restored_hud.PersonalPolicyCommand.BUILD].button_pressed, "Строить восстановлено после загрузки")
 	_check(restored_hud._task_controls[restored_hud.PersonalPolicyCommand.BUILD].get_index() == 1, "Новый приоритет стройки восстановлен после загрузки")
+	ui = game.hero_interface
+	hero = game.player_manager.get_controlled_character(game.local_player.id)
+	var meals_before := RecoveryActionSystem.food_amount(hero)
+	hero.inventory.add(InventoryData.TIMBER, 1.0)
+	hero.inventory.add(InventoryData.BAKED_ROOTS, 2.0)
+	restored_hud._refresh()
+	ui.open_page(ui.Page.BAG)
+	ui._filter(2)
+	ui._choose(InventoryData.BAKED_ROOTS)
+	_check(ui.selected == InventoryData.BAKED_ROOTS and ui.use_item.text == "Выживание"
+		and ui.eat.text == "Поесть (%s)" % PlayerController.quantity(meals_before + 2.0), "Печёные корни учтены в запасе еды")
+	ui._filter(1)
+	ui._choose(InventoryData.TIMBER)
+	_check(ui.selected == InventoryData.TIMBER and ui.use_item.text == "Выживание", "Древесина в сырье")
+	await _capture("14_timber")
+	_check(not game.save_controls._status.get_global_rect().intersects(ui.card.get_global_rect()),
+		"Сообщение о загрузке не перекрывает свёрнутую карточку")
+	_click(ui.use_item)
+	await process_frame
+	_check(game.survival_panel.visible and not ui.sidebar.visible, "Из запаса древесины в выживание")
+	_click(ui.buttons[0])
+	_check(not game.survival_panel.visible and ui.sidebar.visible, "Панели не перекрывают друг друга")
 	_f3()
 	_check(not game.hero_interface.visible and game.character_inspector.visible, "Отладочный режим")
 	if FileAccess.file_exists(path):

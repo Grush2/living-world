@@ -77,6 +77,7 @@ var last_gather_gain: float = 0.0
 var last_gather_resource: int = -1
 var knowledge: Dictionary = {}
 var knows_stone_chopper: bool = false
+var fire_drill_uses: int = 0
 
 
 # Создание персонажа

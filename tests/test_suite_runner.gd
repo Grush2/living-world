@@ -3,7 +3,7 @@ extends RefCounted
 
 
 # Автоматические тесты.
-static func run() -> bool:
+static func run(on_suite: Callable = Callable()) -> bool:
 	var test_suites: Array[Object] = [
 		CharacterDataTest.new(),
 		CharacterGeneratorTest.new(),
@@ -22,6 +22,7 @@ static func run() -> bool:
 		preload("res://tests/item_system_test.gd").new(),
 		preload("res://tests/craft_test.gd").new(),
 		preload("res://tests/tool_test.gd").new(),
+		preload("res://tests/survival_test.gd").new(),
 		preload("res://tests/construction_test.gd").new(),
 		preload("res://tests/hut_rest_test.gd").new(),
 		GatherSystemTest.new(),
@@ -45,6 +46,8 @@ static func run() -> bool:
 	var complete_counts: bool = true
 
 	for test_suite in test_suites:
+		if on_suite.is_valid():
+			await on_suite.call(successful_suites + failed_suites, test_suites.size())
 		var result: bool = bool(
 			test_suite.call("run")
 		)

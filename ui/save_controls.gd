@@ -9,6 +9,8 @@ var _status: Label
 var _confirmation: ConfirmationDialog
 const LANGUAGE_FILE := "user://language.cfg"
 const VIEW_FILE := "user://world_view.cfg"
+signal action_sounds_changed(enabled: bool)
+var action_sounds := true
 var reveal_actors := true
 
 
@@ -25,10 +27,11 @@ var quit_button: Button
 var _settings_back: Button
 var _overlay: ColorRect
 var _menu: VBoxContainer
-var _toolbar: VBoxContainer
+var _toolbar: HBoxContainer
 var _content: VBoxContainer
 var _quitting := false
-var loading: CanvasLayer
+const LoadingScreen = preload("res://ui/world_loading.gd")
+var loading: LoadingScreen
 var _settings: VBoxContainer
 var _leave_confirmation: ConfirmationDialog
 
@@ -36,13 +39,18 @@ var _leave_confirmation: ConfirmationDialog
 func _ready() -> void:
 	layer = 90
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_toolbar = VBoxContainer.new()
+	_toolbar = HBoxContainer.new()
+	_toolbar.add_theme_constant_override("separation", 9)
 	add_child(_toolbar)
 	_toolbar.position = Vector2(12, 8)
 	menu_button = _add_button(_toolbar, "menu.open", _open)
 	_toolbar.visible = not title_screen
 	_status = Label.new()
-	_status.custom_minimum_size.x = 205
+	_status.custom_minimum_size.x = 196
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_status.add_theme_color_override("font_shadow_color", Color("#10221e"))
+	_status.add_theme_constant_override("shadow_offset_x", 1)
+	_status.add_theme_constant_override("shadow_offset_y", 1)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.add_theme_font_size_override("font_size", 12)
 	_status.hide()
@@ -115,6 +123,18 @@ func _ready() -> void:
 			push_warning("Не удалось сохранить настройку прозрачности деревьев")
 	)
 	_settings.add_child(reveal)
+	action_sounds = view_options.get_value("audio", "actions", true) == true
+	var audio := CheckButton.new()
+	audio.text = "menu.action_sounds"
+	audio.button_pressed = action_sounds
+	audio.toggled.connect(func(enabled: bool) -> void:
+		action_sounds = enabled
+		action_sounds_changed.emit(enabled)
+		view_options.set_value("audio", "actions", enabled)
+		if view_options.save(VIEW_FILE) != OK:
+			push_warning("Не удалось сохранить настройку звуков действий")
+	)
+	_settings.add_child(audio)
 	var language_row := HBoxContainer.new()
 	_settings.add_child(language_row)
 	_add_language_menu(language_row)
@@ -170,22 +190,10 @@ func _load_from_title() -> void:
 
 
 func _show_loading(key: String) -> void:
-	loading = CanvasLayer.new()
-	loading.layer = 120
-	loading.process_mode = Node.PROCESS_MODE_ALWAYS
+	loading = LoadingScreen.new()
+	loading.name = "WorldLoading"
 	get_tree().root.add_child(loading)
-	var background := ColorRect.new()
-	background.color = Color("#101d19")
-	loading.add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	background.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var label := Label.new()
-	label.text = key
-	label.add_theme_color_override("font_color", Color("#ebc781"))
-	label.add_theme_font_size_override("font_size", 28)
-	center.add_child(label)
+	loading.setup(key, title_screen, key == "menu.loading")
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 	await get_tree().process_frame
@@ -204,10 +212,10 @@ func _change_scene(path: String) -> void:
 	var tree := get_tree()
 	if title_screen:
 		await _show_loading("menu.loading" if tree.has_meta(&"load_living_world_save") else "menu.generating")
-		tree.scene_changed.connect(loading.queue_free, CONNECT_ONE_SHOT)
+		# The new world finishes this overlay after its last initialization step.
 	var result := tree.change_scene_to_file(path)
 	if result == OK:
-		tree.paused = false
+		tree.paused = title_screen
 	else:
 		if tree.has_meta(&"load_living_world_save"):
 			tree.remove_meta(&"load_living_world_save")

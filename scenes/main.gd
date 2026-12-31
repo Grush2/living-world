@@ -114,6 +114,9 @@ var character_inspector: CharacterInspector
 var player_hud: PlayerHUD
 const HeroInterface = preload("res://ui/hero_interface.gd")
 var hero_interface: HeroInterface
+const SurvivalPanel = preload("res://ui/survival_panel.gd")
+var survival_panel: SurvivalPanel
+var survival_audio := preload("res://presentation/world/survival_sounds.gd").new()
 
 var camera_controller: WorldCameraController
 
@@ -140,14 +143,20 @@ func _ready() -> void:
 		get_window().focus_entered.connect(func() -> void: _context_trace.record("WINDOW_FOCUS", {"focused": true}))
 		get_window().focus_exited.connect(func() -> void: _context_trace.record("WINDOW_FOCUS", {"focused": false}))
 
+	var startup := get_tree().root.get_node_or_null("WorldLoading") as SaveControls.LoadingScreen
 	if OS.is_debug_build():
-		if not TestSuiteRunner.run():
+		var on_suite := startup.before_suite if startup != null else Callable()
+		if not await TestSuiteRunner.run(on_suite):
 			push_error("Автоматические тесты не пройдены")
 			get_tree().quit(1)
 			return
 
+	if startup != null:
+		await startup.stage(1, "Рельеф, вода и ресурсы")
 	_generate_world()
 
+	if startup != null:
+		await startup.stage(2, "Размещение жителей")
 	if not _generate_population():
 		get_tree().quit(1)
 		return
@@ -163,10 +172,15 @@ func _ready() -> void:
 		command_processor.action_queue, world.world_seed, OS.is_debug_build()
 	)
 	npc_behavior_system.select_settlers()
+	if startup != null:
+		await startup.stage(3, "Подготовка карты")
 	simulation = SimulationRunner.new(command_processor, needs_system, npc_behavior_system)
 	_attach_game_view()
+	add_child(survival_audio)
 	save_controls = SaveControls.new()
 	add_child(save_controls)
+	survival_audio.enabled = save_controls.action_sounds
+	save_controls.action_sounds_changed.connect(func(value: bool) -> void: survival_audio.enabled = value)
 	save_controls.tree_visibility_changed.connect(_set_tree_visibility)
 	_set_tree_visibility(save_controls.reveal_actors)
 	save_controls.save_requested.connect(_save_game, CONNECT_DEFERRED)
@@ -174,7 +188,13 @@ func _ready() -> void:
 	_create_developer_tools()
 	if get_tree().has_meta(&"load_living_world_save"):
 		get_tree().remove_meta(&"load_living_world_save")
-		_load_game.call_deferred()
+		if startup != null:
+			await _restore_with_progress(startup, 4)
+		else:
+			_load_game.call_deferred()
+	if startup != null:
+		await startup.finish()
+		get_tree().paused = false
 
 	print("")
 	print("Управление персонажем:")
@@ -411,6 +431,8 @@ func _create_needs_inspector() -> void:
 
 
 func _attach_game_view(tutorial_flags: int = 0) -> void:
+	survival_audio.player = local_player
+	command_processor.action_queue.survival_finished.connect(survival_audio.play_action)
 	_create_world_view()
 	resource_inspector.construction = command_processor.action_queue.construction
 	var construction_view := ConstructionView.new()
@@ -432,11 +454,13 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 	nature.lod_enabled = nature_lod_enabled
 	nature.catalog = CharacterRenderer.NatureSprites.TreeCatalog.new(true, true, true)
 	nature.setup(world, resources)
+	nature.harvested = command_processor.survival.harvested
 	character_renderer.set_nature(nature)
 	if is_instance_valid(save_controls):
 		_set_tree_visibility(save_controls.reveal_actors)
 	world_renderer.modulate = CharacterRenderer.NatureSprites.daylight(WorldClock.hour(simulation.get_current_tick()))
 
+	world_renderer.update_fires(command_processor.survival.fires)
 	character_renderer.set_player_character(local_player.controlled_character_id)
 	_create_player_interface()
 	_create_needs_inspector()
@@ -453,6 +477,9 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 	hero_interface = HeroInterface.new()
 	add_child(hero_interface)
 	hero_interface.setup(player_hud, player_controller, character_inspector, resource_inspector, needs_inspector)
+	survival_panel = SurvivalPanel.new()
+	survival_panel.setup(hero_interface, command_processor, simulation)
+	player_controller.survival_panel = survival_panel
 	if developer_tools != null:
 		developer_tools.bind_view(world_renderer, resources)
 
@@ -560,7 +587,21 @@ func _save_game() -> void:
 
 
 func _load_game() -> void:
+	if is_instance_valid(save_controls.loading):
+		_restore_with_progress(save_controls.loading, 1)
+	else:
+		_apply_game(save_slot.load_game())
+
+
+func _restore_with_progress(screen: SaveControls.LoadingScreen, completed: int) -> void:
+	await screen.stage(completed, "Чтение сохранения")
 	var game: SavedSimulation = save_slot.load_game()
+	if game != null:
+		await screen.stage(completed + 1, "Восстановление карты")
+	_apply_game(game)
+
+
+func _apply_game(game: SavedSimulation) -> void:
 	if game == null:
 		save_controls.show_result(save_slot.error, false)
 		return
@@ -633,6 +674,7 @@ func _process(delta: float) -> void:
 
 func _on_tick_completed(tick: int) -> void:
 	world_renderer.modulate = CharacterRenderer.NatureSprites.daylight(WorldClock.hour(tick))
+	world_renderer.update_fires(command_processor.survival.fires)
 	character_renderer.sample_simulation_positions()
 	if tick % 10 == 0:
 		character_renderer.queue_redraw()

@@ -2,6 +2,7 @@ class_name SnapshotRuntime
 extends SnapshotReader
 
 const MAX_COMMANDS: int = 100000
+const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
 const PrepareBranchesCommand = preload("res://simulation/commands/prepare_branches_command.gd")
@@ -34,6 +35,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 			record.merge({"type": "item", "kind": command.action, "item": str(command.item_id),
 				"recipient": str(command.recipient_id), "append": false,
 				"resource": command.resource_type, "amount": command.amount})
+		elif command is SurvivalOrder:
+			record.merge({"type": "survival", "kind": command.kind, "append": false})
 		elif command is CraftCommand:
 			record.merge({"type": "craft_chopper", "append": false, "probe": command.is_probe})
 		elif command is PrepareBranchesCommand:
@@ -76,6 +79,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 			"autonomous_recovery": pending.autonomous_recovery})
 		queues.back()["craft_ticks_left"] = pending.craft_ticks_left
 		queues.back()["craft_is_probe"] = pending.craft_is_probe
+		queues.back()["survival_kind"] = pending.survival_kind
 		queues.back()["branch_ticks_left"] = pending.branch_ticks_left
 		queues.back()["branch_tool"] = str(pending.branch_tool_id)
 		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
@@ -308,7 +312,12 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				pending.craft_is_probe = flag(raw.get("craft_is_probe"), "queue.craft_is_probe")
 			elif pending.craft_ticks_left > 0:
 				pending.craft_is_probe = true
-			if (pending.craft_ticks_left == 0 and pending.craft_is_probe
+			if _version >= 22:
+				pending.survival_kind = small_int(raw.get("survival_kind"), "queue.survival_kind", -1, SurvivalOrder.EAT)
+			if pending.survival_kind >= 0:
+				if pending.craft_ticks_left <= 0 or pending.craft_is_probe:
+					reject("queue.survival_kind: несовместимое действие")
+			elif (pending.craft_ticks_left == 0 and pending.craft_is_probe
 				or pending.craft_ticks_left > 0 and pending.craft_is_probe == pending.character.knows_stone_chopper):
 				reject("queue.craft_is_probe: не соответствует известному рецепту")
 			if pending.craft_ticks_left > 0 and (
@@ -557,6 +566,11 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 					return
 				var kind := small_int(raw.get("kind"), "command.kind", ItemSystem.Action.EQUIP, ItemSystem.Action.TRANSFER)
 				command = _restore_item_command(raw, player, actor, kind)
+			"survival":
+				if _version < 22 or append:
+					reject("command.type")
+					return
+				command = SurvivalOrder.new(player, actor, small_int(raw.get("kind"), "command.survival_kind", 0, SurvivalOrder.EAT))
 			"craft_chopper":
 				if _version < 7 or append:
 					reject("command.type")
@@ -592,7 +606,7 @@ func _restore_item_command(raw: Dictionary, player: int, actor: int, kind: int) 
 	var resource := -1
 	var amount := 0.0
 	if _version >= 6:
-		var kind_count := InventoryData.KIND_COUNT if _version >= 9 else ResourceData.RESOURCE_COUNT
+		var kind_count := InventoryData.KIND_COUNT if _version >= 22 else (InventoryData.PREPARED_BRANCHES + 1 if _version >= 9 else ResourceData.RESOURCE_COUNT)
 		resource = small_int(raw.get("resource"), "command.resource", -1, kind_count - 1)
 		amount = number(raw.get("amount"), "command.amount")
 	var id := identifier(raw.get("item"), "command.item", resource != -1)

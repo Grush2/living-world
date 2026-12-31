@@ -1,5 +1,9 @@
 extends CanvasLayer
 
+signal survival_requested
+
+var survival_button: Button
+
 const Items = preload("res://ui/item_inventory_panel.gd")
 const Preview = preload("res://presentation/characters/early_character_preview.gd")
 const Construction = preload("res://simulation/world/construction_system.gd")
@@ -8,7 +12,8 @@ const ICONS := ["hero", "bag", "gear", "craft", "build", "policy"]
 const GOLD := Color("#ecca87")
 const BUNDLE := InventoryData.PREPARED_BRANCHES
 const R := ResourceData.ResourceType
-const IMAGES := {R.STONE: "stone", R.WOOD: "branches", R.WILD_FOOD: "food", BUNDLE: "bundle"}
+const IMAGES := {R.STONE: "stone", R.WOOD: "branches", R.WILD_FOOD: "food", BUNDLE: "bundle",
+	InventoryData.TIMBER: "timber", InventoryData.BAKED_ROOTS: "baked_roots"}
 enum Page { HERO, BAG, GEAR, CRAFT, BUILD, POLICY }
 
 var hud: PlayerHUD
@@ -125,6 +130,17 @@ func _decorate(button: Button) -> void:
 	button.add_theme_color_override("font_color", Color("#fff1d2"))
 
 
+func _compact(button: Button, filled: bool = false) -> void:
+	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_constant_override("icon_max_width", 18)
+	var normal := _style(Color("#294239") if filled else Color.TRANSPARENT, 4)
+	normal.set_border_width_all(0)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", _style(Color("#425747"), 4))
+	button.add_theme_stylebox_override("pressed", _style(Color("#73582f"), 4))
+	button.custom_minimum_size.y = 27
+
+
 func _image(key: String) -> Texture2D:
 	return load("res://assets/ui/hero/%s.svg" % key) as Texture2D
 
@@ -132,26 +148,29 @@ func _image(key: String) -> Texture2D:
 func _build_card() -> void:
 	var column := _panel(card)
 	card.position = Vector2(12, TimeControls.HEADER_BOTTOM)
-	card.custom_minimum_size.x = 280
+	column.add_theme_constant_override("separation", 3)
+	details.add_theme_constant_override("separation", 2)
 	var top := HBoxContainer.new()
 	column.add_child(top)
-	portrait.custom_minimum_size = Vector2(48, 48)
+	portrait.custom_minimum_size = Vector2(33, 33)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	top.add_child(portrait)
-	title = _label(top, "", 18)
+	title = _label(top, "", 16)
+	title.add_theme_color_override("font_color", GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	fold = _button(top, "", func() -> void: set_collapsed(not collapsed))
-	fold.custom_minimum_size.x = 38
+	_compact(fold, true)
+	fold.custom_minimum_size.x = 28
 	column.add_child(details)
 	var colors := ["#e58e7c", "#e7c379", "#82badb", "#a5d096"]
 	for text: String in ["Здоровье", "Сытость", "Жажда", "Бодрость"]:
 		var row := HBoxContainer.new()
 		details.add_child(row)
-		_label(row, text, 14).custom_minimum_size.x = 86
+		_label(row, text, 13).custom_minimum_size.x = 68
 		var bar := ProgressBar.new()
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.add_theme_font_size_override("font_size", 13)
+		bar.add_theme_font_size_override("font_size", 12)
 		bar.add_theme_stylebox_override("fill", _style(Color(colors[bars.size()]).darkened(0.35), 0))
 		row.add_child(bar)
 		bars.append(bar)
@@ -159,15 +178,17 @@ func _build_card() -> void:
 	details.add_child(actions)
 	for original: Button in [hud._eat_button, hud._rest_button]:
 		var button := _button(actions, original.text, func() -> void: original.pressed.emit())
+		_compact(button, true)
 		if original == hud._eat_button:
 			eat = button
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.tooltip_text = original.tooltip_text
+	guide.add_theme_font_size_override("font_size", 12)
 	guide.text = "Подсказки"
 	guide.button_pressed = hud._guide_button.button_pressed
 	guide.toggled.connect(func(on: bool) -> void: hud._guide_button.button_pressed = on)
 	details.add_child(guide)
-	hint = _label(details, "", 14)
+	hint = _label(details, "", 12)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	set_collapsed(false)
 
@@ -175,8 +196,8 @@ func _build_card() -> void:
 func set_collapsed(value: bool) -> void:
 	collapsed = value
 	title.visible = not value
-	card.custom_minimum_size.x = 0 if value else 280
-	card.add_theme_stylebox_override("panel", _style(Color("#142620fa"), 2 if value else 12))
+	card.custom_minimum_size.x = 0 if value else 218
+	card.add_theme_stylebox_override("panel", _style(Color("#142620fa"), 2 if value else 7))
 	portrait.visible = not value and portrait.texture != null
 	details.visible = not value
 	fold.text = "▼" if value else "▲"
@@ -188,19 +209,21 @@ func _build_sidebar() -> void:
 	var nav := PanelContainer.new()
 	var strip := HBoxContainer.new()
 	_panel(nav).add_child(strip)
+	nav.add_theme_stylebox_override("panel", _style(Color("#142620f5"), 4))
+	strip.add_theme_constant_override("separation", 4)
 	nav.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	nav.offset_left = 0
 	nav.offset_right = 0
 	nav.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	nav.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	nav.offset_bottom = -12
-	nav.offset_top = -12
+	nav.offset_bottom = -8
+	nav.offset_top = -8
 	var content := _panel(sidebar)
 	sidebar.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	sidebar.offset_left = -378
 	sidebar.offset_right = -12
 	sidebar.offset_top = TimeControls.HEADER_BOTTOM
-	sidebar.offset_bottom = -90
+	sidebar.offset_bottom = -56
 	var top := HBoxContainer.new()
 	content.add_child(top)
 	heading = _label(top, "", 22)
@@ -215,6 +238,7 @@ func _build_sidebar() -> void:
 	scroll.add_child(stack)
 	for i in TABS.size():
 		var tab := _button(strip, TABS[i], _toggle.bind(i))
+		_compact(tab)
 		tab.icon = _image(ICONS[i])
 		tab.toggle_mode = true
 		buttons.append(tab)
@@ -222,6 +246,10 @@ func _build_sidebar() -> void:
 		view.add_theme_constant_override("separation", 9)
 		stack.add_child(view)
 		pages.append(view)
+	survival_button = _button(strip, "Выживание", _show_survival)
+	_compact(survival_button, true)
+	survival_button.add_theme_color_override("font_color", GOLD)
+	survival_button.tooltip_text = "Топливо, костёр и приготовление пищи"
 	items._result.reparent(stack, false)
 	hero_text = _label(pages[Page.HERO], "")
 	hero_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -469,12 +497,19 @@ func _choose(kind: int) -> void:
 	_refresh()
 
 
+func _show_survival() -> void:
+	open_page(-1)
+	survival_requested.emit()
+
+
 func _use_selected() -> void:
 	match selected:
 		R.WOOD, R.STONE:
 			_recipe(selected == R.WOOD)
 		BUNDLE:
 			open_page(Page.BUILD)
+		InventoryData.TIMBER, InventoryData.BAKED_ROOTS:
+			_show_survival()
 		R.WILD_FOOD:
 			hud._eat_button.pressed.emit()
 		_:
@@ -492,7 +527,7 @@ func _inventory(hero: CharacterData) -> void:
 			child.queue_free()
 		var kinds: Array[int] = []
 		for kind: int in hero.inventory.get_contents():
-			if category == 0 or category == (2 if kind == R.WILD_FOOD else 1):
+			if category == 0 or category == (2 if kind in [R.WILD_FOOD, InventoryData.BAKED_ROOTS] else 1):
 				kinds.append(kind)
 		if category in [0, 3]:
 			for id: int in items.system.item_ids(hero.id):
@@ -535,6 +570,8 @@ func _inventory(hero: CharacterData) -> void:
 		use_item.text = "К рецепту"
 		if selected == BUNDLE:
 			use_item.text = "К строительству"
+		elif selected in [InventoryData.TIMBER, InventoryData.BAKED_ROOTS]:
+			use_item.text = "Выживание"
 		elif selected == R.WILD_FOOD:
 			use_item.text = "Поесть"
 
@@ -554,7 +591,7 @@ func _refresh() -> void:
 		details.hide()
 		return
 	details.visible = not collapsed
-	eat.text = "Поесть (%s)" % PlayerController.quantity(hero.inventory.get_amount(RecoveryActionSystem.FOOD))
+	eat.text = "Поесть (%s)" % PlayerController.quantity(RecoveryActionSystem.food_amount(hero))
 	var sources := [hud._health_bar, hud._food_bar, hud._water_bar, hud._energy_bar]
 	for i in bars.size():
 		bars[i].value = sources[i].value

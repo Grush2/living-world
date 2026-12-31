@@ -9,6 +9,9 @@ const BuildCommand = preload("res://simulation/commands/build_command.gd")
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const MANUAL_POLICY_DELAY := 50
 const POLICY_CHECK_INTERVAL := 20
+const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
+const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
+var survival: SurvivalSystem
 var items := ItemSystem.new()
 
 var player_manager: PlayerManager
@@ -30,6 +33,8 @@ func _init(
 		gathering = GatherSystem.new(resources, movement_system)
 	action_queue = ActionQueueSystem.new(movement_system, gathering)
 	action_queue.item_system = items
+	survival = SurvivalSystem.new(action_queue.construction, items)
+	action_queue.survival = survival
 	action_queue.policy_players = player_manager
 	player_manager.character_owner_changed.connect(_on_policy_owner_changed)
 
@@ -115,6 +120,10 @@ func execute(command: SimulationCommand) -> bool:
 			player.personal_policy &= ~bit
 			action_queue.disable_policy_recovery(character.id, command.action_type)
 		return true
+
+	if command is SurvivalOrder:
+		last_error = action_queue.submit_survival(character, command.kind)
+		return last_error.is_empty()
 
 	if command is MovementCommand:
 		return _execute_movement(command, character)
@@ -215,6 +224,7 @@ func _execute_move(
 
 
 func update() -> void:
+	survival.burn_tick()
 	action_queue.update()
 
 
@@ -265,7 +275,7 @@ func _choose_policy_recovery(actor: CharacterData, mask: int, thresholds: Array[
 					continue
 			CharacterAction.ActionType.EAT:
 				deficit = actor.needs.get_deficit(CharacterNeeds.Need.SATIETY)
-				if actor.inventory.get_amount(RecoveryActionSystem.FOOD) <= 0.0:
+				if RecoveryActionSystem.food_amount(actor) <= 0.0:
 					continue
 			_:
 				deficit = actor.needs.get_deficit(CharacterNeeds.Need.ENERGY)

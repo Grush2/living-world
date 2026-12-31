@@ -7,7 +7,7 @@ const CHUNK_SIDE := 16
 const WIDTH_CELLS: Array[float] = [1.5, 2.5, 3.5]
 const PADDING := 3.0
 const DECOR_DENSITY_DIVISOR := 9
-const FOOD_DENSITY_DIVISOR := 5
+var harvested: Dictionary[Vector2i, int] = {}
 enum Detail { CANOPY, SHRUB, SMALL }
 const REFERENCE_WIDTHS: Array[float] = [CELL_SIZE * 2.5, CELL_SIZE * 1.25, CELL_SIZE]
 const SHRUBS := {
@@ -47,9 +47,11 @@ var _shadow: Texture2D
 
 static func daylight(hour: float) -> Color:
 	# Только карта и её дочерние объекты. Интерфейс остаётся читаемым.
-	const MOON := Color("#8296cc")
+	const MOON := Color("#364774")
 	const DAWN := Color("#ffcfaa")
 	const DUSK := Color("#ffb079")
+	if hour >= 21.0 or hour <= 4.5:
+		return MOON
 	if hour < 6.0:
 		return MOON.lerp(DAWN, smoothstep(4.5, 6.0, hour))
 	if hour < 12.0:
@@ -72,19 +74,13 @@ func setup(world: WorldData, resources: ResourceData) -> void:
 	for y in range(world.height):
 		for x in range(world.width):
 			var terrain: int = world.get_terrain(x, y)
-			if terrain != WorldData.Terrain.PLAINS and terrain != WorldData.Terrain.HILLS:
+			if world.is_water(x, y):
 				continue
 			var biome: int = world.get_biome(x, y)
 			var cell := Vector2i(x, y)
 			if catalog != null and catalog.has_plants:
-				_add_plant(cell, biome, resources)
-			if biome != WorldData.Biome.TEMPERATE_FOREST and (catalog == null or biome not in [
-				WorldData.Biome.TAIGA, WorldData.Biome.TROPICAL_FOREST,
-			]):
-				continue
-			if resources.get_capacity(x, y, ResourceData.ResourceType.WOOD) <= 0.0:
-				continue
-			if posmod(hash(Vector3i(x, y, _seed)), 5) == 0:
+				_add_plant(cell, biome, resources, terrain)
+			if ResourceGenerator.has_tree(world, cell) and (catalog != null or biome == WorldData.Biome.TEMPERATE_FOREST):
 				var roll: int = _appearance_hash(cell, 709227)
 				if biome == WorldData.Biome.TROPICAL_FOREST:
 					# Coastal candidates come first; a separate hash orders each group.
@@ -107,43 +103,30 @@ func setup(world: WorldData, resources: ResourceData) -> void:
 
 
 func _add_ground_objects(world: WorldData, resources: ResourceData) -> void:
-	var occupied := PackedByteArray()
-	occupied.resize(world.width * world.height)
-	for foot: Vector2 in styles:
-		var cell := Vector2i((foot / CELL_SIZE).floor())
-		var species: int = TreeCatalog.species_for(styles[foot])
-		var index: int = cell.y * world.width + cell.x
-		occupied[index] = maxi(occupied[index], 2 if species < TreeCatalog.Plant.TEMPERATE_SHRUB else 1)
 	for y in range(world.height):
 		for x in range(world.width):
-			var terrain: int = world.get_terrain(x, y)
-			if occupied[y * world.width + x] != 0 or terrain not in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS]:
+			if world.is_water(x, y):
 				continue
-			var biome: int = world.get_biome(x, y)
-			var forest: bool = biome in [WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.TAIGA]
 			var cell := Vector2i(x, y)
-			var variant: int = posmod(_appearance_hash(cell, 68311), 4)
-			var branch_spacing: int = 12 if forest else 53
-			if forest:
-				for direction: Vector2i in WaterMap.DIRECTIONS:
-					var adjacent: Vector2i = cell + direction
-					if world.is_inside(adjacent.x, adjacent.y) and occupied[adjacent.y * world.width + adjacent.x] == 2:
-						branch_spacing = 7
-						break
-			if biome in [WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TAIGA, WorldData.Biome.TROPICAL_FOREST,
-				WorldData.Biome.GRASSLAND] and posmod(_appearance_hash(cell, 90139), 135) == 0:
+			var wood := resources.get_capacity(x, y, ResourceData.ResourceType.WOOD)
+			var stone := resources.get_capacity(x, y, ResourceData.ResourceType.STONE)
+			# Старые сохранения допускают несколько независимых запасов на одной клетке.
+			if wood > 0.0:
+				add_cell(cell, TreeCatalog.Ground.LARGE_BRANCH if wood >= 3 else TreeCatalog.Ground.BRANCHES)
+			if stone > 0.0:
+				add_cell(cell, TreeCatalog.Ground.LARGE_STONES if stone >= 2 else TreeCatalog.Ground.STONES)
+			if wood > 0 or stone > 0 or resources.get_capacity(x, y, ResourceData.ResourceType.WILD_FOOD) > 0.0:
+				continue
+			if world.get_terrain(x, y) in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS] and world.get_biome(x, y) in [
+				WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TAIGA, WorldData.Biome.TROPICAL_FOREST,
+				WorldData.Biome.GRASSLAND] and not ResourceGenerator.has_tree(world, cell) and posmod(
+				_appearance_hash(cell, 126673), DECOR_DENSITY_DIVISOR) != 0 and posmod(_appearance_hash(cell, 90139), 135) == 0:
 				add_cell(cell, TreeCatalog.Ground.BOULDER)
-			elif resources.get_capacity(x, y, ResourceData.ResourceType.WOOD) > 0.0 and posmod(_appearance_hash(cell, 69823), branch_spacing) == 0:
-				add_cell(cell, TreeCatalog.Ground.LARGE_BRANCH if variant == 0 else TreeCatalog.Ground.BRANCHES)
-			elif resources.get_capacity(x, y, ResourceData.ResourceType.STONE) > 0.0 and posmod(_appearance_hash(cell, 23987), 12 if terrain == WorldData.Terrain.HILLS else 31) == 0:
-				add_cell(cell, TreeCatalog.Ground.LARGE_STONES if variant == 0 else TreeCatalog.Ground.STONES)
 
 
-func _add_plant(cell: Vector2i, biome: int, resources: ResourceData) -> void:
-	if not SHRUBS.has(biome):
-		return
+func _add_plant(cell: Vector2i, biome: int, resources: ResourceData, terrain: int) -> void:
 	var food: float = resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD)
-	if food > 0.0 and posmod(_appearance_hash(cell, 738321), FOOD_DENSITY_DIVISOR) == 0:
+	if food > 0.0:
 		var species: int = TreeCatalog.Plant.HERBS
 		var roll: int = posmod(_appearance_hash(cell, 837941), 10)
 		match biome:
@@ -155,7 +138,10 @@ func _add_plant(cell: Vector2i, biome: int, resources: ResourceData) -> void:
 			WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.GRASSLAND:
 				species = TreeCatalog.Plant.RED_BERRIES if roll < 3 else TreeCatalog.Plant.HERBS
 		add_cell(cell, species)
-	elif posmod(_appearance_hash(cell, 126673), DECOR_DENSITY_DIVISOR) == 0:
+	elif SHRUBS.has(biome) and terrain in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS] and (
+			resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.WOOD) == 0.0 and
+			resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.STONE) == 0.0 and
+			posmod(_appearance_hash(cell, 126673), DECOR_DENSITY_DIVISOR) == 0):
 		add_cell(cell, SHRUBS[biome])
 
 
@@ -186,6 +172,10 @@ func add_cell(cell: Vector2i, species: int = 0) -> void:
 		var plant_offset: int = _appearance_hash(cell, 66133)
 		jitter = Vector2((9 + posmod(plant_offset >> 1, 4)) * (1 if plant_offset & 1 else -1),
 			posmod(plant_offset >> 6, 21) - 10)
+	if species in [TreeCatalog.Ground.BRANCHES, TreeCatalog.Ground.LARGE_BRANCH]:
+		jitter = Vector2(-4, 10)
+	if species in [TreeCatalog.Ground.STONES, TreeCatalog.Ground.LARGE_STONES]:
+		jitter = Vector2(6, 9)
 	var positions: PackedVector2Array = _chunks[chunk]
 	var foot: Vector2 = (Vector2(cell) + Vector2(0.5, 0.5)) * CELL_SIZE + jitter
 	positions.append(foot)
@@ -218,7 +208,7 @@ static func _detail_for(species: int) -> int:
 
 
 static func _resource_kind(species: int) -> int:
-	if species < TreeCatalog.Plant.TEMPERATE_SHRUB or species in [TreeCatalog.Ground.BRANCHES, TreeCatalog.Ground.LARGE_BRANCH]:
+	if species in [TreeCatalog.Ground.BRANCHES, TreeCatalog.Ground.LARGE_BRANCH]:
 		return ResourceData.ResourceType.WOOD
 	if species in [TreeCatalog.Ground.STONES, TreeCatalog.Ground.LARGE_STONES]:
 		return ResourceData.ResourceType.STONE
@@ -326,7 +316,7 @@ func _has_stock(position: Vector2) -> bool:
 		var index: int = _stock_indices.get(position, -1)
 		return index < 0 or _resources.amounts[index] > 0.0
 	var kind: int = ResourceData.ResourceType.WOOD
-	if catalog != null and catalog.has_plants:
+	if catalog != null:
 		kind = _resource_kind(TreeCatalog.species_for(styles[position]))
 		if kind < 0:
 			return true
@@ -363,7 +353,7 @@ func canopy_opacity(foot: Vector2, rect: Rect2) -> float:
 		var center := Vector2(actor.x, actor.y - actor.z * 0.45)
 		var delta := (center - rect.get_center()) / rect.size
 		if delta.length_squared() <= 0.25 or rect.has_point(Vector2(actor.x, actor.y - actor.z * 0.15)):
-			return 0.26
+			return 0.14
 	return 1.0
 
 
@@ -379,6 +369,24 @@ func draw_tree(canvas: CanvasItem, foot: Vector2) -> void:
 	var opacity: float = _detail_opacity[_detail_for(species)] if lod_enabled else 1.0
 	if species < TreeCatalog.Plant.TEMPERATE_SHRUB:
 		opacity *= canopy_opacity(foot, rect)
+		if _detail_opacity[Detail.SMALL] > 0.0 and catalog.has_ground:
+			var cell := Vector2i((foot / CELL_SIZE).floor())
+			for i in range(2 - harvested.get(cell, 0)):
+				var log_pos := foot + Vector2(-6, 3 + i * 2)
+				var end := log_pos + Vector2(8, -1.5)
+				var alpha := _detail_opacity[Detail.SMALL]
+				canvas.draw_line(log_pos, end, Color(0.27, 0.14, 0.07, alpha), 2.4, true)
+				canvas.draw_line(log_pos, end, Color(0.85, 0.58, 0.31, alpha), 1.1, true)
+				canvas.draw_circle(log_pos, 1.0, Color(1.0, 0.83, 0.57, alpha))
+	elif _stock_indices.has(foot):
+		# Незрелый прирост остаётся доступен дробно по правилам WORLD-005.
+		var index: int = _stock_indices[foot]
+		var available := _resources.amounts[index]
+		if available < 1.0:
+			var factor := lerpf(0.28, 1.0, sqrt(available))
+			rect.position = foot + (rect.position - foot) * factor
+			rect.size *= factor
+			opacity *= factor
 	if style % 2 == 1:
 		rect.size.x = -rect.size.x
 	canvas.draw_texture_rect_region(catalog.atlas, rect, catalog.regions[species], Color(1, 1, 1, opacity), false, false)

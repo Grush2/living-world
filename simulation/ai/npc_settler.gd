@@ -53,9 +53,19 @@ func try_work(actor: CharacterData, now: float, offsets: Array[Vector2i]) -> boo
 			reason = "Готовит ветки рубилом" if with_tool else "Готовит ветки вручную"
 			return true
 	var attempts := 0
+	var needed := 1.0 - actor.inventory.get_amount(WOOD)
+	var best_partial := Construction.NO_SITE
+	var partial_stock := 0.0
 	for offset in offsets:
 		var cell := origin + offset
-		if not actions.gathering.validate(cell, WOOD).is_empty():
+		var stock := actions.gathering.resources.get_amount(cell.x, cell.y, WOOD)
+		if stock <= 0.0 or not actions.gathering.validate(cell, WOOD).is_empty():
+			continue
+		# Дробный прирост у ног не должен заслонять полную связку по соседству.
+		if stock < needed:
+			if stock > partial_stock:
+				partial_stock = stock
+				best_partial = cell
 			continue
 		if actions.submit_gather(actor, cell, WOOD, false).is_empty():
 			reason = "Собирает ветки для шалаша"
@@ -63,6 +73,9 @@ func try_work(actor: CharacterData, now: float, offsets: Array[Vector2i]) -> boo
 		attempts += 1
 		if attempts >= MAX_ROUTE_ATTEMPTS:
 			break
+	if attempts < MAX_ROUTE_ATTEMPTS and partial_stock > 0.0 and actions.submit_gather(actor, best_partial, WOOD, false).is_empty():
+		reason = "Собирает остаток веток для шалаша"
+		return true
 	return _defer(now, "Стройка отложена: поблизости нет доступных веток")
 
 

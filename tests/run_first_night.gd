@@ -46,11 +46,13 @@ func _run() -> void:
 	_key(KEY_F6)
 	var renderer: CharacterRenderer = game.character_renderer
 	_check(renderer.illustrated and not renderer.show_early_preview, "F6")
-	_check(renderer.SHEETS.size() == 4, "sheets")
+	_check(renderer.SHEETS.size() == 10, "sheets")
 	for sheet: Texture2D in renderer.SHEETS:
 		var pixels := sheet.get_image()
-		for i in 18:
-			var bounds := pixels.get_region(Rect2i(i % 6 * 160, floori(i / 6.0) * 192, 160, 192)).get_used_rect()
+		var cols := floori(pixels.get_width()/160.0)
+		var rows := floori(pixels.get_height()/192.0)
+		for i in cols * rows:
+			var bounds := pixels.get_region(Rect2i(i % cols * 160, floori(float(i) / cols) * 192, 160, 192)).get_used_rect()
 			_check(bounds.size.y > 60 and bounds.size.x > 20, "empty frame")
 	await _capture("01_morning", hero.position, 3.0)
 	_key(KEY_F6)

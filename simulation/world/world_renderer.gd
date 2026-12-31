@@ -4,6 +4,8 @@ extends Node2D
 
 const TILE_SIZE: int = 32
 
+const FireView := preload("res://presentation/world/fire_view.gd")
+var _campfires: Dictionary[Vector2i, FireView] = {}
 var world: WorldData
 var _map_texture: ImageTexture
 var grass_texture: Texture2D
@@ -82,6 +84,23 @@ const BIOME_COLORS: Dictionary = {
 
 
 # Подключение данных мира
+func update_fires(fires: Dictionary[Vector2i, int]) -> void:
+	if fires.is_empty() and _campfires.is_empty():
+		return
+	for cell: Vector2i in _campfires.keys():
+		if not fires.has(cell):
+			_campfires[cell].hide()
+			_campfires[cell].queue_free()
+			_campfires.erase(cell)
+	for cell: Vector2i in fires:
+		if not _campfires.has(cell):
+			var view := FireView.new()
+			view.position = (Vector2(cell) + Vector2(0.5, 0.5)) * TILE_SIZE
+			_campfires[cell] = view
+			add_child(view)
+		_campfires[cell].set_ambient(modulate)
+
+
 func set_world(new_world: WorldData) -> void:
 	world = new_world
 	if grass_enabled and grass_texture == null:

@@ -2,6 +2,7 @@ class_name ActionQueueSystem
 extends RefCounted
 
 signal queue_changed(character_id: int)
+signal survival_finished(character_id: int, kind: int)
 signal action_failed(character_id: int, reason: String)
 signal gather_finished(character_id: int, reason: String)
 signal drink_finished(character_id: int)
@@ -13,7 +14,10 @@ const NO_GATHER_ROUTE: String = "Нет маршрута к источнику"
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
+const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
+const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
 const CRAFT_TICKS: int = 30
+var survival: SurvivalSystem
 const CHOPPER_STONE: float = 1.0
 const CHOPPER_QUALITY: int = 50
 const MANUAL_BRANCH_TICKS: int = 50
@@ -40,6 +44,7 @@ class PendingQueue:
 	var transfer: ItemCommand
 	var craft_ticks_left: int = 0
 	var craft_is_probe: bool = false
+	var survival_kind: int = -1
 	var branch_ticks_left: int = 0
 	var branch_tool_id: int = -1
 	var build_cell: Vector2i = ConstructionSystem.NO_SITE
@@ -218,6 +223,11 @@ func start_policy_gather(actor: CharacterData, target: int, resource: int) -> bo
 				var cell := origin + Vector2i(dx, dy)
 				if not gathering.validate(cell, resource).is_empty():
 					continue
+				# Ждём полезную порцию, иначе первые ростки у ног постоянно
+				# перехватывают работу у зрелого источника и следующих приоритетов.
+				var useful := minf(remaining, minf(GatherSystem.MAX_AMOUNT, gathering.resources.get_capacity(cell.x, cell.y, resource)))
+				if gathering.resources.get_amount(cell.x, cell.y, resource) < useful:
+					continue
 				if submit_gather(actor, cell, resource, false, remaining).is_empty():
 					_pending[actor.id].policy_stock_target = target
 					return true
@@ -354,6 +364,23 @@ func _advance_branch_work(id: int, pending: PendingQueue) -> void:
 		action_failed.emit(id, "Не удалось сделать связку из веток")
 
 
+func submit_survival(actor: CharacterData, kind: int) -> String:
+	var current: PendingQueue = _pending.get(actor.id)
+	if current != null and current.craft_ticks_left > 0:
+		return "Дождись завершения текущей работы"
+	var error := survival.reason(actor, kind)
+	if not error.is_empty():
+		return error
+	_discard(actor.id)
+	movement_system.stop_character(actor.id)
+	var pending := PendingQueue.new(actor, actor.position)
+	pending.craft_ticks_left = CRAFT_TICKS
+	pending.survival_kind = kind
+	_pending[actor.id] = pending
+	queue_changed.emit(actor.id)
+	return ""
+
+
 func submit_craft(actor: CharacterData, probe: bool = false) -> String:
 	var current: PendingQueue = _pending.get(actor.id)
 	if current != null and current.craft_ticks_left > 0:
@@ -379,6 +406,16 @@ func submit_craft(actor: CharacterData, probe: bool = false) -> String:
 func _advance_craft(id: int, pending: PendingQueue) -> void:
 	pending.craft_ticks_left -= 1
 	if pending.craft_ticks_left > 0:
+		return
+	if pending.survival_kind >= 0:
+		var kind := pending.survival_kind
+		var result := survival.finish(pending.character, kind)
+		if result.is_empty():
+			survival_finished.emit(id, kind)
+		pending.survival_kind = -1
+		_advance_queue(id, pending)
+		if not result.is_empty():
+			action_failed.emit(id, result)
 		return
 	var error := ""
 	var item_id := -1
@@ -687,7 +724,7 @@ func _needs_another_recovery_cycle(character: CharacterData, action: CharacterAc
 			return character.needs.get_value(CharacterNeeds.Need.HYDRATION) < 100.0
 		CharacterAction.ActionType.EAT:
 			return character.needs.get_value(CharacterNeeds.Need.SATIETY) < 100.0 \
-				and character.inventory.get_amount(RecoveryActionSystem.FOOD) > 0.0
+				and RecoveryActionSystem.food_amount(character) > 0.0
 	return false
 
 
@@ -823,10 +860,27 @@ func get_gather_text(character_id: int) -> String:
 
 
 # Presentation reads the actual action without parsing localized labels.
+func current_resource(character_id: int) -> int:
+	var pending: PendingQueue = _pending.get(character_id)
+	if pending == null:
+		return -1
+	if pending.survival_kind == SurvivalOrder.EAT:
+		return InventoryData.BAKED_ROOTS
+	if pending.recovery_action != null and pending.recovery_action.action_type == CharacterAction.ActionType.EAT:
+		if pending.character.inventory.get_amount(InventoryData.BAKED_ROOTS) > 0.0:
+			return InventoryData.BAKED_ROOTS
+		return RecoveryActionSystem.FOOD
+	if pending.gather_action == null or pending.gather_action.phase != CharacterAction.Phase.GATHER:
+		return -1
+	return pending.gather_action.resource_type
+
+
 func current_work(character_id: int) -> StringName:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return &"idle"
+	if pending.survival_kind == SurvivalOrder.EAT:
+		return &"eat"
 	if pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE:
 		return &"craft"
 	var action := pending.recovery_action
@@ -852,6 +906,8 @@ func get_activity_text(character_id: int) -> String:
 		return "Идёт передавать предметы"
 	if pending != null and pending.craft_ticks_left > 0:
 		var title := "Пробует обработать камень" if pending.craft_is_probe else "Изготавливает рубило"
+		if pending.survival_kind >= 0:
+			title = SurvivalOrder.LABELS[pending.survival_kind]
 		return "%s — %d%%" % [title, 100.0 * (CRAFT_TICKS - pending.craft_ticks_left) / CRAFT_TICKS]
 	if pending != null and pending.branch_ticks_left > 0:
 		var duration := CHOPPER_BRANCH_TICKS if pending.branch_tool_id > 0 else MANUAL_BRANCH_TICKS

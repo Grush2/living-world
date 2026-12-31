@@ -3,7 +3,49 @@ class_name ResourceGenerator
 extends RefCounted
 
 
-# Генерация природных ресурсов
+# Единый выбор клетки для рендера и добычи сухостоя. Ветки на земле
+# учитываются отдельно и не определяют наличие живого дерева.
+static func has_tree(world: WorldData, cell: Vector2i) -> bool:
+	return world.is_inside(cell.x, cell.y) and world.get_terrain(cell.x, cell.y) in [
+		WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS
+	] and world.get_biome(cell.x, cell.y) in [
+		WorldData.Biome.TAIGA, WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST
+	] and posmod(hash(Vector3i(cell.x, cell.y, world.world_seed)), 5) == 0
+
+
+# На клетке нового мира один подбираемый объект. Размер запаса выражен
+# в порциях и единицах инвентаря, плотность меняется по биому и шуму.
+func _surface_stock(world: WorldData, resources: ResourceData, cell: Vector2i,
+		biome: int, terrain: int, vegetation: float, geology: float) -> void:
+	if terrain not in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS] or has_tree(world, cell):
+		return
+	var branches := 0.0
+	var plants := 0.0
+	match biome:
+		WorldData.Biome.TAIGA:
+			branches = 0.19
+			plants = 0.07
+		WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST:
+			branches = 0.20
+			plants = 0.13
+		WorldData.Biome.SAVANNA, WorldData.Biome.GRASSLAND:
+			branches = 0.09
+			plants = 0.12
+		WorldData.Biome.STEPPE, WorldData.Biome.DESERT:
+			branches = 0.04
+			plants = 0.03
+	var patch := 0.5 + vegetation
+	var stones := (0.17 if terrain == WorldData.Terrain.HILLS else 0.065) * (0.5 + geology)
+	var roll := posmod(hash(Vector3i(cell.x, cell.y, world.world_seed ^ 69823)), 10000) * 0.0001
+	var variant := posmod(hash(Vector3i(cell.x, cell.y, world.world_seed ^ 68311)), 4)
+	if roll < branches * patch:
+		resources.set_initial_amount(cell.x, cell.y, ResourceData.ResourceType.WOOD, 1 + variant % 3)
+	elif roll < (branches + plants) * patch:
+		resources.set_initial_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD, 2 if variant == 0 else 1)
+	elif roll < (branches + plants) * patch + stones:
+		resources.set_initial_amount(cell.x, cell.y, ResourceData.ResourceType.STONE, 2 if variant == 0 else 1)
+
+
 func generate(world: WorldData) -> ResourceData:
 
 	var resources := ResourceData.new(
@@ -98,61 +140,7 @@ func _generate_cell(
 
 		return
 
-	# Древесина
-	var wood_factor: float = 0.0
-
-	match biome_type:
-		WorldData.Biome.TAIGA:
-			wood_factor = 0.85
-
-		WorldData.Biome.TEMPERATE_FOREST:
-			wood_factor = 1.0
-
-		WorldData.Biome.TROPICAL_FOREST:
-			wood_factor = 1.4
-
-		WorldData.Biome.SAVANNA:
-			wood_factor = 0.25
-
-		WorldData.Biome.GRASSLAND:
-			wood_factor = 0.12
-
-		WorldData.Biome.STEPPE:
-			wood_factor = 0.05
-
-	if terrain_type == WorldData.Terrain.MOUNTAINS:
-		wood_factor *= 0.25
-
-	elif terrain_type == WorldData.Terrain.HIGH_MOUNTAINS:
-		wood_factor = 0.0
-
-	elif terrain_type == WorldData.Terrain.COAST:
-		wood_factor *= 0.15
-
-	resources.set_initial_amount(
-		x, y,
-		ResourceData.ResourceType.WOOD,
-		roundf(1500.0 * vegetation * wood_factor)
-	)
-
-	# Камень
-	var stone_factor: float = 0.15
-
-	match terrain_type:
-		WorldData.Terrain.HILLS:
-			stone_factor = 0.65
-
-		WorldData.Terrain.MOUNTAINS:
-			stone_factor = 1.0
-
-		WorldData.Terrain.HIGH_MOUNTAINS:
-			stone_factor = 1.4
-
-	resources.set_initial_amount(
-		x, y,
-		ResourceData.ResourceType.STONE,
-		roundf(3000.0 * geology * stone_factor)
-	)
+	_surface_stock(world, resources, Vector2i(x, y), biome_type, terrain_type, vegetation, geology)
 
 	# Глина
 	if (
@@ -178,46 +166,6 @@ func _generate_cell(
 			ResourceData.ResourceType.SAND,
 			roundf(2000.0 * geology)
 		)
-
-	# Дикорастущие съедобные растения
-	var food_factor: float = 0.0
-
-	match biome_type:
-		WorldData.Biome.GRASSLAND:
-			food_factor = 0.9
-
-		WorldData.Biome.TEMPERATE_FOREST:
-			food_factor = 1.0
-
-		WorldData.Biome.TROPICAL_FOREST:
-			food_factor = 1.3
-
-		WorldData.Biome.SAVANNA:
-			food_factor = 0.6
-
-		WorldData.Biome.TAIGA:
-			food_factor = 0.4
-
-		WorldData.Biome.STEPPE:
-			food_factor = 0.3
-
-		WorldData.Biome.TUNDRA:
-			food_factor = 0.1
-
-		WorldData.Biome.DESERT:
-			food_factor = 0.03
-
-	if terrain_type == WorldData.Terrain.MOUNTAINS:
-		food_factor *= 0.25
-
-	elif terrain_type == WorldData.Terrain.HIGH_MOUNTAINS:
-		food_factor = 0.0
-
-	resources.set_initial_amount(
-		x, y,
-		ResourceData.ResourceType.WILD_FOOD,
-		roundf(250.0 * vegetation * food_factor)
-	)
 
 	# Плодородие почвы
 	var fertility: float = (

@@ -2,4 +2,4 @@ extends SceneTree
 
 
 func _initialize() -> void:
-	quit(0 if TestSuiteRunner.run() else 1)
+	quit(0 if await TestSuiteRunner.run() else 1)

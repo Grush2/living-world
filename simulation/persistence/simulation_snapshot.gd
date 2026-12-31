@@ -1,7 +1,8 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 21
+const SCHEMA_VERSION: int = 22
+const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
 const ItemSystem = preload("res://simulation/characters/item_system.gd")
@@ -63,6 +64,8 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"character_rng": str(game.character_generator._rng.state),
 		"items": _capture_items(game.commands.items),
 		"construction_sites": sites,
+		"fires": _cell_records(game.commands.survival.fires),
+		"harvested": _cell_records(game.commands.survival.harvested),
 		"runtime": runtime_data,
 	}
 
@@ -104,6 +107,10 @@ func restore(raw: Variant) -> SavedSimulation:
 		_restore_sites(game, data.get("construction_sites"), version)
 		if not error.is_empty():
 			return null
+	if version >= 22:
+		_restore_survival(game, data)
+		if not error.is_empty():
+			return null
 	game.needs = NeedsSystem.new(game.registry, game.movement, game.world.world_seed, false)
 	game.behavior = NpcBehaviorSystem.new(
 		game.world, game.resources, game.registry, game.players, game.movement,
@@ -117,6 +124,34 @@ func restore(raw: Variant) -> SavedSimulation:
 	if error.is_empty():
 		_restore_regrowth(game.resources, data["resources"], game.runner.get_current_tick(), version)
 	return game if error.is_empty() else null
+
+
+static func _cell_records(values: Dictionary[Vector2i, int]) -> Array:
+	var result := []
+	for coordinate: Vector2i in values:
+		result.append({"cell": cell_pair(coordinate), "value": values[coordinate]})
+	return result
+
+
+func _restore_survival(game: SavedSimulation, data: Dictionary) -> void:
+	var system := game.commands.survival
+	var max_count := game.world.width * game.world.height
+	for key: String in ["fires", "harvested"]:
+		var fire := key == "fires"
+		var target := system.fires if fire else system.harvested
+		for row in items(data.get(key), key, max_count):
+			var record := object(row, key)
+			var coordinate := cell(record.get("cell"), key, game.world)
+			var maximum := SurvivalSystem.MAX_FIRE_TICKS if fire else SurvivalSystem.TIMBER_PER_TREE
+			var value := small_int(record.get("value"), key, 1, maximum)
+			if not error.is_empty():
+				return
+			if (target.has(coordinate)
+				or (fire and not game.commands.action_queue.construction.placement_error(coordinate).is_empty())
+				or (not fire and not ResourceGenerator.has_tree(game.world, coordinate))):
+				reject(key + ": повтор или недопустимая клетка")
+				return
+			target[coordinate] = value
 
 
 func _restore_sites(game: SavedSimulation, raw: Variant, version: int) -> void:
@@ -267,6 +302,7 @@ func _save_character(person: CharacterData) -> Dictionary:
 		"health": person.health, "mental_health": person.mental_health, "mood": person.mood,
 		"attributes": Array(person.attributes.values), "needs": Array(person.needs.values),
 		"traits": Array(person.personality.values), "skills": person.skills.duplicate(true),
+		"fire_drill_uses": person.fire_drill_uses,
 		"knowledge": person.knowledge.duplicate(true), "inventory": person.inventory.get_contents(),
 		"knows_stone_chopper": person.knows_stone_chopper,
 	}
@@ -315,8 +351,13 @@ func _restore_people(game: SavedSimulation, data: Dictionary, version: int) -> v
 		person.personality.values = floats(raw.get("traits"), "traits", CharacterPersonality.TRAIT_COUNT, -100.0, 100.0)
 		person.skills = _profile_values(raw.get("skills"), "skills", false)
 		person.knowledge = _profile_values(raw.get("knowledge"), "knowledge", false)
+		if version >= 22:
+			person.fire_drill_uses = small_int(raw.get("fire_drill_uses"), "fire_drill_uses", 0, SurvivalSystem.DRILL_USES)
+			if person.fire_drill_uses > 0 and person.knowledge.get(&"fire_drill", 0.0) <= 0.0:
+				reject("fire_drill_uses: нет знания сверла")
+				return
 		var inventory: Dictionary = object(raw.get("inventory"), "inventory")
-		var kind_count := InventoryData.KIND_COUNT if version >= 9 else ResourceData.RESOURCE_COUNT
+		var kind_count := InventoryData.KIND_COUNT if version >= 22 else (InventoryData.PREPARED_BRANCHES + 1 if version >= 9 else ResourceData.RESOURCE_COUNT)
 		if inventory.size() > kind_count:
 			reject("inventory")
 			return

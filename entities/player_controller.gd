@@ -13,6 +13,7 @@ var _origin := Vector2i(-1, -1)
 
 var player_manager: PlayerManager
 var tutorial_panel: Control
+var survival_panel: Control
 var simulation: SimulationRunner
 var action_queue: ActionQueueSystem
 var movement_system: MovementSystem
@@ -443,9 +444,9 @@ func _process(_delta: float) -> void:
 		panel.position = Vector2(end.x - 12, end.y - 86)
 		if panel.get_global_rect().grow(28).has_point(point):
 			panel.position.y = TimeControls.HEADER_BOTTOM
-	if is_instance_valid(tutorial_panel) and tutorial_panel.is_visible_in_tree():
-		var hint_bounds := Rect2(panel.position, panel.get_combined_minimum_size())
-		if hint_bounds.intersects(tutorial_panel.get_global_rect()):
+	var hint_bounds := Rect2(panel.position, panel.get_combined_minimum_size())
+	for overlay: Control in [tutorial_panel, survival_panel]:
+		if is_instance_valid(overlay) and overlay.is_visible_in_tree() and hint_bounds.intersects(overlay.get_global_rect()):
 			panel.hide()
 			return
 	panel.show()

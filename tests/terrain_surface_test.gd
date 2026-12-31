@@ -31,6 +31,7 @@ func run() -> bool:
 	_check_generated_biomes()
 	_check_old_slots()
 	_check_lighting_and_trees()
+	_check_surface_stock()
 	return failed == 0
 
 
@@ -52,6 +53,55 @@ func _check_lighting_and_trees() -> void:
 	sprites.clear_actor_positions()
 	sprites.mark_actor(Vector2(516, 521), 32)
 	_check(sprites.canopy_opacity(tree, bounds) == 1.0, "Персонаж перед деревом не меняет его яркость")
+
+
+func _check_surface_stock() -> void:
+	const Nature = preload("res://presentation/world/nature_sprites.gd")
+	const Catalog = preload("res://presentation/world/tree_catalog.gd")
+	var world := WorldGenerator.new().generate(64, 64, 42)
+	var data := ResourceGenerator.new().generate(world)
+	var sprites := Nature.new()
+	sprites.catalog = Catalog.new(true, true, true)
+	sprites.setup(world, data)
+	var seen := {}
+	var matched := true
+	var timber := {}
+	for foot: Vector2 in sprites.styles:
+		var species := Catalog.species_for(sprites.styles[foot])
+		var cell := Vector2i((foot / WorldRenderer.TILE_SIZE).floor())
+		if species < Catalog.Plant.TEMPERATE_SHRUB:
+			timber[cell] = foot
+		var kind := Nature._resource_kind(species)
+		if kind < 0:
+			continue
+		var index := data.get_resource_index(cell.x, cell.y, kind)
+		matched = matched and data.capacities[index] > 0 and not seen.has(index)
+		seen[index] = foot
+	var trees_match := not timber.is_empty()
+	var exclusive := true
+	for y in world.height:
+		for x in world.width:
+			var cell := Vector2i(x, y)
+			trees_match = trees_match and timber.has(cell) == ResourceGenerator.has_tree(world, cell)
+			var sources := int(timber.has(cell))
+			for kind in GatherSystem.ACTION_NAMES:
+				var index := data.get_resource_index(x, y, kind)
+				matched = matched and (data.capacities[index] > 0.0) == seen.has(index)
+				sources += int(seen.has(index))
+			exclusive = exclusive and sources <= 1
+	_check(matched and not seen.is_empty(), "Ветки, камни и еда имеют отдельные спрайты на всех клетках сбора")
+	_check(exclusive and trees_match, "Сухостой привязан к деревьям, новые источники не накладываются")
+	var index: int = seen.keys()[0]
+	var point: Vector2 = seen[index]
+	var pos := Vector2i((point / WorldRenderer.TILE_SIZE).floor())
+	var view := Rect2(point - Vector2.ONE * 40, Vector2.ONE * 80)
+	var count := data.amounts[index]
+	var kind := index % ResourceData.RESOURCE_COUNT
+	var visible := point in sprites.visible_trees(view)
+	data.extract(pos.x, pos.y, kind, count)
+	var depleted := point not in sprites.visible_trees(view)
+	sprites.lod_enabled = true
+	_check(visible and depleted and point not in sprites.visible_trees(view), "Нулевой запас исчезает с LOD и без LOD")
 
 
 func _check_generated_biomes() -> void:

@@ -22,6 +22,7 @@ class Site:
 
 
 var movement: MovementSystem
+var fires: Dictionary[Vector2i, int] = {}
 var sites: Dictionary[Vector2i, Site] = {}
 var _unfinished_by_builder: Dictionary[int, Array] = {}
 var _rest_users: Dictionary[Vector2i, int] = {}
@@ -39,7 +40,7 @@ func is_buildable(cell: Vector2i) -> bool:
 func placement_error(cell: Vector2i) -> String:
 	if not is_buildable(cell):
 		return "Здесь нельзя поставить шалаш"
-	if sites.has(cell):
+	if sites.has(cell) or fires.has(cell):
 		return "Место уже занято"
 	return ""
 

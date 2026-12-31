@@ -21,8 +21,7 @@ func _draw() -> void:
 		var site: ConstructionSystem.Site = construction.sites[cell]
 		var foot := GatherSystem.cell_center(cell)
 		draw_set_transform(foot)
-		draw_colored_polygon(PackedVector2Array([Vector2(-16, 8), Vector2(-7, -8),
-			Vector2(14, -8), Vector2(18, 1), Vector2(7, 10)]), Color("#19140988"))
+		draw_rect(Rect2(-16, -12, 32, 25), Color("#19140988"))
 		if site.labor == 0:
 			_draw_supplies(site.bundles)
 		else:
@@ -31,9 +30,9 @@ func _draw() -> void:
 
 
 func _draw_supplies(bundles: int) -> void:
-	var area := Rect2(-14, -8, 28, 16)
+	var area := Rect2(-14, -14, 28, 28)
 	draw_rect(area, Color("#ffcf76"), false, 0.8)
-	for corner: Vector2 in [area.position, area.end, Vector2(14, -8), Vector2(-14, 8)]:
+	for corner: Vector2 in [area.position, area.end, Vector2(14, -14), Vector2(-14, 14)]:
 		draw_line(corner, corner + Vector2.UP * 5, Color("#926042"), 2.0, true)
 		draw_circle(corner + Vector2.UP * 5, 1.1, Color("#ffe4aa"))
 	for index in range(bundles):
@@ -45,29 +44,68 @@ func _draw_supplies(bundles: int) -> void:
 
 
 func _draw_hut(progress: float) -> void:
-	var left := Vector2(-15, 7)
-	var right := Vector2(6, 7)
-	var roof := Vector2(-5, -17)
-	var depth := Vector2(10, -9)
-	var pole := Color("#b78654")
-	draw_polyline(PackedVector2Array([left + depth, roof + depth, right + depth]), pole, 1.7, true)
-	draw_line(roof, roof + depth, pole, 2.0, true)
-	draw_line(right, right + depth, pole, 2.0, true)
+	# Фасад параллелен сетке. Основание занимает одну клетку.
+	var peak := Vector2(0, -27)
+	var ridge := Vector2(0, -38)
+	var left := Vector2(-16, 12)
+	var right := Vector2(16, 12)
+	var back := Vector2(0, -19)
+	for point: Vector2 in [left, right]:
+		_branch(point + back, ridge, 2.4)
+		_branch(point, point + back, 1.8)
+	_branch(ridge, peak, 3.0)
 	if progress >= 1.0:
-		draw_colored_polygon(PackedVector2Array([left, roof, right]), Color("#84502e"))
-		draw_colored_polygon(PackedVector2Array([Vector2(-11, 7), Vector2(-5, -10), Vector2(2, 7)]), Color("#2a1c16"))
-	# Обшивка появляется поверх каркаса снизу вверх по мере работы.
-	for row in range(floori(progress * 5.0)):
-		var lower := right.lerp(roof, row * 0.2)
-		var upper := right.lerp(roof, (row + 1) * 0.2)
-		draw_colored_polygon(PackedVector2Array([lower, upper, upper + depth, lower + depth]),
-			Color("#bc8548").lerp(Color("#eac477"), row * 0.2))
-		draw_line(lower, lower + depth, Color("#704328"), 1.0, true)
-		for stem in range(1, 7):
-			var offset := depth * (stem / 7.0)
-			draw_line(upper + offset, lower + offset + Vector2.DOWN, Color("#ffe19b99"), 0.6, true)
-	draw_polyline(PackedVector2Array([left, roof, right]), Color("#573519"), 3.0, true)
-	draw_polyline(PackedVector2Array([left, roof, right]), Color("#efbd73"), 1.6, true)
+		draw_colored_polygon(PackedVector2Array([left, peak, right]), Color("#382316"))
+		draw_colored_polygon(PackedVector2Array([Vector2(-9, 12), Vector2(0, -12), Vector2(9, 12)]), Color("#160f0c"))
+	for side in [-1, 1]:
+		var edge := Vector2(16 * side, 12)
+		for row in range(floori(6 * progress)):
+			var start := edge.lerp(peak, row / 6.0)
+			var end := edge.lerp(peak, (row + 1) / 6.0)
+			var inner := Vector2(side * 8, 12).lerp(Vector2(0, -16), row / 6.0)
+			var upper := Vector2(side * 8, 12).lerp(Vector2(0, -16), (row + 1) / 6.0)
+			draw_colored_polygon(PackedVector2Array([start, end, upper, inner]), Color("#725122"))
+			for twig in range(5):
+				var t := twig / 4.0
+				var a := start.lerp(inner, t)
+				var b := end.lerp(upper, t)
+				var jitter := Vector2(sin(float(twig * 9 + row * 17)) * 0.6, twig % 2)
+				_branch(a + jitter, b, 1.8)
+		if progress >= 1.0:
+			_branch(Vector2(8 * side, 12), Vector2(-2 * side, -23), 2.5)
+		# Пучки хвороста поверх каркаса. Перевязки и торцы жердей.
+		for column in range(floori(8.0 * progress)):
+			var t := column / 8.0
+			var start := edge + back * t
+			var end := peak.lerp(ridge, t)
+			_branch(start, end, 3.5)
+			for strand in 3:
+				var p := start + Vector2(cos(column + strand * 2.0), strand - 1)
+				var q := end + Vector2(sin(column * 4.0), strand)
+				draw_line(p, q, Color("#efbd6e") if (strand + column) % 3 == 0 else Color("#996439"), 0.56, true)
+				if strand == 1:
+					draw_line(p.lerp(q, 0.38), p.lerp(q, 0.62) + Vector2(side * 2.0, 0.0), Color("#6e4226"), 0.8, true)
+		if progress > 0.2:
+			for section in [0.23, 0.54, 0.82]:
+				var last := floorf(8 * progress) / 8.0
+				var from := edge.lerp(peak, section)
+				var to := (edge + back * last).lerp(peak.lerp(ridge, last), section)
+				_lashing(from, to)
+		_branch(edge, peak + Vector2(-2 * side, -5), 2.2)
+		for section in [0.21, 0.55, 0.86]:
+			var tie := edge.lerp(peak, section)
+			_lashing(tie + Vector2(-2, -0.5 * side), tie + Vector2(2, 0.5 * side))
 	if progress < 1.0:
-		draw_rect(Rect2(-12, 9, 24, 2), Color("#423124"))
-		draw_rect(Rect2(-12, 9, 24 * progress, 2), Color("#ffcf76"))
+		draw_rect(Rect2(-12, 13, 24, 2), Color("#423124"))
+		draw_rect(Rect2(-12, 13, 24 * progress, 2), Color("#ffcf76"))
+
+
+func _branch(a: Vector2, b: Vector2, size: float) -> void:
+	draw_line(a, b, Color("#482813"), size + 0.7, true)
+	draw_line(a, b, Color("#a56d38"), size, true)
+	draw_line(a + Vector2.LEFT * 0.38, b, Color("#e8b972"), size * 0.32, true)
+
+
+func _lashing(a: Vector2, b: Vector2) -> void:
+	draw_line(a, b, Color("#49301e"), 1.9, true)
+	draw_line(a, b, Color("#ffd27c"), 0.8, true)

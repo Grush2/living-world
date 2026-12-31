@@ -29,11 +29,39 @@ const SHEETS := [
 	preload("res://assets/characters/first_night/man.png"),
 	preload("res://assets/characters/first_night/man2.png"),
 	preload("res://assets/characters/first_night/woman.png"),
-	preload("res://assets/characters/first_night/woman2.png")
+	preload("res://assets/characters/first_night/woman2.png"),
+	preload("res://assets/characters/survival/walk_m.png"),
+	preload("res://assets/characters/survival/walk_m2.png"),
+	preload("res://assets/characters/survival/walk_f.png"),
+	preload("res://assets/characters/survival/walk_f2.png"),
+	preload("res://assets/characters/survival/action.png"),
+	preload("res://assets/characters/survival/action2.png")
 ]
+const MASKS := [
+	preload("res://assets/characters/survival/man_mask.png"),
+	preload("res://assets/characters/survival/man2_mask.png"),
+	preload("res://assets/characters/survival/woman_mask.png"),
+	preload("res://assets/characters/survival/woman2_mask.png"),
+	preload("res://assets/characters/survival/walk_m_mask.png"),
+	preload("res://assets/characters/survival/walk_m2_mask.png"),
+	preload("res://assets/characters/survival/walk_f_mask.png"),
+	preload("res://assets/characters/survival/walk_f2_mask.png"),
+	preload("res://assets/characters/survival/action_mask.png"),
+	preload("res://assets/characters/survival/action2_mask.png")
+]
+const PROPS := {
+	ResourceData.ResourceType.WOOD: preload("res://assets/ui/hero/branches.svg"),
+	ResourceData.ResourceType.STONE: preload("res://assets/ui/hero/stone.svg"),
+	ResourceData.ResourceType.WILD_FOOD: preload("res://assets/ui/hero/food.svg"),
+	InventoryData.BAKED_ROOTS: preload("res://assets/ui/hero/baked_roots.svg")
+}
+const HAND := [Vector2(103,112), Vector2(115,145), Vector2(112,177), Vector2(108,96), Vector2(110,63), Vector2(81,30)]
+const SKIN := [Color.TRANSPARENT, Color("#cf865b"), Color("#ffcea1")]
+const HAIR := [Color.TRANSPARENT, Color("#372733"), Color("#e69b53")]
+var _facing: Dictionary[int, int] = {}
 const SEQUENCES := {
-	&"idle": [0], &"walk": [1, 2, 3, 4, 5, 3], &"gather": [6, 7, 8, 7],
-	&"craft": [9, 10, 11, 10], &"eat": [12, 13], &"drink": [14, 15], &"rest": [16, 17]
+	&"idle": [0], &"walk": [0, 1, 2, 3], &"gather": [6, 7, 8, 7],
+	&"craft": [9, 10, 11, 10], &"eat": [3, 4, 5, 4], &"drink": [14, 15], &"rest": [16, 17]
 }
 
 func _update_illustrations(seconds: float) -> void:
@@ -60,13 +88,50 @@ func _draw_illustration(actor: CharacterData) -> void:
 		var distance: float = _strides.get(id, 0.0) - visual_segment(id).length() * (1.0 - _visual_fraction)
 		phase = distance * sequence.size() / (height * 0.82)
 	var frame: int = sequence[posmod(floori(phase), sequence.size())]
+	var appearance := hash(str(id))
+	var variant := 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (appearance & 1)
+	var sheet := variant
 	var source := Rect2((frame % 6) * 160, floori(frame / 6.0) * 192, 160, 192)
+	if work == &"walk":
+		sheet = 4 + variant
+		source.position = Vector2(_facing.get(id, 2) * 160, frame * 192)
+	elif work == &"eat" or work == &"gather":
+		sheet = 8 + (variant & 1)
+		frame = frame % 6
+		source.position = Vector2(frame * 160, 192 * int(actor.sex == CharacterData.Sex.FEMALE))
 	var size := source.size * height / 180.0
 	var rect := Rect2(visual_position(actor) - Vector2(size.x * 0.5, height * 186.0 / 180.0), size)
 	if _left.get(id, false):
 		rect.size.x *= -1.0
-	var variant := 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (hash(str(id)) & 1)
-	draw_texture_rect_region(SHEETS[variant], rect, source, Color(1, 1, 1, _sprite_opacity))
+	draw_layers(self, sheet, source, rect, appearance, _sprite_opacity)
+	if work == &"eat" or (work == &"gather" and frame == 2):
+		draw_prop(self, rect, frame, action_queue.current_resource(id), _sprite_opacity)
+
+
+static func draw_layers(canvas: CanvasItem, sheet: int, source: Rect2, rect: Rect2, appearance: int, opacity: float) -> void:
+	canvas.draw_texture_rect_region(SHEETS[sheet], rect, source, Color(1, 1, 1, opacity))
+	var skin: Color = SKIN[(appearance >> 2) % 3]
+	var hair: Color = HAIR[(appearance >> 6) % 3]
+	if skin.a > 0.0:
+		canvas.draw_texture_rect_region(MASKS[sheet], rect, source, Color(skin, opacity * 0.59))
+	if hair.a > 0.0:
+		source.position.x += SHEETS[sheet].get_width()
+		canvas.draw_texture_rect_region(MASKS[sheet], rect, source, Color(hair, opacity * 0.72))
+
+
+static func draw_prop(canvas: CanvasItem, rect: Rect2, frame: int, kind: int, opacity: float) -> void:
+	if not PROPS.has(kind):
+		return
+	var anchor: Vector2 = HAND[frame]
+	if rect.size.x < 0:
+		anchor.x = 160.0 - anchor.x
+	var center := rect.position + anchor * rect.size.y / 192.0
+	var side := rect.size.y * (0.18 if frame == 2 else 0.095)
+	canvas.draw_texture_rect(PROPS[kind], Rect2(center - Vector2.ONE * side * 0.5, Vector2.ONE * side), false, Color(1, 1, 1, opacity))
+
+
+static func facing_column(step: Vector2) -> int:
+	return roundi(atan2(absf(step.x), step.y) / (PI * 0.25))
 
 var use_playtest_mouse_controls: bool = false
 var _visible_actors: Array[CharacterData] = []
@@ -102,6 +167,7 @@ func sample_simulation_positions() -> void:
 			_visual_segments[character.id] = step
 			if illustrated:
 				_strides[character.id] = fposmod(_strides.get(character.id, 0.0) + step.length(), human_visual.height() * 1.4 * 0.82)
+				_facing[character.id] = facing_column(step)
 				if absf(step.x) > 0.001:
 					_left[character.id] = step.x < 0.0
 		_previous_positions[character.id] = character.position

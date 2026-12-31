@@ -114,20 +114,14 @@ func _evaluate_location(
 
 		return -1.0
 
-	var available_cells := get_spawn_cells(
-		world,
-		cell,
-		group_size
-	)
+	var connected := get_spawn_cells(world, cell, (SEARCH_RADIUS * 2 + 1) ** 2)
+	var available_cells := connected.slice(0, group_size)
 
 	if available_cells.size() < group_size:
 
 		return -1.0
 
-	var wood: float = 0.0
-	var food: float = 0.0
 	var fish: float = 0.0
-
 	var nearest_water: float = 999.0
 
 	for dy in range(-SEARCH_RADIUS, SEARCH_RADIUS + 1):
@@ -140,18 +134,6 @@ func _evaluate_location(
 			if not world.is_inside(x, y):
 
 				continue
-
-			wood += resources.get_amount(
-				x,
-				y,
-				ResourceData.ResourceType.WOOD
-			)
-
-			food += resources.get_amount(
-				x,
-				y,
-				ResourceData.ResourceType.WILD_FOOD
-			)
 
 			fish += resources.get_amount(
 				x,
@@ -176,20 +158,33 @@ func _evaluate_location(
 	var branches := 0.0
 	var plants := 0.0
 	var stone := 0.0
-	for spot in available_cells:
+	var trees := 0
+	for spot in connected:
 		branches += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WOOD)
 		plants += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WILD_FOOD)
 		stone += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.STONE)
+		if ResourceGenerator.has_tree(world, spot):
+			trees += 1
 	var offset := (Vector2(cell) + Vector2(0.5, 0.5)) / Vector2(world.width, world.height)
 	var score := 180.0 * (1.0 - offset.distance_to(Vector2(0.5, 0.5)))
-	if branches >= group_size * Construction.BUNDLES_REQUIRED and plants >= 1.0 and stone >= 1.0:
+	# Первые три соседа, герой и ещё одна связка веток на розжиг.
+	var target := (mini(group_size, 4) + 1) * Construction.BUNDLES_REQUIRED
+	if branches >= target and plants >= 1.0 and stone >= 1.0 and trees > 0:
 		score += 100.0
-
-	# Древесина
-	score += minf(wood / 1500.0, 30.0)
-
-	# Съедобные растения
-	score += minf(food / 200.0, 30.0)
+	score += minf(branches, target) + minf(plants, group_size) + minf(stone, 2.0)
+	var nearby_branches := 0.0
+	var nearby_plants := 0.0
+	var nearby_stone := 0.0
+	for spot in available_cells:
+		var sticks := resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WOOD)
+		nearby_branches += sticks
+		nearby_plants += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.WILD_FOOD)
+		nearby_stone += resources.get_amount(spot.x, spot.y, ResourceData.ResourceType.STONE)
+		if sticks >= 1.0:
+			score += 2.0
+	# Особенно ценны места, где группа может начать без похода за материалами.
+	if nearby_branches >= target and nearby_plants >= 1.0 and nearby_stone >= 1.0:
+		score += 50.0
 
 	# Рыба
 	score += minf(fish / 500.0, 15.0)

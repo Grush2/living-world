@@ -5,7 +5,7 @@ const WorldClock = preload("res://simulation/world_clock.gd")
 const PHASE_NAMES: Array[String] = ["Утро", "День", "Вечер", "Ночь"]
 const PHASE_COLORS: Array[Color] = [Color("#ffd18c"), Color("#ffe67e"), Color("#ffaf82"), Color("#abcbff")]
 
-const HEADER_BOTTOM: float = 84.0
+const HEADER_BOTTOM: float = 56.0
 const SPEED_KEYS: Dictionary[int, int] = {KEY_1: 1, KEY_2: 2, KEY_3: 5}
 
 var _simulation: SimulationRunner
@@ -34,6 +34,7 @@ func setup(simulation: SimulationRunner) -> void:
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	top.add_child(_panel)
+	_panel.add_theme_stylebox_override("panel", _style(Color("#142620f5")))
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 8)
 	margin.add_theme_constant_override("margin_right", 8)
@@ -41,7 +42,8 @@ func setup(simulation: SimulationRunner) -> void:
 	margin.add_theme_constant_override("margin_bottom", 4)
 	_panel.add_child(margin)
 
-	var content := VBoxContainer.new()
+	var content := HBoxContainer.new()
+	content.add_theme_constant_override("separation", 9)
 	margin.add_child(content)
 	var readout := HBoxContainer.new()
 	readout.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -52,31 +54,48 @@ func setup(simulation: SimulationRunner) -> void:
 	readout.add_child(_phase_icon)
 	_time_label = Label.new()
 	_time_label.tooltip_text = "Время мира. Ночь с 22:00 до 06:00. Клавиша 3 ускоряет время до ×5."
+	_time_label.add_theme_font_size_override("font_size", 14)
+	_time_label.add_theme_color_override("font_color", Color("#f0e5c7"))
 	readout.add_child(_time_label)
 	_status = Label.new()
-	_status.custom_minimum_size.x = 150.0
+	_status.add_theme_font_size_override("font_size", 13)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	readout.add_child(_status)
 
 	var controls := HBoxContainer.new()
 	content.add_child(controls)
 	_pause_button = _add_button(controls, "Пауза", _toggle_pause)
-	_pause_button.custom_minimum_size.x = 105.0
+	_pause_button.custom_minimum_size.x = 63.0
 	_pause_button.tooltip_text = "Пауза и продолжение (пробел)"
 	var key_number: int = 1
 	for speed: int in SPEED_KEYS.values():
 		var button := _add_button(controls, "×%d" % speed, _select_speed.bind(speed))
 		button.toggle_mode = true
-		button.custom_minimum_size.x = 40.0
+		button.custom_minimum_size.x = 31.0
 		button.tooltip_text = "Скорость ×%d (клавиша %d)" % [speed, key_number]
 		_speed_buttons[speed] = button
 		key_number += 1
 	_refresh()
 
 
+func _style(tint: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = tint
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(4)
+	return style
+
+
 func _add_button(row: HBoxContainer, text: String, on_press: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
+	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_stylebox_override("normal", _style(Color("#294239")))
+	button.add_theme_stylebox_override("hover", _style(Color("#425747")))
+	button.add_theme_stylebox_override("pressed", _style(Color("#73582f")))
+	button.add_theme_color_override("font_color", Color("#f0e5c7"))
+	button.add_theme_color_override("font_pressed_color", Color("#fff1d2"))
+	button.custom_minimum_size.y = 25.0
 	button.pressed.connect(on_press)
 	row.add_child(button)
 	return button
@@ -131,11 +150,10 @@ func _refresh() -> void:
 	_shown_paused = paused
 	_shown_speed = speed
 	_shown_behind = behind
-	_pause_button.text = "Продолжить" if paused else "Пауза"
-	var speed_text: String = str(speed).trim_suffix(".0")
-	_status.text = "ПАУЗА" if paused else (
-		"Не успевает ×%s" % speed_text if behind else "Скорость ×%s" % speed_text
-	)
+	_pause_button.text = "Дальше" if paused else "Пауза"
+	_pause_button.modulate = Color("#eed08b") if paused else Color.WHITE
+	_status.visible = paused or behind
+	_status.text = "На паузе" if paused else "Отставание"
 	_status.modulate = Color("#ffd54f") if paused or behind else Color.WHITE
 	for option: int in _speed_buttons:
 		_speed_buttons[option].set_pressed_no_signal(is_equal_approx(speed, float(option)))

@@ -22,6 +22,7 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().is_empty():
 		root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join("00_loading.png"))
 	await scene_changed
+	await _wait_for_world()
 	var game := current_scene
 	var controls: SaveControls = game.save_controls
 	var temporary_path := "user://test-menu-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -59,11 +60,34 @@ func _run() -> void:
 	var next_title := current_scene as SaveControls
 	next_title.new_game_button.pressed.emit()
 	await scene_changed
+	await _wait_for_world()
 	_check(current_scene.simulation != runner and current_scene.simulation.get_current_tick() <= 1,
 		"Новый мир без перезапуска приложения")
 	DirAccess.remove_absolute(temporary_path)
 	print("Pause menu failures: ", failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _wait_for_world() -> void:
+	var steps := 0
+	var last := -1.0
+	var captured := false
+	for frame in 240:
+		var screen := root.get_node_or_null("WorldLoading") as SaveControls.LoadingScreen
+		if screen == null:
+			break
+		_check(screen.bar.value >= last, "Индикатор не откатывается")
+		if screen.bar.value > last:
+			steps += 1
+			last = screen.bar.value
+		if screen.bar.ratio >= 0.4 and not captured and DisplayServer.get_name() != "headless":
+			captured = true
+			await RenderingServer.frame_post_draw
+			if not OS.get_cmdline_user_args().is_empty():
+				var path := OS.get_cmdline_user_args()[0].path_join("04_stages.png")
+				_check(root.get_texture().get_image().save_png(path) == OK, "Снимок прогресса")
+		await process_frame
+	_check(steps >= 3 and not root.has_node("WorldLoading"), "Индикатор сменил этапы и закрылся")
 
 
 func _key(code: Key) -> void:

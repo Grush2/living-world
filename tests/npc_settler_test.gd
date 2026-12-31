@@ -18,6 +18,7 @@ func run() -> bool:
 	_test_hut_ownership()
 	_test_locations()
 	_test_distant_resources()
+	_test_partial_stock()
 	_test_three_builders()
 	_test_shared_shortage()
 	return failed == 0
@@ -102,6 +103,19 @@ func _test_shared_shortage() -> void:
 	_check(total >= 1.0 and is_equal_approx(total + remaining, available)
 		and game.commands.action_queue.construction.sites.is_empty(),
 		"Единственная доступная ветка при конкуренции не дублируется и не даёт построить шалаш")
+
+
+func _test_partial_stock() -> void:
+	var game := _fixture(false)
+	var worker := game.behavior.settler
+	var actor := game.registry.get_character(worker.actor_id)
+	var origin := actor.get_cell()
+	var target := origin + Vector2i.RIGHT
+	game.resources.set_initial_amount(origin.x, origin.y, WOOD, 0.001)
+	game.resources.set_initial_amount(target.x, target.y, WOOD, 1.0)
+	var offsets: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT]
+	var started := worker.try_work(actor, 0.0, offsets)
+	_check(started and game.movement.is_moving(actor.id), "Строитель выбирает полный запас рядом вместо 0,001 ветки под ногами")
 
 
 func _test_distant_resources() -> void:

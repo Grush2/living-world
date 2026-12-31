@@ -175,7 +175,7 @@ func _run_decisions(budget: int, scan_limit: int) -> void:
 
 
 func _decide(character: CharacterData) -> void:
-	var food: float = character.inventory.get_amount(FOOD)
+	var food: float = RecoveryActionSystem.food_amount(character)
 	var hungry: bool = _is_hungry(character)
 	var can_search: bool = _time + 0.000001 >= _food_retry_at.get(character.id, 0.0)
 	if can_search:
@@ -344,7 +344,7 @@ func _on_gather_finished(character_id: int, reason: String) -> void:
 		_gather_errors[character_id] = reason
 		_food_retry_at[character_id] = _time + FOOD_RETRY_DELAY
 		_log(character, reason)
-	elif _is_hungry(character) and character.inventory.get_amount(FOOD) > 0.0:
+	elif _is_hungry(character) and RecoveryActionSystem.food_amount(character) > 0.0:
 		_start_recovery(character, Phase.EATING, CharacterAction.ActionType.EAT)
 		return
 	_finish_job(character)

@@ -20,10 +20,25 @@ func run() -> bool:
 	_test_build_and_manual_priority()
 	_test_custom_settings()
 	_test_stock_targets()
+	_test_regrowth_policy()
 	_test_automatic_construction()
 	_test_repeat_limit()
 	_test_work_order()
 	return failed == 0
+
+
+func _test_regrowth_policy() -> void:
+	var game := SaveGameTest.new()._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	var orders := game.commands.action_queue
+	game.resources.set_initial_amount(1, 1, FOOD, 1.0)
+	game.resources.extract(1, 1, FOOD, 0.96)
+	_check(not orders.start_policy_gather(hero, 2, FOOD),
+		"Первые ростки не блокируют следующую работу автосбора")
+	game.resources.set_initial_amount(3, 1, FOOD, 1.0)
+	_check(orders.start_policy_gather(hero, 2, FOOD)
+		and orders._pending[hero.id].gather_action.source_cell == Vector2i(3, 1),
+		"Для запаса герой предпочитает доступную порцию ближайшим росткам")
 
 
 func _test_stock_targets() -> void:

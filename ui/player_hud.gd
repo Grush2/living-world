@@ -670,7 +670,7 @@ func _refresh() -> void:
 	_eat_button.disabled = false
 	_rest_button.disabled = false
 	_policy_button.disabled = false
-	var food: float = character.inventory.get_amount(RecoveryActionSystem.FOOD)
+	var food: float = RecoveryActionSystem.food_amount(character)
 	_eat_button.text = "Поесть (%s)" % String.num_scientific(food)
 	var activity: String = action_queue.get_activity_text(character.id)
 	if activity.is_empty():

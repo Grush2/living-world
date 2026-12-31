@@ -4,11 +4,16 @@ extends RefCounted
 const FOOD: int = ResourceData.ResourceType.WILD_FOOD
 const FOOD_AMOUNT: float = 1.0
 const FOOD_SATIETY: float = 35.0
+const BAKED_SATIETY: float = 55.0
 const EATING_DURATION: float = 2.0
 const REST_DURATION: float = 5.0
 const REST_RECOVERY_RATE: float = 8.0
 const DRINK_DURATION: float = 2.0
 const DRINK_HYDRATION: float = 35.0
+
+
+static func food_amount(character: CharacterData) -> float:
+	return character.inventory.get_amount(FOOD) + character.inventory.get_amount(InventoryData.BAKED_ROOTS)
 
 
 static func supports(kind: int) -> bool:
@@ -29,7 +34,7 @@ static func validate(character: CharacterData, kind: int) -> String:
 		return "Персонаж мёртв"
 	if kind != CharacterAction.ActionType.EAT and kind != CharacterAction.ActionType.REST:
 		return "Неизвестное действие"
-	if kind == CharacterAction.ActionType.EAT and character.inventory.get_amount(FOOD) <= 0.0:
+	if kind == CharacterAction.ActionType.EAT and food_amount(character) <= 0.0:
 		return "Нет съедобных растений"
 	return ""
 
@@ -57,13 +62,16 @@ static func advance(character: CharacterData, action: CharacterAction, delta: fl
 		action.remaining -= delta
 		if action.remaining > 0.000001:
 			return ""
-		var before: float = character.inventory.get_amount(FOOD)
+		# Сначала съедаем готовую еду, потом сырую. Учитываем и переданные доли порций.
+		var baked := character.inventory.get_amount(InventoryData.BAKED_ROOTS) > 0.0
+		var resource := InventoryData.BAKED_ROOTS if baked else FOOD
+		var before: float = character.inventory.get_amount(resource)
 		var portion: float = minf(before, FOOD_AMOUNT)
-		if portion <= 0.0 or not character.inventory.remove(FOOD, portion):
+		if portion <= 0.0 or not character.inventory.remove(resource, portion):
 			action.phase = CharacterAction.Phase.FAILED
 			return "Не удалось употребить растения: нет доступной порции"
-		var consumed: float = before - character.inventory.get_amount(FOOD)
-		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * FOOD_SATIETY)
+		var consumed: float = before - character.inventory.get_amount(resource)
+		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * (BAKED_SATIETY if baked else FOOD_SATIETY))
 	else:
 		action.rest_elapsed += delta
 		# Бодрость восстанавливается порциями за игровую секунду, как у NPC.
