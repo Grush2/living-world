@@ -4,11 +4,14 @@ extends RefCounted
 const TILE_SIZE: int = MovementSystem.TILE_SIZE
 
 var _grid: AStarGrid2D = AStarGrid2D.new()
+var _objects: Dictionary[Vector2i, bool] = {}
+var check_routes := false
 
 
 func _init(
 	world_size: Vector2i,
-	is_walkable: Callable
+	is_walkable: Callable,
+	world: WorldData = null
 ) -> void:
 	_grid.region = Rect2i(
 		Vector2i.ZERO,
@@ -37,6 +40,20 @@ func _init(
 
 			if not is_walkable.call(cell_to_position(cell)):
 				_grid.set_point_solid(cell, true)
+			elif world != null and ResourceGenerator.has_tree(world, cell):
+				_objects[cell] = true
+				_grid.set_point_solid(cell, true)
+
+
+func set_obstacle(cell: Vector2i, solid: bool) -> void:
+	if not _grid.region.has_point(cell) or solid == _objects.has(cell):
+		return
+	if solid:
+		_objects[cell] = true
+		check_routes = true
+	else:
+		_objects.erase(cell)
+	_grid.set_point_solid(cell, solid)
 
 
 # Переводим мировую позицию в координаты клетки.
@@ -66,7 +83,8 @@ func is_cell_walkable(cell: Vector2i) -> bool:
 # Поиск полного маршрута до конечной позиции.
 func find_path(
 	start_position: Vector2,
-	target_position: Vector2
+	target_position: Vector2,
+	enter_hut := false
 ) -> PackedVector2Array:
 	var result := PackedVector2Array()
 
@@ -84,10 +102,10 @@ func find_path(
 		target_position
 	)
 
-	if not is_cell_walkable(start_cell):
+	if not is_cell_walkable(start_cell) and not _objects.has(start_cell):
 		return result
 
-	if not is_cell_walkable(target_cell):
+	if not is_cell_walkable(target_cell) and not (enter_hut and _objects.has(target_cell)):
 		return result
 
 	# Если обе позиции находятся в одной клетке,
@@ -96,11 +114,23 @@ func find_path(
 		result.append(target_position)
 		return result
 
+	# Только конечная клетка разрешённого входа и исходная клетка выхода.
+	# Восстанавливаем сетку до любых сигналов или возврата из функции.
+	var exiting := _objects.has(start_cell)
+	var entering := _objects.has(target_cell)
+	if exiting:
+		_grid.set_point_solid(start_cell, false)
+	if entering:
+		_grid.set_point_solid(target_cell, false)
 	var cells: Array[Vector2i] = _grid.get_id_path(
 		start_cell,
 		target_cell,
 		false
 	)
+	if exiting:
+		_grid.set_point_solid(start_cell, true)
+	if entering:
+		_grid.set_point_solid(target_cell, true)
 
 	if cells.is_empty():
 		return result

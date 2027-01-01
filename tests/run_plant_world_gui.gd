@@ -47,12 +47,15 @@ func _run() -> void:
 		counts[species - Catalog.Plant.TEMPERATE_SHRUB] += 1
 		centers[species] = foot
 		eligible = eligible and Nature.SHRUBS.has(biome) and terrain in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS]
-		if species >= Catalog.Plant.RED_BERRIES:
+		if species == Catalog.Plant.HERBS:
+			eligible = eligible and resources.get_capacity(cell.x, cell.y, FOOD) == 0.0 and Nature._resource_kind(species) == -1
+		elif species >= Catalog.Plant.RED_BERRIES:
 			eligible = eligible and resources.get_capacity(cell.x, cell.y, FOOD) > 0.0
 			if species == Catalog.Plant.BLUE_BERRIES:
 				food_mapping = food_mapping and biome in [WorldData.Biome.TAIGA, WorldData.Biome.TEMPERATE_FOREST]
 			elif species == Catalog.Plant.RED_BERRIES:
-				food_mapping = food_mapping and biome in [WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.GRASSLAND]
+				food_mapping = food_mapping and biome in [WorldData.Biome.TEMPERATE_FOREST, WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.GRASSLAND,
+					WorldData.Biome.STEPPE, WorldData.Biome.SAVANNA, WorldData.Biome.DESERT]
 			if resources.get_amount(cell.x, cell.y, FOOD) >= 1.0:
 				food_foot = foot
 		else:
@@ -90,12 +93,13 @@ func _run() -> void:
 	var amount: float = resources.get_amount(food_cell.x, food_cell.y, FOOD)
 	var food_style: int = nature.styles[food_foot]
 	_check(food_foot not in nature.visible_trees(full, 0.15)
-		and main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
-		"На общем обзоре скрытый ресурс доступен через подсказку")
+		and main.player_controller._preview_error(FOOD, food_cell).is_empty()
+		and not main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
+		"На общем обзоре сбор доступен без лишней подписи")
 	resources.extract(food_cell.x, food_cell.y, FOOD, amount)
 	_check(food_foot not in nature.visible_trees(full, 0.15)
-		and not main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
-		"Истощение скрытого спрайта обновляет подсказку")
+		and not main.player_controller._preview_error(FOOD, food_cell).is_empty(),
+		"Истощение скрытого спрайта блокирует сбор")
 	_check(food_foot not in nature.visible_trees(full), "После исчерпания еды спрайт скрывается")
 	_check(shrub_foot in nature.visible_trees(full), "Декоративный куст остаётся виден")
 	main._save_game()
@@ -108,8 +112,8 @@ func _run() -> void:
 		"После загрузки режим общего обзора и скрытая клетка корректны")
 	main.resources.regenerate(food_cell.x, food_cell.y, FOOD, amount)
 	_check(food_foot not in loaded.visible_trees(full, 0.15)
-		and main.player_controller._hover_hint_text(food_cell).contains("Есть спелые ягоды"),
-		"Ресурс восстановился при скрытом спрайте, подсказка снова доступна")
+		and main.player_controller._preview_error(FOOD, food_cell).is_empty(),
+		"Ресурс восстановился при скрытом спрайте, сбор снова доступен")
 	_check(food_foot in loaded.visible_trees(full) and loaded.styles[food_foot] == food_style,
 		"Восстановление возвращает тот же спрайт на прежнее место")
 

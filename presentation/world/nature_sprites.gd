@@ -128,22 +128,13 @@ func _add_ground_objects(world: WorldData, resources: ResourceData) -> void:
 func _add_plant(cell: Vector2i, biome: int, resources: ResourceData, terrain: int) -> void:
 	var food: float = resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD)
 	if food > 0.0:
-		var species: int = TreeCatalog.Plant.HERBS
-		var roll: int = posmod(_appearance_hash(cell, 837941), 10)
-		match biome:
-			WorldData.Biome.TEMPERATE_FOREST:
-				species = TreeCatalog.Plant.RED_BERRIES if roll < 5 else (
-					TreeCatalog.Plant.BLUE_BERRIES if roll < 8 else TreeCatalog.Plant.HERBS)
-			WorldData.Biome.TAIGA:
-				species = TreeCatalog.Plant.BLUE_BERRIES if roll < 7 else TreeCatalog.Plant.HERBS
-			WorldData.Biome.TROPICAL_FOREST, WorldData.Biome.GRASSLAND:
-				species = TreeCatalog.Plant.RED_BERRIES if roll < 3 else TreeCatalog.Plant.HERBS
-		add_cell(cell, species)
+		var red := 0 if biome == WorldData.Biome.TAIGA else (7 if biome == WorldData.Biome.TEMPERATE_FOREST else 10)
+		add_cell(cell, TreeCatalog.Plant.RED_BERRIES if posmod(_appearance_hash(cell, 837941), 10) < red else TreeCatalog.Plant.BLUE_BERRIES)
 	elif SHRUBS.has(biome) and terrain in [WorldData.Terrain.PLAINS, WorldData.Terrain.HILLS] and (
 			resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.WOOD) == 0.0 and
 			resources.get_capacity(cell.x, cell.y, ResourceData.ResourceType.STONE) == 0.0 and
 			posmod(_appearance_hash(cell, 126673), DECOR_DENSITY_DIVISOR) == 0):
-		add_cell(cell, SHRUBS[biome])
+		add_cell(cell, TreeCatalog.Plant.HERBS if _appearance_hash(cell, 92835) % 4 == 0 else SHRUBS[biome])
 
 
 func _appearance_hash(cell: Vector2i, salt: int) -> int:
@@ -172,7 +163,7 @@ func add_cell(cell: Vector2i, species: int = 0) -> void:
 	if species >= TreeCatalog.Plant.TEMPERATE_SHRUB:
 		var plant_offset: int = _appearance_hash(cell, 66133)
 		jitter = Vector2((9 + posmod(plant_offset >> 1, 4)) * (1 if plant_offset & 1 else -1),
-			posmod(plant_offset >> 6, 21) - 10)
+			posmod(plant_offset >> 6, 9) - 8 if species <= TreeCatalog.Plant.HERBS else posmod(plant_offset >> 6, 21) - 10)
 	if species in [TreeCatalog.Ground.BRANCHES, TreeCatalog.Ground.LARGE_BRANCH]:
 		jitter = Vector2(-4, 10)
 	if species in [TreeCatalog.Ground.STONES, TreeCatalog.Ground.LARGE_STONES]:
@@ -213,7 +204,7 @@ static func _resource_kind(species: int) -> int:
 		return ResourceData.ResourceType.WOOD
 	if species in [TreeCatalog.Ground.STONES, TreeCatalog.Ground.LARGE_STONES]:
 		return ResourceData.ResourceType.STONE
-	if species >= TreeCatalog.Plant.RED_BERRIES and species <= TreeCatalog.Plant.HERBS:
+	if species in [TreeCatalog.Plant.RED_BERRIES, TreeCatalog.Plant.BLUE_BERRIES]:
 		return ResourceData.ResourceType.WILD_FOOD
 	return -1
 

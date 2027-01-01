@@ -8,26 +8,36 @@ const INVALID_CELL := Vector2i(-1, -1)
 
 static func classify(world: WorldData) -> void:
 	world.water_types.fill(WorldData.WaterType.NONE)
-	var ocean: Array[Vector2i] = []
-	for y in range(world.height):
-		for x in range(world.width):
+	# На маленьких тестовых картах порог пропорционален площади.
+	var minimum := clampi(ceili(world.width * world.height * .005), 2, 256)
+	var coast: Array[Vector2i] = []
+	for y in world.height:
+		for x in world.width:
 			if not world.is_water(x, y):
 				continue
-			var index: int = world.get_index(x, y)
+			world.water_types[world.get_index(x, y)] = WorldData.WaterType.FRESH
 			if x == 0 or y == 0 or x == world.width - 1 or y == world.height - 1:
-				world.water_types[index] = WorldData.WaterType.SALT
-				ocean.append(Vector2i(x, y))
-			else:
-				world.water_types[index] = WorldData.WaterType.FRESH
-	var cursor: int = 0
-	while cursor < ocean.size():
-		var cell: Vector2i = ocean[cursor]
-		cursor += 1
-		for direction in DIRECTIONS:
-			var neighbor: Vector2i = cell + direction
-			if world.get_water_type(neighbor) == WorldData.WaterType.FRESH:
-				world.water_types[world.get_index(neighbor.x, neighbor.y)] = WorldData.WaterType.SALT
-				ocean.append(neighbor)
+				coast.append(Vector2i(x, y))
+	var small := PackedInt32Array()
+	for start in coast:
+		if world.get_water_type(start) != WorldData.WaterType.FRESH:
+			continue
+		var basin: Array[Vector2i] = [start]
+		world.water_types[world.get_index(start.x, start.y)] = WorldData.WaterType.SALT
+		var cursor := 0
+		while cursor < basin.size():
+			var cell := basin[cursor]
+			cursor += 1
+			for direction in DIRECTIONS:
+				var next := cell + direction
+				if world.get_water_type(next) == WorldData.WaterType.FRESH:
+					world.water_types[world.get_index(next.x, next.y)] = WorldData.WaterType.SALT
+					basin.append(next)
+		if basin.size() < minimum:
+			for cell in basin:
+				small.append(world.get_index(cell.x, cell.y))
+	for index in small:
+		world.water_types[index] = WorldData.WaterType.FRESH
 
 
 # У группы уже есть связный набор стартовых клеток. Не занимаем ни одну из них.

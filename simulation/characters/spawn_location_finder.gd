@@ -15,7 +15,7 @@ func is_walkable(
 	cell: Vector2i
 ) -> bool:
 
-	if not world.is_inside(cell.x, cell.y):
+	if not world.is_inside(cell.x, cell.y) or ResourceGenerator.has_tree(world, cell):
 
 		return false
 

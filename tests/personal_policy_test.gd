@@ -123,13 +123,13 @@ func _test_targeted_tree() -> void:
 	_step(loaded, 70)
 	_check(loaded.commands.survival.timber_left(tree) == 0 and loaded.commands.items.get_item(tool).condition == 80
 		and loaded.registry.get_character(hero.id).inventory.get_amount(InventoryData.TIMBER) == 2, "Автоматическая рубка до запаса с износом")
+	hero.attributes = CharacterAttributes.new()
 	var first := GatherSystem.cycle_ticks(hero)
 	hero.practice(CharacterData.GATHERING_SKILL)
-	var initial := hero.get_skill(CharacterData.GATHERING_SKILL)
 	hero.improve_skill(CharacterData.GATHERING_SKILL, 29.0)
 	hero.practice(CharacterData.GATHERING_SKILL)
-	_check(first == 40 and GatherSystem.cycle_ticks(hero) == 20 and hero.get_skill(CharacterData.GATHERING_SKILL) - 30.0 < initial,
-		"На 30 уровне сбор вдвое быстрее, прирост практики ниже")
+	_check(first == 40 and GatherSystem.cycle_ticks(hero) == 20 and hero.skill_progress(CharacterData.GATHERING_SKILL) == 1,
+		"При средних задатках на 30 уровне сбор вдвое быстрее и даёт 1 очко")
 
 
 func _test_scheduled_work() -> void:
@@ -292,7 +292,8 @@ func _test_work_order() -> void:
 	var player := game.local_player
 	var hero := game.players.get_controlled_character(player.id)
 	var here := hero.get_cell(MovementSystem.TILE_SIZE)
-	game.resources.set_initial_amount(here.x, here.y, WOOD, 20.0)
+	# Запас доступен со стороны входа, а не под готовым шалашом.
+	game.resources.set_initial_amount(here.x, here.y + 1, WOOD, 20.0)
 	hero.inventory.add(InventoryData.PREPARED_BRANCHES, 3.0)
 	game.commands.execute(Build.new(player.id, hero.id, Build.Action.PLACE, here))
 	game.runner.enqueue_command(Policy.new(player.id, hero.id, Policy.BUILD, true))

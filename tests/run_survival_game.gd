@@ -98,7 +98,17 @@ func _act(kind: int) -> void:
 	var controller = scene.player_controller
 	var ui = scene.hero_interface
 	var system = scene.command_processor.survival
-	if kind in [Survival.LIGHT, Survival.DRILL]:
+	if kind == Survival.LIGHT:
+		_check(panel.choose_fire.is_visible_in_tree() and not panel.buttons.has(kind), "manual placement only")
+		panel.choose_fire.pressed.emit()
+		var target: Vector2i = system.fire_site(hero)
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = controller.get_global_transform_with_canvas() * GatherSystem.cell_center(target)
+		controller._unhandled_input(click)
+		_check(not controller.placing_hut, "manual placement confirmed")
+	elif kind == Survival.DRILL:
 		panel._refresh()
 		_check(panel.buttons[kind].is_visible_in_tree() and not panel.buttons[kind].disabled, "unavailable " + str(kind))
 		panel.buttons[kind].pressed.emit()

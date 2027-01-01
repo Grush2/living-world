@@ -51,10 +51,13 @@ static func draw_hearth(canvas: CanvasItem, permanent: bool) -> void:
 	if permanent:
 		canvas.draw_texture_rect(COALS, Rect2(-13,-8,26,17), false)
 	else:
-		# Только поленья и угли, без кольца камней.
-		var size := COALS.get_size()
-		canvas.draw_texture_rect_region(COALS, Rect2(-7,-3,14,7),
-			Rect2(size * Vector2(.27,.34), size * Vector2(.46,.36)))
+		for i in 7:
+			var end := Vector2(8.5, 0).rotated(i * TAU / 7.0) * Vector2(1, .53)
+			var tip := end * .16
+			canvas.draw_line(end, tip, Color("351d16"), 2.45, true)
+			canvas.draw_line(end + Vector2.UP * .45, tip, Color("865031"), 1.1, true)
+			canvas.draw_circle(end, 1.03, Color("bb8052"), true, -1, true)
+			canvas.draw_line(end * .58, tip, Color("ef5722"), .78, true)
 
 
 func draw_body(canvas: CanvasItem, permanent: bool) -> void:

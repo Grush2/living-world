@@ -134,7 +134,7 @@ func submit_hut_rest(actor: CharacterData, cell: Vector2i, scheduled := false) -
 	var target := GatherSystem.cell_center(cell)
 	if actor.position.distance_to(target) <= GatherSystem.ARRIVAL_DISTANCE:
 		movement_system.stop_character(actor.id)
-	elif not movement_system.set_target(actor.id, target):
+	elif not movement_system is PathMovementSystem or not (movement_system as PathMovementSystem).enter_hut(actor.id, target):
 		return "Нет маршрута к шалашу"
 	_discard(actor.id)
 	var pending := PendingQueue.new(actor, target)

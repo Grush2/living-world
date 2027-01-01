@@ -23,7 +23,7 @@ func setup(ui: HeroInterface, commands: CommandProcessor, simulation: Simulation
 	hide()
 	_add_recipe(hud.tool_page, Order.DRILL, "Огневое сверло", "Деревянная палочка и дощечка. Трением получают уголёк для розжига.\nДревесина (1) и ветка (1).", "Сделать сверло")
 	var build := hud.pages[hud.Page.BUILD]
-	_add_recipe(build, Order.LIGHT, "Походный костёр", "build.fire_info", "build.quick_fire")
+	_add_recipe(build, Order.LIGHT, "Походный костёр", "build.fire_info", "")
 	choose_fire = hud._button(build, "build.choose", _place_fire.bind(false, false))
 	suggest_fire = hud._button(build, "build.suggest", _place_fire.bind(true, false))
 	build.add_child(hearth)
@@ -47,7 +47,8 @@ func _add_recipe(page: Control, kind: int, title: String, description: String, a
 	page.add_child(HSeparator.new())
 	hud._recipe_heading(page, "fire" if kind == Order.LIGHT else "timber", title)
 	hud._label(page, description, 14).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	buttons[kind] = hud._button(page, action, _submit.bind(kind))
+	if not action.is_empty():
+		buttons[kind] = hud._button(page, action, _submit.bind(kind))
 	captions[kind] = hud._label(page, "", 13)
 	captions[kind].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -80,9 +81,10 @@ func _refresh() -> void:
 		return
 	hearth.visible = actor.get_knowledge(&"stone_hearth") > 0
 	var busy := processor.action_queue.current_work(actor.id) == &"craft"
-	for kind: int in buttons:
+	for kind: int in captions:
 		var why: String = processor.survival.reason(actor, kind)
-		buttons[kind].disabled = last_order >= 0 or busy or not why.is_empty()
+		if buttons.has(kind):
+			buttons[kind].disabled = last_order >= 0 or busy or not why.is_empty()
 		var uses := processor.survival.uses(actor)
 		var status := "Осталось розжигов: %d" % uses if uses > 0 else "Розжигов: 6" if kind == Order.DRILL else ""
 		if busy:

@@ -84,7 +84,7 @@ const TOOL := preload("res://assets/ui/hero/chopper.svg")
 const DOOR_TIME := 0.95
 const KNEEL := [0, 1, 2, 2]
 const SWING := [4, 4, 3, 0, 1, 0, 3]
-const WALK_HAND := [Vector2(45,99), Vector2(59,104), Vector2(110,98), Vector2(64,104)]
+const WALK_HAND := [Vector2(46,102), Vector2(60,106), Vector2(111,101), Vector2(65,107)]
 var _door: Dictionary[int, float] = {}
 var _wind_time := 0.0
 var _world_layer: WorldRenderer
@@ -101,12 +101,26 @@ static func draw_idle(canvas: CanvasItem, actor: CharacterData, rect: Rect2, dir
 		rect.size.x = -absf(rect.size.x)
 	draw_layers(canvas, 10, src, rect, hash(str(actor.id)), opacity)
 	if equipped:
-		var hand: Vector2 = [Vector2(48,102), Vector2(55,102), Vector2(78,102), Vector2(103,102), Vector2(111,102)][column]
-		draw_tool(canvas, rect, hand, opacity)
+		var hand: Vector2 = [Vector2(50,110), Vector2(55,108), Vector2(80,110), Vector2(103,108), Vector2(110,110)][column]
+		if turn > 4:
+			hand = [Vector2(110,110), Vector2(103,108), Vector2(81,110), Vector2(55,108), Vector2(50,110)][column]
+		draw_grip(canvas, rect, hand, opacity, 10, src, hash(str(actor.id)))
+
+
+# Draw the held edge, then restore the fingers in the same source frame.
+static func draw_grip(canvas: CanvasItem, rect: Rect2, hand: Vector2, opacity: float, sheet: int, src: Rect2, appearance: int) -> void:
+	draw_tool(canvas, rect, hand, opacity)
+	var patch := Rect2(hand - Vector2(5, 6), Vector2(10, 12))
+	var offset := patch.position
+	if rect.size.x < 0:
+		offset.x = 160.0 - patch.end.x
+	var ratio := rect.size.y / 192.0
+	var dst := Rect2(rect.position + offset * ratio, patch.size * ratio * Vector2(signf(rect.size.x), 1))
+	draw_layers(canvas, sheet, Rect2(src.position + patch.position, patch.size), dst, appearance, opacity)
 
 
 static func draw_tool(canvas: CanvasItem, rect: Rect2, hand: Vector2, opacity: float) -> void:
-	var side := rect.size.y * .145
+	var side := rect.size.y * .102
 	var flip := signf(rect.size.x)
 	var center := rect.position + Vector2(hand.x if flip > 0 else 160 - hand.x, hand.y) * rect.size.y / 192.0
 	canvas.draw_texture_rect(TOOL, Rect2(center - Vector2(side * (.31 if flip > 0 else .69),side * .68),
@@ -153,10 +167,14 @@ func _draw_illustration(actor: CharacterData) -> void:
 	var mirrored: bool = _left.get(id, false)
 	var foot := visual_position(actor)
 	var opacity := _sprite_opacity
+	if work == &"rest" and _elapsed.get(id, 0.0) < .57:
+		work = &"kneel"
+		phase = _elapsed.get(id, 0.0) * 6.8
 	if _door.has(id):
 		var entering := _inside_huts.has(id)
 		var progress := 1.0 - _door[id] / DOOR_TIME
 		var outside := (1.0 - progress) if entering else progress
+		outside = smoothstep(0.0, 1.0, outside)
 		foot.y += 19.0 * outside
 		opacity *= smoothstep(0.0, 0.22, outside)
 		work = &"kneel"
@@ -206,13 +224,26 @@ func _draw_illustration(actor: CharacterData) -> void:
 		return
 	if mirrored:
 		rect.size.x *= -1.0
-	draw_layers(self, sheet, source, rect, appearance, opacity)
+	if work == &"walk":
+		# Keep the resting portrait and ponytail fixed when alternating feet.
+		var seam := 36.0 if direction in [0,4] else 40.0
+		var head := Rect2(Vector2(direction * 160, variant * 192), Vector2(160, seam))
+		var split := size.y * seam / 192.0
+		draw_layers(self, 10, head, Rect2(rect.position, Vector2(-size.x if mirrored and direction not in [0,4] else size.x, split)), appearance, opacity)
+		var lower := Rect2(source.position + Vector2.DOWN * seam, source.size - Vector2.DOWN * seam)
+		draw_layers(self, sheet, lower, Rect2(rect.position + Vector2.DOWN * split, rect.size - Vector2.DOWN * split), appearance, opacity)
+	else:
+		draw_layers(self, sheet, source, rect, appearance, opacity)
 	if work == &"walk" and equipped:
 		var anchor: Vector2 = [Vector2(51,99), Vector2(51,102), Vector2(77,102), Vector2(105,101), Vector2(111,99)][direction]
 		anchor = anchor.lerp(WALK_HAND[frame], sin(direction * PI * .25))
-		draw_tool(self, rect, anchor, opacity)
+		if mirrored:
+			anchor.x = 160.0 - anchor.x
+			if direction in [1,2,3]:
+				anchor = WALK_HAND[(frame + 2) % 4]
+		draw_grip(self, rect, anchor, opacity, sheet, source, appearance)
 	elif work == &"cut":
-		draw_tool(self, rect, HAND[frame], opacity)
+		draw_grip(self, rect, HAND[frame], opacity, sheet, source, appearance)
 	elif work == &"eat" or (work == &"gather" and frame == 2):
 		draw_prop(self, rect, frame, action_queue.current_resource(id), opacity)
 	elif crafting:

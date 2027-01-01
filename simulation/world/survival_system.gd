@@ -185,6 +185,7 @@ func finish(actor: CharacterData, kind: int, target: Vector2i = NONE) -> String:
 				if attempts >= 5 or posmod(hash([_world.world_seed, actor.id, attempts]), 100) < 25:
 					actor.learn(&"stone_hearth", 100.0)
 			fires[site] = START_TICKS
+			_construction.refresh_obstacle(site)
 		Order.FEED, Order.LOG:
 			fires[nearby(actor, false) if target == NONE else target] += TIMBER_TICKS if kind == Order.LOG else BRANCH_TICKS
 		Order.EAT, Order.EAT_RAW:
@@ -199,3 +200,4 @@ func burn_tick() -> void:
 		fires[cell] -= 1
 		if fires[cell] <= 0:
 			fires.erase(cell)
+			_construction.refresh_obstacle(cell)

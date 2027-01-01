@@ -17,6 +17,20 @@ func run() -> bool:
 
 	var character := CharacterData.new(1)
 	var other := CharacterData.new(2)
+	for skill: StringName in CharacterData.PROFESSIONS:
+		var student := CharacterData.new(3)
+		var correct := student.get_skill(skill) == 0.0
+		for target in range(1, 41):
+			for point in target:
+				correct = correct and student.total_level() == target - 1 and student.skill_progress(skill) == point
+				student.practice(skill, 3.0 if point % 2 == 0 else 0.25)
+		_check(correct and student.total_level() == 40, "%s — за 820 работ ровно 40 уровней" % skill)
+		var normal := student.work_ticks(skill, 100)
+		for stat: int in CharacterData.SKILL_TRAITS[skill]:
+			student.attributes.set_value(stat, 14)
+			_check(student.work_ticks(skill, 100) < normal and student.skill_progress(skill) == 0,
+				"%s — %s ускоряет работу без выдачи опыта" % [skill, CharacterAttributes.ATTRIBUTE_NAMES[stat]])
+			student.attributes.set_value(stat, 10)
 
 	character.first_name = "Альрик"
 	character.last_name = "Каменев"

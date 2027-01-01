@@ -109,6 +109,11 @@ func _label(parent: Control, text: String, size: int = 15) -> Label:
 	label.text = text
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", GOLD if size > 16 else Color("#ede9d8"))
+	if size > 16:
+		label.add_theme_color_override("font_outline_color", Color("#140e09"))
+		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_color_override("font_shadow_color", Color("#060807aa"))
+		label.add_theme_constant_override("shadow_offset_y", 2)
 	parent.add_child(label)
 	return label
 
@@ -251,7 +256,11 @@ func _build_sidebar() -> void:
 		stack.add_child(view)
 		pages.append(view)
 	items._result.reparent(stack, false)
-	hero_text = _label(pages[Page.HERO], "")
+	_label(pages[Page.HERO], "✦  Личное дело", 19)
+	hero_text = _label(pages[Page.HERO], "", 16)
+	hero_text.add_theme_constant_override("line_spacing", 4)
+	hero_text.add_theme_constant_override("outline_size", 2)
+	hero_text.add_theme_color_override("font_outline_color", Color("#091310"))
 	hero_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_inventory()
 	_build_gear()
@@ -700,10 +709,18 @@ func _refresh() -> void:
 		Page.HERO:
 			var lines := PackedStringArray([hero.get_full_name() + " · %d лет" % hero.age,
 				"Уровень · %d" % hero.total_level(), "Профессия · " + hero.profession_title(),
-				"Настроение · %d" % roundi(hero.mood), "Навык сбора · %d" % floori(hero.get_skill(CharacterData.GATHERING_SKILL)),
-				"Ремесло · %d" % floori(hero.get_skill(&"craft")),
-				"Рубка · %d" % floori(hero.get_skill(&"woodcutting")),
-				"Строительство · %d" % floori(hero.get_skill(&"construction")), ""])
+				"Настроение · %d" % roundi(hero.mood), ""])
+			var skills := {&"gathering": "Навык сбора", &"craft": "Ремесло",
+				&"woodcutting": "Рубка", &"construction": "Строительство"}
+			for key: StringName in skills:
+				var level := floori(hero.get_skill(key))
+				var traits := PackedStringArray()
+				for trait_id: int in CharacterData.SKILL_TRAITS[key]:
+					traits.append(CharacterAttributes.ATTRIBUTE_NAMES[trait_id].to_lower())
+				lines.append("%s · %d" % [skills[key], level])
+				lines.append("Опыт %d/%d  ·  %s" % [hero.skill_progress(key), level + 1, ", ".join(traits)])
+			lines.append("")
+			lines.append("Врождённые характеристики")
 			for i in CharacterAttributes.ATTRIBUTE_COUNT:
 				lines.append("%s · %d" % [CharacterAttributes.ATTRIBUTE_NAMES[i], roundi(hero.attributes.get_value(i))])
 			hero_text.text = "\n".join(lines)

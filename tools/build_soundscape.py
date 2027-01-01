@@ -110,4 +110,39 @@ for name in ("step", "sole", "leaves", "knap", "timber", "bundle", "pour"):
         response = (1 - .68*np.exp(-(f/245)**2))*np.exp(-(f/1600)**2)
         a = np.fft.irfft(np.fft.rfft(a)*response, len(a))
         a *= (1 - np.exp(-time(.74)*30))
-    write(name,a,.76)
+    if name in ("step", "sole", "leaves", "pour", "timber"):
+        t = time(.74)
+        a = band(.74, 205, 1320) * np.exp(-((t-.155)/.087)**2)
+        if name == "pour":
+            for at in (.11,.23,.36,.4):
+                u = time(.13)
+                add(a, at, .68*tone(rng.uniform(410,710)*(1+.12*np.sin(u*19)))*np.sin(np.pi*u/.13)**3)
+            a += .58*band(.74,260,850)*np.exp(-((t-.35)/.125)**2)
+        elif name == "timber":
+            for at in (.06,.19):
+                u=time(.19)
+                add(a,at, (band(.19,230,1410)+tone(430+85*np.exp(-u*55)))*7*np.exp(-u*44)*(1-np.exp(-u*320)))
+        elif name == "leaves":
+            a += band(.74,710,2140)*.62*np.exp(-((t-.28)/.123)**2)
+        else:
+            a += .74*band(.74,102,320)*np.exp(-((t-.098)/.05)**2)
+        a *= np.minimum(1,t/.052)
+    write(name,a,.68)
+
+for name, lo, hi, duration in (("sand", 420, 1900, .093), ("rock", 145, 865, .042)):
+    t = time(.46)
+    a = band(.46,lo,hi)*np.exp(-((t-.14)/duration)**2)
+    a += .42*band(.46,130,450)*np.exp(-((t-.08)/.043)**2)
+    write(name,a,.64)
+
+lake = band(14,230,920)*.11
+for at in np.arange(.3,14,.77):
+    u = time(.55)
+    add(lake, at+rng.uniform(-.26,.26), band(.55,340,1430)*np.sin(np.pi*u/.55)**2*rng.uniform(.09,.31))
+    for k in range(13):
+        t = time(.06)
+        add(lake,at+rng.uniform(0,.46),tone(rng.uniform(360,1450)*(1+.1*np.sin(29*t)))*np.sin(np.pi*t/.06)**3*.19)
+for at in (3.3,3.8,11.1):
+    t = time(.32)
+    add(lake,at,tone(975+190*np.sin(t*12))*np.sin(np.pi*t/.32)**2*.18)
+write("lake",lake,.48)

@@ -24,6 +24,7 @@ func _test_snapshot_and_continuation() -> void:
 	var helper: PlayerData = game.players.get_player(game.local_player.id + 1)
 	var worker: CharacterData = game.players.get_controlled_character(helper.id)
 	game.resources.set_initial_amount(2, 2, WOOD, 1.375)
+	worker.attributes = CharacterAttributes.new()
 	worker.improve_skill(&"gathering", 100.125)
 	_send_move(game, hero.id, Vector2i(12, 1))
 	game.runner.enqueue_command(GatherCommand.new(game.local_player.id, hero.id, Vector2i(12, 2), WOOD, true))
@@ -82,7 +83,7 @@ func _test_snapshot_and_continuation() -> void:
 		_step(state, 17)
 	var live: Dictionary = codec.capture(game)
 	var trained: CharacterData = loaded.registry.get_character(worker.id)
-	_check(trained.get_skill(&"gathering") == 100.125 + 93.0 / 1024.0, "Загрузка в середине сбора даёт практику ровно один раз")
+	_check(trained.total_level() == 100 and trained.skill_progress(&"gathering") == 14, "Загрузка в середине сбора даёт практику ровно один раз")
 	var replay: Dictionary = codec.capture(loaded)
 	_check(_json(live) == _json(replay) and live_results == loaded_results and not live_results.is_empty(),
 		"Одинаковые тики и команды воспроизводят состояние и результаты после загрузки")
@@ -90,7 +91,7 @@ func _test_snapshot_and_continuation() -> void:
 		and loaded.resources.get_amount(2, 2, WOOD) == 0.375 + loaded.resources.regrowth_totals[WOOD],
 		"Ресурс незавершённого сбора выдаётся один раз")
 	var repeated: SavedSimulation = _roundtrip(loaded)
-	_check(repeated != null and repeated.registry.get_character(worker.id).get_skill(&"gathering") == 100.125 + 93.0 / 1024.0,
+	_check(repeated != null and repeated.registry.get_character(worker.id).get_skill(&"gathering") == trained.get_skill(&"gathering"),
 		"Навык выше 100 с дробной частью сохраняется после повторной загрузки")
 	_check(repeated != null and _json(codec.capture(repeated)) == _json(replay),
 		"Повторный цикл сохраняет состояние без повторного запуска действий")
@@ -117,7 +118,7 @@ func _test_last_gather_tick() -> void:
 		return
 	_step(done, 2)
 	var restored := done.registry.get_character(worker.id)
-	_check(restored.get_skill(&"gathering") == 100.0 + 93.0 / 1024.0 and restored.last_gather_gain == 0.0
+	_check(restored.total_level() == 100 and restored.skill_progress(&"gathering") == 1 and restored.last_gather_gain == 0.0
 		and restored.inventory.get_amount(WOOD) == 1.0, "Загрузка до и после последнего тика не дублирует практику")
 
 

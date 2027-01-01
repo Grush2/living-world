@@ -297,12 +297,12 @@ func _check_context_menu(game: Node2D, hero: CharacterData) -> void:
 	for offset in range(40):
 		_motion(point + Vector2(offset, 0))
 	await process_frame
-	_check(runner._pending.is_empty() and not controller._context_hint.text.is_empty(),
+	_check(runner._pending.is_empty() and not controller._context_hint.text.contains("Переместиться"),
 		"Движение курсора обновляет подсказку без постановки команд")
 	_motion(point)
 	_key(KEY_E, true)
-	_check(menu.visible and controller._menu_cell == cell and menu.get_item_text(0) == "В очередь",
-		"Shift + E открывает меню с фиксированной целью и заголовком очереди")
+	_check(menu.visible and controller._menu_cell == cell and controller._menu_append and menu.get_item_id(0) == PlayerController.MENU_MOVE,
+		"Shift + E открывает меню с фиксированной целью в режиме очереди")
 	if not menu.visible:
 		return
 	_motion(Vector2(580, 390))
@@ -333,7 +333,7 @@ func _check_context_menu(game: Node2D, hero: CharacterData) -> void:
 
 	_motion(point)
 	_key(KEY_E)
-	_check(menu.visible and menu.get_item_text(0) == "Действия клетки", "E открывает обычное меню")
+	_check(menu.visible and not controller._menu_append and menu.get_item_id(0) == PlayerController.MENU_MOVE, "E открывает меню без лишнего заголовка")
 	if menu.visible:
 		await process_frame
 		await process_frame

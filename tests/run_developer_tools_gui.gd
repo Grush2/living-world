@@ -2,7 +2,7 @@ extends "res://tests/run_plant_world_gui.gd"
 
 const WOOD := ResourceData.ResourceType.WOOD
 const STONE := ResourceData.ResourceType.STONE
-const TARGETS: Array[int] = [Catalog.Ground.BRANCHES, Catalog.Ground.STONES, Catalog.Plant.RED_BERRIES, Catalog.Plant.HERBS]
+const TARGETS: Array[int] = [Catalog.Ground.BRANCHES, Catalog.Ground.STONES, Catalog.Plant.RED_BERRIES, Catalog.Plant.BLUE_BERRIES]
 
 
 func _run() -> void:

@@ -42,7 +42,7 @@ func _check_gather_and_fire() -> void:
 	_check(game.hero.inventory.get_amount(Wood) == 2, "Ручной приказ сверх цели собирает ровно одну ветку")
 	game.player.stock_targets[Wood] = 0
 	var berries := Vector2i(3, 3)
-	game.resources.set_initial_amount(berries.x, berries.y, Food, 2)
+	game.resources.set_initial_amount(berries.x, berries.y, Food, 3)
 	nature.add_cell(berries, Nature.TreeCatalog.Plant.RED_BERRIES)
 	var fruit: Vector2 = nature.styles.keys().back()
 	var rect: Rect2 = nature.catalog.rects[nature.styles[fruit]]
@@ -61,8 +61,19 @@ func _check_gather_and_fire() -> void:
 	_check(controller._menu_cell == berries and idx >= 0 and not menu.is_item_disabled(idx), "ПКМ по краю спрайта выбирает запас ягод")
 	controller._on_menu_selected(Food)
 	menu.hide()
+	game.step(120)
+	_check(game.hero.inventory.get_amount(Food) == 1, "ПКМ без Shift собирает ровно одну порцию")
+	controller._request_primary(pixel, true)
+	command = game.runner._pending.back().command
+	_check(command is GatherCommand and command.repeat and command.append_to_queue, "Shift + ЛКМ повторяет сбор")
+	game.runner._pending.pop_back()
+	controller._open_cell_menu(pixel, true)
+	controller._on_menu_selected(Food)
+	menu.hide()
+	command = game.runner._pending.back().command
+	_check(command is GatherCommand and command.repeat and command.append_to_queue, "Shift + ПКМ повторяет сбор")
 	game.step(160)
-	_check(game.hero.inventory.get_amount(Food) == 2, "Ягоды по ПКМ собраны")
+	_check(game.hero.inventory.get_amount(Food) == 3, "Shift собирает обе оставшиеся порции")
 	controller._request_primary(pixel, false)
 	_check(game.runner._pending.back().command is MovementCommand, "Истощённый куст не перехватывает клик")
 	game.hero.fire_drill_uses = 6

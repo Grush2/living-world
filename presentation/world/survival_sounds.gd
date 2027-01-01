@@ -17,6 +17,7 @@ var player: PlayerData
 var cues: Dictionary[int, AudioStreamWAV] = {}
 var beds: Array[AudioStreamPlayer] = []
 var voices: Array[AudioStreamPlayer] = []
+var lake_gain := 0.0
 var levels := Vector4.ZERO
 var _samples: Dictionary[String, AudioStreamWAV] = {}
 var _positions: Dictionary[int, Vector2] = {}
@@ -63,7 +64,7 @@ func play_level() -> void:
 			return
 
 func _ready() -> void:
-	for name in ["canopy", "dusk", "brook", "embers"]:
+	for name in ["canopy", "dusk", "brook", "embers", "lake"]:
 		var bed := AudioStreamPlayer.new()
 		var clip: AudioStreamWAV = load(ROOT + name + ".wav").duplicate()
 		clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -76,7 +77,7 @@ func _ready() -> void:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
 		voices.append(voice)
-	for name in FINISH:
+	for name in FINISH + ["sand", "rock"]:
 		_samples[name] = load(ROOT + name + ".wav")
 
 func _silence() -> void:
@@ -90,6 +91,7 @@ func _silence() -> void:
 	_steps.clear()
 	_last.clear()
 	_next_scan = 0.0
+	lake_gain = 0.0
 	levels = Vector4.ZERO
 
 func play_action(actor_id: int, kind: int) -> void:
@@ -99,13 +101,14 @@ func play_action(actor_id: int, kind: int) -> void:
 		cues[kind] = synthesize(kind)
 	if DisplayServer.get_name() != "headless":
 		stream = cues[kind]
-		volume_db = -24
+		volume_db = -28
 		play()
 
 static func attenuation(distance: float, radius: float) -> float:
 	return 1.0 - smoothstep(0.0, radius, distance)
 
-static func surroundings(world: WorldData, fires: Dictionary, origin: Vector2i, hour: float) -> Vector4:
+static func surroundings(world: WorldData, fires: Dictionary, origin: Vector2i, hour: float, fresh: Array[float] = []) -> Vector4:
+	var lake := 0.0
 	var trees := 0.0
 	var water := 0.0
 	var fire := 0.0
@@ -116,11 +119,16 @@ static func surroundings(world: WorldData, fires: Dictionary, origin: Vector2i, 
 				continue
 			var distance := origin.distance_to(cell)
 			if world.is_water(cell.x, cell.y):
-				water = maxf(water, attenuation(distance, 7.0))
+				if world.get_water_type(cell) == WorldData.WaterType.SALT:
+					water = maxf(water, attenuation(distance, 7.0))
+				else:
+					lake = maxf(lake, attenuation(distance, 7.0))
 			elif ResourceGenerator.has_tree(world, cell):
 				trees += attenuation(distance, 7.0)
 			if fires.has(cell):
 				fire = maxf(fire, attenuation(distance, 6.0) * clampf(fires[cell] / 900.0, .15, 1))
+	if not fresh.is_empty():
+		fresh[0] = lake * .16
 	var daylight := smoothstep(5, 7, hour) * (1 - smoothstep(18, 22, hour))
 	var forest := .038 + minf(.14, .023 * trees)
 	return Vector4(forest * daylight, forest * (1-daylight), .23 * water, .42 * fire)
@@ -134,21 +142,23 @@ func listen(delta: float, world: WorldData, queue: ActionQueueSystem, runner: Si
 	_next_scan -= delta
 	if _next_scan <= 0:
 		_next_scan = .19
-		levels = surroundings(world, queue.survival.fires, hero.get_cell(), Clock.hour(runner.get_current_tick()))
+		var fresh: Array[float] = [0.0]
+		levels = surroundings(world, queue.survival.fires, hero.get_cell(), Clock.hour(runner.get_current_tick()), fresh)
+		lake_gain = fresh[0]
 	for i in beds.size():
 		var bed := beds[i]
 		if not bed.playing:
 			bed.play()
-		bed.volume_linear = maxf(.0001, lerpf(bed.volume_linear, levels[i], 1-exp(-delta*4)))
+		bed.volume_linear = maxf(.0001, lerpf(bed.volume_linear, lake_gain if i == 4 else levels[i], 1-exp(-delta*4)))
 	var tick := runner.get_current_tick()
-	_actor(hero, queue, tick, 1.0)
+	_actor(world, hero, queue, tick, 1.0)
 	var nearby := 0
 	for actor in visible:
 		if actor == hero:
 			continue
 		var distance := hero.position.distance_to(actor.position) / MovementSystem.TILE_SIZE
 		if distance < 5:
-			_actor(actor, queue, tick, .32 * attenuation(distance, 5))
+			_actor(world, actor, queue, tick, .32 * attenuation(distance, 5))
 			nearby += 1
 			if nearby >= 6:
 				break
@@ -157,7 +167,15 @@ func listen(delta: float, world: WorldData, queue: ActionQueueSystem, runner: Si
 		_last.clear()
 		_steps.clear()
 
-func _actor(actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: float) -> void:
+static func footstep(terrain: int, alternate: bool) -> String:
+	if terrain == WorldData.Terrain.COAST:
+		return "sand"
+	if terrain >= WorldData.Terrain.HILLS:
+		return "rock"
+	return "step" if alternate else "sole"
+
+
+func _actor(world: WorldData, actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: float) -> void:
 	var id := actor.id
 	var moved := actor.position.distance_to(_positions.get(id, actor.position))
 	_positions[id] = actor.position
@@ -168,7 +186,8 @@ func _actor(actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: flo
 		if _steps[id] >= stride:
 			_steps[id] = fmod(_steps[id], stride)
 			_alternate = not _alternate
-			cue = "step" if _alternate else "sole"
+			var cell := actor.get_cell()
+			cue = footstep(world.get_terrain(cell.x, cell.y), _alternate)
 	elif tick - _last.get(id, -100) >= 8:
 		cue = WORK.get(queue.current_visual(id), "")
 	if cue.is_empty():
@@ -178,6 +197,6 @@ func _actor(actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: flo
 		if not voice.playing:
 			voice.stream = _samples[cue]
 			voice.pitch_scale = _mix.randf_range(.92, 1.06)
-			voice.volume_linear = gain * (.036 if cue in ["step","sole"] else .12)
+			voice.volume_linear = gain * (.025 if moved > 0 else .077)
 			voice.play()
 			break

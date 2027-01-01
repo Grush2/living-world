@@ -10,6 +10,13 @@ const PROFESSIONS := {
 }
 
 const GATHERING_SKILL: StringName = &"gathering"
+const Trait := CharacterAttributes.Attribute
+const SKILL_TRAITS := {
+	GATHERING_SKILL: [Trait.PERCEPTION, Trait.AGILITY],
+	&"craft": [Trait.INTELLIGENCE, Trait.AGILITY],
+	&"woodcutting": [Trait.STRENGTH, Trait.ENDURANCE],
+	&"construction": [Trait.STRENGTH, Trait.INTELLIGENCE, Trait.ENDURANCE]
+}
 
 enum Sex {
 	MALE,
@@ -168,7 +175,6 @@ func die() -> void:
 	activity = Activity.DEAD
 
 
-# Начисление практики только за завершённую работу.
 func total_level() -> int:
 	var total := 0
 	for value: float in skills.values():
@@ -197,18 +203,37 @@ func has_used(kind: int) -> bool:
 	return get_knowledge(StringName("used_%d" % kind)) > 0
 
 
+func skill_progress(skill_id: StringName) -> int:
+	# Дробная часть старого сохранения остаётся долей уровня.
+	var value := get_skill(skill_id)
+	var level := floori(value)
+	return mini(level, roundi((value - level) * (level + 1)))
+
+
 func practice(skill_id: StringName, amount: float = 1.0) -> void:
 	if not is_finite(amount) or amount <= 0.0:
 		return
-	# Округление практики до двоичной доли предотвращает дрейф при сохранении в JSON.
-	var gain := amount / (1.0 + get_skill(skill_id) / 10.0)
-	improve_skill(skill_id, maxf(1.0, roundf(gain * 1024.0)) / 1024.0)
+	# Одна завершённая работа даёт ровно одно очко независимо от выхода продукции.
+	var current := get_skill(skill_id)
+	var level := floori(current)
+	# Двоичная доля переживает запись и повторное чтение JSON без дрейфа.
+	var fraction := float(skill_progress(skill_id) + 1) / (level + 1)
+	var target := level + roundf(fraction * 1048576.0) / 1048576.0
+	improve_skill(skill_id, target - current)
 
 
 func work_ticks(skill_id: StringName, base_ticks: int) -> int:
-	# Уровень 10 даёт +60% к скорости, 30 — +100%, предел +150%.
+	# При средних задатках уровень 10 даёт +60% к скорости, 30 — +100%.
+	# Генетика меняет прибавку скорости, не затрагивая опыт и базовое время.
 	var level := floorf(maxf(0.0, get_skill(skill_id)))
-	return ceili(base_ticks / (1.0 + 1.5 * level / (15.0 + level)))
+	if level == 0.0:
+		return base_ticks
+	var related: Array = SKILL_TRAITS.get(skill_id, [])
+	var delta := 0.0
+	for trait_id: int in related:
+		delta += attributes.get_value(trait_id) - CharacterAttributes.DEFAULT_VALUE
+	var aptitude := 1.0 + clampf(delta / maxi(1, related.size()) * 0.05, -0.3, 0.3)
+	return ceili(base_ticks / (1.0 + aptitude * 1.5 * level / (15.0 + level)))
 
 
 func get_skill(skill_id: StringName) -> float:

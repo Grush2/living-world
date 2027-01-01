@@ -42,6 +42,7 @@ var _pointer_shift: bool
 var _context_hint: Label
 var _hover_cell := Vector2i(-1, -1)
 var _hover_action: String
+var _hover_gather := false
 const MENU_MOVE: int = 100
 const MENU_DRINK: int = 101
 const MENU_PLACE_HUT: int = 102
@@ -490,16 +491,18 @@ func _process(_delta: float) -> void:
 		label = _placement_hint(_to_cell(local))
 	else:
 		_next_hover -= _delta
-		if _next_hover <= 0.0 or local.distance_squared_to(_hover_point) > 0.25 or _hover_action.is_empty():
+		if _next_hover <= 0.0 or local.distance_squared_to(_hover_point) > 0.25:
 			_next_hover = 0.12
 			_hover_point = local
 			var hit := _ground_target(local) if follow_controls else Vector3i(_to_cell(local).x, _to_cell(local).y, -1)
 			_hover_cell = Vector2i(hit.x, hit.y)
 			var option := hit.z if hit.z >= 0 else _primary_action(_hover_cell)
 			_hover_action = "Недоступно"
+			_hover_gather = false
 			if option >= 0 and _preview_error(option, _hover_cell).is_empty():
+				_hover_gather = GatherSystem.ACTION_NAMES.has(option)
 				match option:
-					MENU_MOVE: _hover_action = "Переместиться"
+					MENU_MOVE: _hover_action = ""
 					MENU_DRINK: _hover_action = "Попить воды"
 					MENU_WORK_HUT: _hover_action = "Строить"
 					MENU_REST_HUT: _hover_action = "Отдохнуть в шалаше"
@@ -508,6 +511,9 @@ func _process(_delta: float) -> void:
 			if actor != null:
 				_hover_action = "%s · %s · Ур. %d\n%s" % [actor.get_full_name(), actor.profession_title(), actor.total_level(), _hover_action]
 		label = _hover_hint_text(_hover_cell)
+		if label.is_empty():
+			panel.hide()
+			return
 	if _context_hint.text != label:
 		_context_hint.text = label
 		panel.reset_size()
@@ -543,19 +549,16 @@ func _visible_actor_at(local: Vector2) -> CharacterData:
 
 func _hover_hint_text(cell: Vector2i) -> String:
 	var label: String = _hover_action
-	if _pointer_shift:
-		label += " · в очередь"
+	if _pointer_shift and not label.is_empty():
+		label += " · повторять" if _hover_gather else " · в очередь"
 	var site := action_queue.construction.describe(cell)
 	if not site.is_empty():
 		label += "\n" + site
-	var gathering: GatherSystem = action_queue.gathering if action_queue != null else null
-	if gathering != null and gathering.resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) >= 1.0:
-		label += "\nЕсть спелые ягоды"
 	if action_queue.survival != null and action_queue.survival.fires.has(cell):
 		label += "\n" + _fire_title(cell)
 	elif action_queue.survival != null and action_queue.survival.hearths.has(cell):
 		label += "\nОстывший очаг"
-	return label
+	return label.strip_edges()
 
 
 func _request_action(option: int, cell: Vector2i, append: bool) -> void:
@@ -579,10 +582,8 @@ func _request_action(option: int, cell: Vector2i, append: bool) -> void:
 		_:
 			if not GatherSystem.ACTION_NAMES.has(option):
 				return
-			# A manual click above the stock target orders one extra unit, never an endless loop.
-			var limit: int = player_manager.get_player(player_id).stock_targets.get(option, 0)
-			var repeat := not append and (limit <= 0 or character.inventory.get_amount(option) < limit)
-			command = GatherCommand.new(player_id, character.id, cell, option, append, repeat)
+			# Shift queues gathering behind existing orders and repeats it while it is last.
+			command = GatherCommand.new(player_id, character.id, cell, option, append, append)
 	var sequence: int = simulation.enqueue_command(command)
 	print("Команда №%d поставлена в очередь обработки" % sequence)
 
@@ -692,7 +693,6 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 	_menu_append = append
 	_selection_shift = false
 	_cell_menu.clear()
-	_cell_menu.add_separator("В очередь" if append else "Действия клетки")
 	_add_option("Переместиться", MENU_MOVE)
 	if _default_action(_menu_cell) == MENU_DRINK:
 		_cell_menu.add_separator(action_queue.drinking.world.get_water_name(_menu_cell))
@@ -702,7 +702,7 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			continue
 		var amount: float = gathering.resources.get_amount(_menu_cell.x, _menu_cell.y, resource_type)
 		_add_option("%s · запас %s" % [
-			GatherSystem.ACTION_NAMES[resource_type], quantity(amount)
+			GatherSystem.ACTION_NAMES[resource_type] + (" · повторять" if append else ""), quantity(amount)
 		], resource_type)
 	if not append and action_queue.survival != null:
 		var survival := action_queue.survival
@@ -736,7 +736,6 @@ func _open_cell_menu(screen_position: Vector2, append: bool, selected_cell: Vect
 			else:
 				_add_option("Отдохнуть в шалаше", MENU_REST_HUT)
 			_add_option("Удалить постройку", MENU_REMOVE_HUT)
-	_cell_menu.add_separator("Маршрут проверится после выбора")
 	_show_context_menu(screen_position)
 	var build_index := _cell_menu.get_item_index(MENU_WORK_HUT)
 	cell_actions_opened.emit(build_index >= 0 and _cell_menu.is_item_disabled(build_index))

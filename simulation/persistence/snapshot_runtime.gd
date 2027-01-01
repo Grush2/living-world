@@ -150,12 +150,21 @@ func restore(game: SavedSimulation, raw: Variant, version: int) -> void:
 	game.needs._elapsed = number(data.get("needs_elapsed"), "needs_elapsed", 0.0, NeedsSystem.UPDATE_INTERVAL)
 	if not error.is_empty():
 		return
+	for cell: Vector2i in game.commands.survival.fires:
+		game.commands.action_queue.construction.refresh_obstacle(cell)
+	for cell: Vector2i in game.commands.survival.hearths:
+		game.commands.action_queue.construction.refresh_obstacle(cell)
 	_restore_routes(game, data)
 	if not error.is_empty():
 		return
 	_restore_queues(game, data.get("queues"))
 	if not error.is_empty():
 		return
+	game.movement.navigation.check_routes = true
+	for id: int in game.movement._routes:
+		var route: PathMovementSystem.ActiveRoute = game.movement._routes[id]
+		var destination := game.movement.navigation.position_to_cell(route.target)
+		route.enter_hut = game.commands.action_queue.construction.rest_user(destination) == id
 	_restore_npc(game, data.get("npc"))
 	if not error.is_empty():
 		return

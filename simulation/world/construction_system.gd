@@ -33,13 +33,20 @@ func _init(path_movement: MovementSystem) -> void:
 	movement = path_movement
 
 
+func refresh_obstacle(cell: Vector2i) -> void:
+	var path := movement as PathMovementSystem
+	if path != null:
+		path.navigation.set_obstacle(cell, fires.has(cell) or hearths.has(cell)
+			or (sites.has(cell) and sites[cell].is_complete()) or ResourceGenerator.has_tree(movement.world, cell))
+
+
 func is_buildable(cell: Vector2i) -> bool:
 	return (movement.world.is_inside(cell.x, cell.y) and not movement.world.is_water(cell.x, cell.y)
 		and movement.is_position_walkable(GatherSystem.cell_center(cell)))
 
 
 func placement_error(cell: Vector2i) -> String:
-	if not is_buildable(cell):
+	if not is_buildable(cell) or ResourceGenerator.has_tree(movement.world, cell):
 		return "Здесь нельзя поставить шалаш"
 	if sites.has(cell) or fires.has(cell) or hearths.has(cell):
 		return "Место уже занято"
@@ -68,8 +75,6 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 	while cursor < frontier.size():
 		var cell := frontier[cursor]
 		cursor += 1
-		if sites.has(cell):
-			neighbors.append(cell)
 		if resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WILD_FOOD) >= 1.0:
 			food.append(cell)
 		if resources.get_amount(cell.x, cell.y, ResourceData.ResourceType.WOOD) >= 1.0:
@@ -78,7 +83,9 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 			continue
 		for offset: Vector2i in WaterMap.DIRECTIONS:
 			var next := cell + offset
-			if not steps.has(next) and is_buildable(next):
+			if sites.has(next) and not neighbors.has(next):
+				neighbors.append(next)
+			if not steps.has(next) and is_buildable(next) and (not movement is PathMovementSystem or (movement as PathMovementSystem).navigation.is_cell_walkable(next)):
 				steps[next] = steps[cell] + 1
 				frontier.append(next)
 
@@ -86,7 +93,7 @@ func recommend_huts(actor: CharacterData, resources: ResourceData, water: DrinkS
 	var wood_scores := _proximity(wood, steps)
 	var scores: Dictionary[Vector2i, int] = {}
 	for cell in frontier:
-		if steps[cell] > HUT_RADIUS or sites.has(cell) or not is_buildable(cell):
+		if steps[cell] > HUT_RADIUS or not placement_error(cell).is_empty():
 			continue
 		var shore := water.nearest_shore(GatherSystem.cell_center(cell)) if water != null else NO_SITE
 		# Путь до дома оплачивается один раз при выборе. Ресурсы нужны регулярно.
@@ -166,6 +173,8 @@ func place(actor: CharacterData, cell: Vector2i) -> String:
 
 func register_site(cell: Vector2i, site: Site) -> void:
 	sites[cell] = site
+	if site.is_complete():
+		refresh_obstacle(cell)
 	if site.builder_id >= 0 and not site.is_complete():
 		if not _unfinished_by_builder.has(site.builder_id):
 			_unfinished_by_builder[site.builder_id] = []
@@ -199,7 +208,7 @@ func _unindex_site(cell: Vector2i, builder: int) -> void:
 
 func work_cell(cell: Vector2i) -> Vector2i:
 	var entry := cell + Vector2i.DOWN
-	return entry if movement.is_position_walkable(GatherSystem.cell_center(entry)) and not sites.has(entry) and not fires.has(entry) else cell
+	return entry if placement_error(entry).is_empty() else cell
 
 
 func contribute(actor: CharacterData, cell: Vector2i) -> String:
@@ -224,6 +233,7 @@ func contribute(actor: CharacterData, cell: Vector2i) -> String:
 	var completed := floori(float(site.labor) * ticks / LABOR_TICKS)
 	site.labor = mini(LABOR_TICKS, ceili(float(completed + 1) * LABOR_TICKS / ticks))
 	if site.is_complete():
+		refresh_obstacle(cell)
 		actor.practice(&"construction", 3.0)
 		_unindex_site(cell, site.builder_id)
 	site_changed.emit(cell)
@@ -261,6 +271,7 @@ func remove_site(cell: Vector2i) -> void:
 	if site != null:
 		_unindex_site(cell, site.builder_id)
 		sites.erase(cell)
+		refresh_obstacle(cell)
 		_rest_users.erase(cell)
 		site_changed.emit(cell)
 

@@ -10,6 +10,7 @@ var _routes: Dictionary = {}
 
 
 class ActiveRoute:
+	var enter_hut := false
 	var target: Vector2
 	var points: PackedVector2Array
 	var next_index: int = 0
@@ -38,7 +39,8 @@ func _init(
 		Callable(
 			_segment_movement,
 			"is_position_walkable"
-		)
+		),
+		new_world
 	)
 
 	_segment_movement.position_changed.connect(
@@ -55,6 +57,14 @@ func set_target(
 	character_id: int,
 	target: Vector2
 ) -> bool:
+	return _plan(character_id, target, false)
+
+
+func enter_hut(character_id: int, target: Vector2) -> bool:
+	return _plan(character_id, target, true)
+
+
+func _plan(character_id: int, target: Vector2, entry: bool, recalculate := false) -> bool:
 	var character: CharacterData = _route_registry.get_character(
 		character_id
 	)
@@ -63,11 +73,14 @@ func set_target(
 		return false
 
 	# Повтор команды сохраняет текущий отрезок, включая обход препятствий.
-	if is_moving(character_id) and get_target(character_id) == target:
+	var previous: ActiveRoute = _routes.get(character_id)
+	if not recalculate and previous != null and previous.target == target and previous.enter_hut == entry:
 		return true
 
-	var start := _reroute_origin(character)
-	var points := navigation.find_path(start, target)
+	var start := character.position if recalculate else _reroute_origin(character)
+	if start != character.position and not navigation.is_cell_walkable(navigation.position_to_cell(start)):
+		start = character.position
+	var points := navigation.find_path(start, target, entry)
 
 	# Если путь не найден, сохраняем прежний маршрут.
 	if points.is_empty():
@@ -82,6 +95,7 @@ func set_target(
 		return false
 
 	var route := ActiveRoute.new()
+	route.enter_hut = entry
 
 	route.target = target
 	route.points = points
@@ -168,6 +182,14 @@ func update(delta: float) -> void:
 	if delta <= 0.0 or _routes.is_empty():
 		return
 
+	if navigation.check_routes:
+		navigation.check_routes = false
+		for id: int in _routes.keys():
+			var route: ActiveRoute = _routes.get(id)
+			var actor := _route_registry.get_character(id)
+			if route != null and actor != null and _route_blocked(actor.position, route):
+				if not _plan(id, route.target, route.enter_hut, true):
+					_on_segment_blocked(id)
 	_segment_movement.update(delta)
 
 	for key in _routes.keys():
@@ -212,6 +234,23 @@ func update(delta: float) -> void:
 			route.points[route.next_index]
 		):
 			_on_segment_blocked(character_id)
+
+
+# Сжатый маршрут содержит только повороты. Проверяем клетки между ними
+# при появлении препятствий и после загрузки старого сохранения.
+func _route_blocked(position: Vector2, route: ActiveRoute) -> bool:
+	var cell := navigation.position_to_cell(position)
+	for index in range(route.next_index, route.points.size()):
+		var end := navigation.position_to_cell(route.points[index])
+		while cell != end:
+			var step := (end - cell).sign()
+			if step.x != 0 and step.y != 0:
+				if not navigation.is_cell_walkable(cell + Vector2i(step.x, 0)) or not navigation.is_cell_walkable(cell + Vector2i(0, step.y)):
+					return true
+			cell += step
+			if not navigation.is_cell_walkable(cell) and not (route.enter_hut and index == route.points.size() - 1 and cell == end):
+				return true
+	return false
 
 
 func _on_segment_position_changed(
