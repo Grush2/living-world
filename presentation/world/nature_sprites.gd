@@ -26,6 +26,7 @@ var total: int = 0
 var catalog: TreeCatalog
 var styles: Dictionary[Vector2, int] = {}
 var preview_tree_percent: int = 100
+var wind_time := 0.0
 var profile_enabled: bool = false
 var profile: Dictionary[String, float] = {}
 var lod_enabled: bool = false
@@ -371,7 +372,21 @@ func draw_tree(canvas: CanvasItem, foot: Vector2) -> void:
 		opacity *= canopy_opacity(foot, rect)
 	if style % 2 == 1:
 		rect.size.x = -rect.size.x
+	var sway := wind_angle(foot, species)
+	if sway != 0.0:
+		canvas.draw_set_transform(foot, sway)
+		rect.position -= foot
 	canvas.draw_texture_rect_region(catalog.atlas, rect, catalog.regions[species], Color(1, 1, 1, opacity), false, false)
+	if sway != 0.0:
+		canvas.draw_set_transform(Vector2.ZERO)
+
+
+func wind_angle(foot: Vector2, species: int) -> float:
+	if wind_time == 0.0 or species >= TreeCatalog.Ground.BRANCHES:
+		return 0.0
+	var gust := wind_time * 1.55 - foot.x * .025 + foot.y * .009
+	var amount := .012 if species < TreeCatalog.Plant.TEMPERATE_SHRUB else .029
+	return amount * (sin(gust) + .28 * sin(gust * 2.3 + foot.y * .1))
 
 
 func draw_shadows(canvas: CanvasItem, trees: Array[Vector2]) -> void:

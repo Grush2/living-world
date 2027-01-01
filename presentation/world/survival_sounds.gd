@@ -2,7 +2,7 @@ extends AudioStreamPlayer
 
 const Clock = preload("res://simulation/world_clock.gd")
 const ROOT := "res://assets/audio/field/"
-const FINISH := ["timber", "bundle", "leaves", "step", "sole", "knap", "pour", "leaves"]
+const FINISH := ["timber", "bundle", "leaves", "step", "sole", "knap", "pour", "leaves", "knap"]
 const WORK := {
 	&"construction": "timber", &"bundle": "bundle", &"bundle_tool": "bundle",
 	&"chopper": "knap", &"gather": "leaves", &"cut": "timber", &"drill": "bundle",
@@ -37,6 +37,30 @@ static func synthesize(kind: int) -> AudioStreamWAV:
 		data.encode_s16(j, roundi(data.decode_s16(j) * i / 512.0))
 	clip.data = data
 	return clip
+
+var _notice: AudioStreamWAV
+
+func play_level() -> void:
+	if not enabled or DisplayServer.get_name() == "headless":
+		return
+	if _notice == null:
+		_notice = AudioStreamWAV.new()
+		_notice.mix_rate = 22050
+		_notice.format = AudioStreamWAV.FORMAT_16_BITS
+		var bytes := PackedByteArray()
+		bytes.resize(33076)
+		for i in 16538:
+			var t := i / 22050.0
+			var tone := sin(TAU * 659.0 * t) + 0.28 * sin(TAU * 1321.0 * t) * exp(-6*t)
+			bytes.encode_s16(i*2, roundi(18000*tone*smoothstep(0,.026,t)*exp(-6*t)*smoothstep(0,.12,.75-t)))
+		_notice.data = bytes
+	for voice in voices:
+		if not voice.playing:
+			voice.pitch_scale = 1.0
+			voice.volume_linear = .14
+			voice.stream = _notice
+			voice.play()
+			return
 
 func _ready() -> void:
 	for name in ["canopy", "dusk", "brook", "embers"]:
@@ -75,7 +99,7 @@ func play_action(actor_id: int, kind: int) -> void:
 		cues[kind] = synthesize(kind)
 	if DisplayServer.get_name() != "headless":
 		stream = cues[kind]
-		volume_db = -18
+		volume_db = -24
 		play()
 
 static func attenuation(distance: float, radius: float) -> float:
@@ -154,6 +178,6 @@ func _actor(actor: CharacterData, queue: ActionQueueSystem, tick: int, gain: flo
 		if not voice.playing:
 			voice.stream = _samples[cue]
 			voice.pitch_scale = _mix.randf_range(.92, 1.06)
-			voice.volume_linear = gain * (.29 if cue in ["knap","timber"] else .17)
+			voice.volume_linear = gain * (.036 if cue in ["step","sole"] else .12)
 			voice.play()
 			break

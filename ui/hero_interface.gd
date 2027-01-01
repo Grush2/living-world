@@ -6,11 +6,13 @@ const Preview = preload("res://presentation/characters/early_character_preview.g
 const Construction = preload("res://simulation/world/construction_system.gd")
 const TABS := ["ui.hero", "ui.bag", "ui.gear", "ui.craft", "ui.build", "ui.policy"]
 const ICONS := ["hero", "bag", "gear", "craft", "build", "policy"]
+const Survival = preload("res://simulation/world/survival_system.gd")
+const DRILL := InventoryData.KIND_COUNT + 1
 const GOLD := Color("#ecca87")
 const BUNDLE := InventoryData.PREPARED_BRANCHES
 const R := ResourceData.ResourceType
 const IMAGES := {R.STONE: "stone", R.WOOD: "branches", R.WILD_FOOD: "food", BUNDLE: "bundle",
-	InventoryData.TIMBER: "timber", InventoryData.BAKED_ROOTS: "hot_berries"}
+	InventoryData.TIMBER: "timber", InventoryData.BAKED_ROOTS: "hot_berries", DRILL: "fire_drill"}
 enum Page { HERO, BAG, GEAR, CRAFT, BUILD, POLICY }
 
 var hud: PlayerHUD
@@ -46,6 +48,9 @@ var _highlight := Panel.new()
 var place_button: Button
 var suggest_button: Button
 var hand := TextureRect.new()
+var gear_sprite := Control.new()
+var face_sprite := Control.new()
+var gear_heading := 0
 var preview: Preview
 var display := SubViewportContainer.new()
 var collapsed := false
@@ -151,6 +156,12 @@ func _build_card() -> void:
 	portrait.custom_minimum_size = Vector2(33, 33)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	top.add_child(portrait)
+	face_sprite.custom_minimum_size = Vector2(33, 33)
+	face_sprite.clip_contents = true
+	face_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face_sprite.draw.connect(_draw_face)
+	face_sprite.hide()
+	top.add_child(face_sprite)
 	title = _label(top, "", 16)
 	title.add_theme_color_override("font_color", GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -191,7 +202,7 @@ func set_collapsed(value: bool) -> void:
 	title.visible = not value
 	card.custom_minimum_size.x = 0 if value else 218
 	card.add_theme_stylebox_override("panel", _style(Color("#142620fa"), 2 if value else 7))
-	portrait.visible = not value and portrait.texture != null
+	_update_portrait()
 	details.visible = not value
 	fold.text = "▼" if value else "▲"
 	fold.tooltip_text = "Развернуть" if value else "Свернуть"
@@ -278,6 +289,11 @@ func _build_gear() -> void:
 	display.stretch = true
 	display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(display)
+	gear_sprite.custom_minimum_size = display.custom_minimum_size
+	gear_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear_sprite.draw.connect(_draw_gear)
+	gear_sprite.hide()
+	row.add_child(gear_sprite)
 	_label(row, "Левая\n    —", 13)
 	var turn := HBoxContainer.new()
 	turn.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -318,11 +334,35 @@ func _make_portrait() -> void:
 	face.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	portrait.texture = ImageTexture.create_from_image(face.get_texture().get_image())
-	portrait.visible = not collapsed
+	_update_portrait()
 	face.queue_free()
 
 
+func _update_portrait() -> void:
+	var illustrated := controller.character_renderer.illustrated
+	portrait.visible = not collapsed and not illustrated and portrait.texture != null
+	face_sprite.visible = not collapsed and illustrated
+
+
+func _draw_face() -> void:
+	var hero := hud.player_manager.get_controlled_character(hud.player_id)
+	if hero != null:
+		CharacterRenderer.draw_idle(face_sprite, hero, Rect2(-41, -2, 115, 138), 0)
+
+
+func _draw_gear() -> void:
+	var hero := hud.player_manager.get_controlled_character(hud.player_id)
+	if hero != null:
+		CharacterRenderer.draw_idle(gear_sprite, hero, Rect2(0, 14, 140, 168),
+			gear_heading, items.system.equipped_id(hero.id) > 0)
+
+
 func _show_model() -> void:
+	gear_sprite.visible = controller.character_renderer.illustrated
+	display.visible = not gear_sprite.visible
+	if gear_sprite.visible:
+		gear_sprite.queue_redraw()
+		return
 	if is_instance_valid(preview):
 		return
 	preview = _model_instance()
@@ -339,6 +379,10 @@ func _show_model() -> void:
 
 
 func _rotate(angle: float) -> void:
+	if gear_sprite.visible:
+		gear_heading = posmod(gear_heading + roundi(angle / (PI / 4)), 8)
+		gear_sprite.queue_redraw()
+		return
 	if is_instance_valid(preview):
 		preview._model.rotate_y(angle)
 
@@ -394,14 +438,36 @@ func _place(suggest: bool) -> void:
 
 
 func _card_text(parent: Control, key: String, name_text: String, description: String) -> void:
-	var picture := TextureRect.new()
-	picture.texture = _image(key)
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.custom_minimum_size.y = 68
-	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	parent.add_child(picture)
-	_label(parent, name_text, 19)
+	_recipe_heading(parent, key, name_text)
 	_label(parent, description).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _recipe_heading(parent: Control, key: String, caption: String) -> void:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	parent.add_child(line)
+	var picture := TextureRect.new()
+	picture.custom_minimum_size = Vector2(50, 50)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	line.add_child(picture)
+	match key:
+		"hut": picture.texture = preload("res://assets/characters/survival/shelter.png")
+		"fire", "hearth":
+			picture.texture = preload("res://assets/characters/survival/flame_a.png")
+			if key == "hearth":
+				var base := TextureRect.new()
+				base.texture = preload("res://assets/characters/survival/coals.png")
+				base.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				base.position = Vector2(1, 28)
+				base.size = Vector2(48, 24)
+				base.show_behind_parent = true
+				picture.add_child(base)
+		_: picture.texture = _image(key)
+	var label := _label(line, caption, 17)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
 func _set_mode(active: bool) -> void:
@@ -464,8 +530,6 @@ func open_page(index: int) -> void:
 	if page < 0:
 		return
 	heading.text = TABS[page]
-	if page == Page.GEAR:
-		_show_model()
 	_refresh()
 
 
@@ -504,7 +568,7 @@ func _use_selected() -> void:
 
 
 func _inventory(hero: CharacterData) -> void:
-	var key := "%d:%d:%d" % [hero.id, hero.inventory.get_revision(), items.system.revision]
+	var key := "%d:%d:%d:%d" % [hero.id, hero.inventory.get_revision(), items.system.revision, hero.fire_drill_uses]
 	if inventory_key != key:
 		inventory_key = key
 		for i in filters.size():
@@ -519,6 +583,8 @@ func _inventory(hero: CharacterData) -> void:
 			if category == 0 or category == (2 if kind in [R.WILD_FOOD, InventoryData.BAKED_ROOTS] else 1):
 				kinds.append(kind)
 		if category in [0, 3]:
+			if hero.fire_drill_uses > 0:
+				kinds.append(DRILL)
 			for id: int in items.system.item_ids(hero.id):
 				kinds.append(-id)
 		if not kinds.has(selected):
@@ -526,8 +592,17 @@ func _inventory(hero: CharacterData) -> void:
 		for kind in kinds:
 			var tool := kind < 0
 			var key_name: String = "chopper" if tool else IMAGES.get(kind, "bag")
-			var name_text := "Рубило №%d" % -kind if tool else InventoryData.kind_name(kind)
-			var amount := PlayerController.quantity(hero.inventory.get_amount(kind)) if not tool else "№%d" % -kind
+			var name_text: String
+			var amount: String
+			if kind == DRILL:
+				name_text = "Огневое сверло"
+				amount = "×%d" % hero.fire_drill_uses
+			elif tool:
+				name_text = "Рубило №%d" % -kind
+				amount = "№%d" % -kind
+			else:
+				name_text = InventoryData.kind_name(kind)
+				amount = PlayerController.quantity(hero.inventory.get_amount(kind))
 			var cell := _button(grid, amount, _choose.bind(kind))
 			cell.custom_minimum_size = Vector2(72, 73)
 			cell.icon = _image(key_name)
@@ -545,7 +620,10 @@ func _inventory(hero: CharacterData) -> void:
 	for cell: Button in grid.get_children():
 		cell.set_pressed_no_signal(cell.get_meta("kind") == selected)
 	use_item.show()
-	if selected < 0:
+	if selected == DRILL:
+		inventory_text.text = "Огневое сверло · осталось розжигов %d" % hero.fire_drill_uses
+		use_item.hide()
+	elif selected < 0:
 		var item := items.system.get_item(-selected)
 		inventory_text.text = "Рубило №%d · качество %d%% · состояние %d%%" % [-selected, item.quality, item.condition]
 		use_item.text = "В экипировку"
@@ -563,10 +641,27 @@ func _inventory(hero: CharacterData) -> void:
 			use_item.text = "К огневому сверлу"
 		elif selected in [R.WILD_FOOD, InventoryData.BAKED_ROOTS]:
 			use_item.text = "Поесть"
-			var gain := RecoveryActionSystem.FOOD_SATIETY if selected == R.WILD_FOOD else RecoveryActionSystem.BAKED_SATIETY
-			inventory_text.text += "\nОдна порция даёт +%d к сытости." % gain
-			if selected == R.WILD_FOOD:
-				inventory_text.text += " Чтобы приготовить ягоды, нажми ПКМ по костру."
+	var kind_id := InventoryData.KIND_COUNT if selected < 0 else selected
+	inventory_text.text += "\n" + _usage(hero, kind_id)
+
+
+func _usage(hero: CharacterData, kind: int) -> String:
+	if not hero.has_used(kind):
+		return tr("bag.unknown")
+	match kind:
+		R.STONE:
+			return tr("bag.stone") + (" " + tr("bag.stone_hearth") if hero.get_knowledge(&"stone_hearth") > 0 else "")
+		R.WOOD, InventoryData.TIMBER:
+			var ticks := Survival.BRANCH_TICKS if kind == R.WOOD else Survival.TIMBER_TICKS
+			var minutes := roundi(ticks * SimulationCore.TICK_INTERVAL / 60.0)
+			return tr("bag.wood" if kind == R.WOOD else "bag.timber").format({"minutes": minutes})
+		R.WILD_FOOD, InventoryData.BAKED_ROOTS:
+			var gain := RecoveryActionSystem.FOOD_SATIETY if kind == R.WILD_FOOD else RecoveryActionSystem.BAKED_SATIETY
+			return tr("bag.food").format({"gain": int(gain)})
+		BUNDLE: return tr("bag.bundle").format({"count": Construction.BUNDLES_REQUIRED})
+		InventoryData.KIND_COUNT: return tr("bag.chopper")
+		DRILL: return tr("bag.drill")
+	return tr("bag.unknown")
 
 
 func _process(delta: float) -> void:
@@ -578,6 +673,7 @@ func _process(delta: float) -> void:
 
 func _refresh() -> void:
 	var hero := hud.player_manager.get_controlled_character(hud.player_id)
+	_update_portrait()
 	title.text = hero.get_full_name() if hero != null else "Нет героя"
 	if hero == null:
 		sidebar.hide()
@@ -603,6 +699,7 @@ func _refresh() -> void:
 	match page:
 		Page.HERO:
 			var lines := PackedStringArray([hero.get_full_name() + " · %d лет" % hero.age,
+				"Уровень · %d" % hero.total_level(), "Профессия · " + hero.profession_title(),
 				"Настроение · %d" % roundi(hero.mood), "Навык сбора · %d" % floori(hero.get_skill(CharacterData.GATHERING_SKILL)),
 				"Ремесло · %d" % floori(hero.get_skill(&"craft")),
 				"Рубка · %d" % floori(hero.get_skill(&"woodcutting")),
@@ -613,6 +710,7 @@ func _refresh() -> void:
 		Page.BAG:
 			_inventory(hero)
 		Page.GEAR:
+			_show_model()
 			hand.texture = _image("chopper") if items.system.equipped_id(hero.id) > 0 else null
 		Page.CRAFT:
 			hud.guide_context = _craft_hint(hero)

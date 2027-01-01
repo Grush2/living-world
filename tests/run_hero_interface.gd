@@ -25,10 +25,13 @@ func _mouse(point: Vector2, key: MouseButton) -> void:
 		root.push_input(event, true)
 
 func _f3() -> void:
+	_key(KEY_F3)
+
+func _key(code: Key) -> void:
 	for down in [true, false]:
 		var event := InputEventKey.new()
-		event.physical_keycode = KEY_F3
-		event.keycode = KEY_F3
+		event.physical_keycode = code
+		event.keycode = code
 		event.pressed = down
 		root.push_input(event, true)
 
@@ -90,6 +93,8 @@ func _run() -> void:
 	_click(ui.buttons[0])
 	await _capture("03_hero")
 	_check(not ui.collapsed and ui.page == 0, "Раскрытие и герой")
+	_check(("Уровень · %d" % hero.total_level()) in ui.hero_text.text and hero.profession_title() in ui.hero_text.text,
+		"В профиле уровень и профессия из симуляции")
 	_check("Навык сбора · 30\n" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
 	_click(ui.buttons[3])
 	await _capture("04_craft")
@@ -131,12 +136,28 @@ func _run() -> void:
 	ui._rotate(PI / 4)
 	await _capture("05_gear")
 	_check(ui.items.system.equipped_id(hero.id) > 0 and is_instance_valid(ui.preview), "Экипировка")
+	_key(KEY_F6)
+	ui._refresh()
+	_check(ui.gear_sprite.is_visible_in_tree() and not ui.display.visible and ui.face_sprite.visible
+		and not ui.portrait.visible, "F6 заменяет 3D на рисованную модель и портрет")
+	var seen := {}
+	for i in 8:
+		ui._rotate(PI / 4)
+		seen[ui.gear_heading] = true
+		await RenderingServer.frame_post_draw
+	_check(seen.size() == 8 and ui.gear_heading == 0, "Восемь ракурсов в экипировке")
+	await _capture("15_gear2d")
+	_key(KEY_F6)
+	ui._refresh()
+	_check(not ui.gear_sprite.visible and ui.display.is_visible_in_tree() and ui.portrait.visible, "Возврат к 3D в экипировке")
 	_click(ui.buttons[1])
 	for frame in 5:
 		await process_frame
 	_click(ui.grid.get_child(0))
 	await _capture("06_inventory")
 	_check(ui.grid.get_child_count() == 4, "Предметы")
+	_check("???" in ui.inventory_text.text, "До первого применения свойства веток неизвестны")
+	_check("???" in ui._usage(hero, ResourceData.ResourceType.WILD_FOOD), "Бонус ягод неизвестен до употребления")
 	_check("83" in ui.inventory_text.text and ui.grid.get_child(0).text == "83" and not "," in ui.inventory_text.text, "Точность количества в обеих надписях")
 	_check(PlayerController.quantity(5.0) == "5" and PlayerController.quantity(0.001) == "0", "Целые числа и малый остаток")
 	ui._recipe(true)
@@ -145,6 +166,9 @@ func _run() -> void:
 	_click(ui.items._chopper_branches)
 	_step(ActionQueueSystem.CHOPPER_BRANCH_TICKS + 1)
 	_check(hero.inventory.get_amount(InventoryData.PREPARED_BRANCHES) == 1, "Связка")
+	_check("1 мин" in ui._usage(hero, ResourceData.ResourceType.WOOD)
+		and "рубило" in ui._usage(hero, ResourceData.ResourceType.STONE)
+		and "ускоряет" in ui._usage(hero, InventoryData.KIND_COUNT), "Открыты свойства рубила, веток и камня")
 	_check(ui.items._result.text.is_empty(), "Нет устаревшего сообщения о связке")
 	_check(game.player_hud._guide_label.text.contains("Выполнено"), "После изготовления связки совет отмечен выполненным")
 	await _capture("13_completed")
@@ -301,12 +325,28 @@ func _run() -> void:
 	ui._filter(1)
 	ui._choose(InventoryData.TIMBER)
 	_check(ui.selected == InventoryData.TIMBER and ui.use_item.text == "К огневому сверлу", "Древесина в сырье")
+	_check("???" in ui.inventory_text.text, "Длительность горения древесины скрыта")
+	hero.record_use(InventoryData.TIMBER)
+	hero.record_use(InventoryData.BAKED_ROOTS)
+	ui._refresh()
+	_check("4 мин" in ui.inventory_text.text and "+55" in ui._usage(hero, InventoryData.BAKED_ROOTS),
+		"Показаны открытые бонусы древесины и печёных ягод")
 	await _capture("14_timber")
 	_check(not game.save_controls._status.get_global_rect().intersects(ui.card.get_global_rect()),
 		"Сообщение о загрузке не перекрывает свёрнутую карточку")
 	_click(ui.use_item)
 	await process_frame
 	_check(ui.tool_page.is_visible_in_tree() and ui.sidebar.visible, "Из запаса древесины к инструментам")
+	ui.open_page(ui.Page.BUILD)
+	game.survival_panel._refresh()
+	_check(not game.survival_panel.hearth.is_visible_in_tree(), "Очаг закрыт до открытия")
+	hero.learn(&"stone_hearth", 1.0)
+	game.survival_panel._refresh()
+	_check(game.survival_panel.hearth.is_visible_in_tree() and game.survival_panel.choose_fire.is_visible_in_tree()
+		and game.survival_panel.suggest_fire.is_visible_in_tree(), "Открыты очаг, выбор места и рекомендации")
+	game.survival_panel.choose_fire.pressed.emit()
+	_check(game.player_controller.placing_hut and not ui.sidebar.visible, "Переход к разметке костра")
+	game.player_controller.cancel_placement()
 	_click(ui.buttons[0])
 	_check(not game.survival_panel.visible and ui.sidebar.visible, "Панели не перекрывают друг друга")
 	_f3()

@@ -35,11 +35,13 @@ func _draw() -> void:
 		draw_site(self, cell)
 
 
-func draw_site(canvas: CanvasItem, cell: Vector2i) -> void:
+func draw_site(canvas: CanvasItem, cell: Vector2i, occupancy: float = 0.0) -> void:
 	var site: ConstructionSystem.Site = construction.sites[cell]
 	canvas.draw_set_transform(GatherSystem.cell_center(cell))
 	if site.is_complete():
 		canvas.draw_texture_rect(SHELTER, Rect2(-20, -27, 40, 40), false)
+		if occupancy > 0.0:
+			_draw_door(canvas, occupancy)
 	else:
 		canvas.draw_rect(Rect2(-16, -12, 32, 25), Color("#19140988"))
 		if site.labor == 0:
@@ -47,6 +49,21 @@ func draw_site(canvas: CanvasItem, cell: Vector2i) -> void:
 		else:
 			_draw_hut(canvas, float(site.labor) / ConstructionSystem.LABOR_TICKS)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_door(canvas: CanvasItem, fraction: float) -> void:
+	# Плетёная циновка опускается после входа, не при резервировании места.
+	var bottom := lerpf(-5, 9.1, fraction)
+	for i in 12:
+		var x := i - 5.5
+		var start := Vector2(x * .74, -5)
+		var end := Vector2(x * (.74 + .28 * fraction), bottom - .5 * sin(i * 5.0))
+		canvas.draw_line(start, end, Color("#583921"), 1.4)
+		canvas.draw_line(start, end, Color("#b17a42") if i % 3 else Color("#dcaa65"), .68)
+	for y in [-3.6, 1.4, 6.4]:
+		if y < bottom:
+			var width: float = 4.5 + (y + 4) * .14
+			_lashing(canvas, Vector2(-width, y), Vector2(width, y))
 
 
 func _draw_supplies(canvas: CanvasItem, bundles: int) -> void:

@@ -70,6 +70,7 @@ static func advance(character: CharacterData, action: CharacterAction, delta: fl
 		if portion <= 0.0 or not character.inventory.remove(resource, portion):
 			action.phase = CharacterAction.Phase.FAILED
 			return "Не удалось съесть ягоды: нет доступной порции"
+		character.record_use(resource)
 		var consumed: float = before - character.inventory.get_amount(resource)
 		character.needs.satisfy(CharacterNeeds.Need.SATIETY, consumed * (BAKED_SATIETY if baked else FOOD_SATIETY))
 	else:

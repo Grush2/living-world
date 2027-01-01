@@ -104,4 +104,10 @@ for name in ("step", "sole", "leaves", "knap", "timber", "bundle", "pour"):
                 strike += .6*tone(hz*ratio*(1+.11*np.exp(-80*t)))*np.exp(-ratio*31*t)/ratio
             add(a,at,level*strike*(1-np.exp(-620*t)))
             add(a,at,level*band(.39,85,1100)*(1-np.exp(-88*t))*np.exp(-22*t))
+    if name in ("step", "sole"):
+        # Muffle the transient and the low thump of a footfall in leaf litter.
+        f = np.fft.rfftfreq(len(a), 1/R)
+        response = (1 - .68*np.exp(-(f/245)**2))*np.exp(-(f/1600)**2)
+        a = np.fft.irfft(np.fft.rfft(a)*response, len(a))
+        a *= (1 - np.exp(-time(.74)*30))
     write(name,a,.76)

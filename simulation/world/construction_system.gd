@@ -22,6 +22,7 @@ class Site:
 
 
 var movement: MovementSystem
+var hearths: Dictionary[Vector2i, bool] = {}
 var fires: Dictionary[Vector2i, int] = {}
 var sites: Dictionary[Vector2i, Site] = {}
 var _unfinished_by_builder: Dictionary[int, Array] = {}
@@ -40,7 +41,7 @@ func is_buildable(cell: Vector2i) -> bool:
 func placement_error(cell: Vector2i) -> String:
 	if not is_buildable(cell):
 		return "Здесь нельзя поставить шалаш"
-	if sites.has(cell) or fires.has(cell):
+	if sites.has(cell) or fires.has(cell) or hearths.has(cell):
 		return "Место уже занято"
 	return ""
 
@@ -214,6 +215,7 @@ func contribute(actor: CharacterData, cell: Vector2i) -> String:
 		var remaining := BUNDLES_REQUIRED - site.bundles
 		var available := mini(remaining, floori(minf(float(remaining), actor.inventory.get_amount(InventoryData.PREPARED_BRANCHES))))
 		if available > 0 and actor.inventory.remove(InventoryData.PREPARED_BRANCHES, float(available)):
+			actor.record_use(InventoryData.PREPARED_BRANCHES)
 			site.bundles += available
 			site_changed.emit(cell)
 		if site.bundles < BUNDLES_REQUIRED:

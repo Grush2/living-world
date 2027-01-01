@@ -464,6 +464,9 @@ func _attach_game_view(tutorial_flags: int = 0) -> void:
 
 	world_renderer.update_fires(command_processor.survival.fires)
 	character_renderer.set_player_character(local_player.controlled_character_id)
+	var notices := preload("res://presentation/world/skill_notices.gd").new()
+	character_renderer.add_child(notices)
+	notices.setup(character_renderer, character_registry, local_player, survival_audio)
 	_create_player_interface()
 	_create_needs_inspector()
 	character_inspector.set_behavior_system(npc_behavior_system)

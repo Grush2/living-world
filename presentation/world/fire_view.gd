@@ -8,6 +8,7 @@ const FLAMES := [
 	preload("res://assets/characters/survival/flame_a.png"),
 	preload("res://assets/characters/survival/flame_b.png")
 ]
+var sorted := false
 var smoke_drift := 0.22
 var phase := 0.0
 var strength := 0.0
@@ -42,7 +43,24 @@ func update_fuel(ticks_left: int) -> void:
 
 
 func _draw() -> void:
-	draw_texture_rect(COALS, Rect2(-13,-8,26,17), false)
+	if not sorted:
+		draw_body(self, true)
+
+
+static func draw_hearth(canvas: CanvasItem, permanent: bool) -> void:
+	if permanent:
+		canvas.draw_texture_rect(COALS, Rect2(-13,-8,26,17), false)
+	else:
+		# Только поленья и угли, без кольца камней.
+		var size := COALS.get_size()
+		canvas.draw_texture_rect_region(COALS, Rect2(-7,-3,14,7),
+			Rect2(size * Vector2(.27,.34), size * Vector2(.46,.36)))
+
+
+func draw_body(canvas: CanvasItem, permanent: bool) -> void:
+	draw_hearth(canvas, permanent)
+	if strength <= 0.0:
+		return
 	var sway := sin(phase * 2.4) * 1.3
 	for i in 10:
 		var t := fposmod(phase * 0.35 + i * 0.1, 1.0)
@@ -51,13 +69,13 @@ func _draw() -> void:
 		var radius := 1.4 + t * 5.0
 		var opacity := sin(t * PI) * (0.08 + 0.04 * strength)
 		for layer in 3:
-			draw_circle(center, radius * (1.0 - 0.24 * layer), Color(0.54, 0.51, 0.47, opacity * 0.45), true, -1.0, true)
+			canvas.draw_circle(center, radius * (1.0 - 0.24 * layer), Color(0.54, 0.51, 0.47, opacity * 0.45), true, -1.0, true)
 	var shift := 0.5 + 0.5 * sin(phase * 6.0)
 	for i in 2:
 		var size := Vector2(18.0, 24.0 + 2.0 * sin(phase * 8.0 + i * PI)) * strength
 		var alpha := shift if i == 1 else 1.0 - shift
-		draw_texture_rect(FLAMES[i], Rect2(Vector2(sway - size.x * 0.5, 1.0 - size.y), size), false, Color(1,1,1,sqrt(alpha)))
+		canvas.draw_texture_rect(FLAMES[i], Rect2(Vector2(sway - size.x * 0.5, 1.0 - size.y), size), false, Color(1,1,1,sqrt(alpha)))
 	for i in 4:
 		var t := fposmod(phase * 0.9 + i * 0.25, 1.0)
 		var p := Vector2(sin(i * 5.1 + phase * 3.3) * 4 + smoke_drift * t * 10, -(7 + t * 22) * strength)
-		draw_circle(p, 0.43, Color(1, 0.76, 0.21, (1.0 - t) * strength))
+		canvas.draw_circle(p, 0.43, Color(1, 0.76, 0.21, (1.0 - t) * strength))

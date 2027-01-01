@@ -69,8 +69,9 @@ const HAND := [Vector2(103,112), Vector2(115,145), Vector2(112,177), Vector2(108
 const SKIN := [Color.TRANSPARENT, Color("#cf865b"), Color("#ffcea1")]
 const HAIR := [Color.TRANSPARENT, Color("#372733"), Color("#e69b53")]
 var _facing: Dictionary[int, int] = {}
+const SOURCE_WALK := [0, 4, 1, 2, 5, 3]
 const SEQUENCES := {
-	&"idle": [0], &"walk": [0, 4, 1, 2, 5, 3], &"gather": [6, 7, 8, 7],
+	&"idle": [0], &"walk": [0, 1, 2, 3], &"gather": [6, 7, 8, 7],
 	&"craft": [9, 10, 11, 10], &"eat": [3, 4, 5, 4], &"drink": [14, 15], &"rest": [16, 17],
 	&"construction": [0,1,2,3,4,1], &"cut": [9,10,11,10],
 }
@@ -80,13 +81,43 @@ const WORKPIECES := {
 	&"cook": ResourceData.ResourceType.WILD_FOOD, &"fire": ResourceData.ResourceType.WOOD,
 }
 const TOOL := preload("res://assets/ui/hero/chopper.svg")
-const DOOR_TIME := 0.6
+const DOOR_TIME := 0.95
+const KNEEL := [0, 1, 2, 2]
+const SWING := [4, 4, 3, 0, 1, 0, 3]
+const WALK_HAND := [Vector2(45,99), Vector2(59,104), Vector2(110,98), Vector2(64,104)]
 var _door: Dictionary[int, float] = {}
-var _idle_time := 0.0
+var _wind_time := 0.0
+var _world_layer: WorldRenderer
+
+static func variant_for(actor: CharacterData) -> int:
+	return 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (hash(str(actor.id)) & 1)
+
+
+static func draw_idle(canvas: CanvasItem, actor: CharacterData, rect: Rect2, direction: int, equipped := false, opacity := 1.0) -> void:
+	var turn := posmod(direction, 8)
+	var column := mini(turn, 8 - turn)
+	var src := Rect2(160 * column, 192 * variant_for(actor), 160, 192)
+	if turn > 4:
+		rect.size.x = -absf(rect.size.x)
+	draw_layers(canvas, 10, src, rect, hash(str(actor.id)), opacity)
+	if equipped:
+		var hand: Vector2 = [Vector2(48,102), Vector2(55,102), Vector2(78,102), Vector2(103,102), Vector2(111,102)][column]
+		draw_tool(canvas, rect, hand, opacity)
+
+
+static func draw_tool(canvas: CanvasItem, rect: Rect2, hand: Vector2, opacity: float) -> void:
+	var side := rect.size.y * .145
+	var flip := signf(rect.size.x)
+	var center := rect.position + Vector2(hand.x if flip > 0 else 160 - hand.x, hand.y) * rect.size.y / 192.0
+	canvas.draw_texture_rect(TOOL, Rect2(center - Vector2(side * (.31 if flip > 0 else .69),side * .68),
+		Vector2(side * flip, side)), false, Color(1,1,1,opacity))
 
 
 func set_construction_view(view: ConstructionView) -> void:
 	_construction_view = view
+	_world_layer = get_parent() as WorldRenderer
+	if _world_layer != null:
+		_world_layer.fire_depth_layer = self
 	view.depth_layer = self
 	view.queue_redraw()
 	queue_redraw()
@@ -100,9 +131,6 @@ func _update_illustrations(seconds: float) -> void:
 		queue_redraw()
 	if _sprite_opacity <= 0.0:
 		return
-	var before := floori(_idle_time * 10.0)
-	_idle_time += seconds
-	var next_idle := floori(_idle_time * 10.0) != before
 	for actor in _visible_actors:
 		var id := actor.id
 		var step := visual_segment(id)
@@ -111,10 +139,7 @@ func _update_illustrations(seconds: float) -> void:
 			_work[id] = work
 			_elapsed[id] = 0.0
 			queue_redraw()
-		if work == &"idle":
-			if next_idle:
-				queue_redraw()
-		elif seconds > 0.0:
+		if work != &"idle" and seconds > 0.0:
 			_elapsed[id] += seconds
 			queue_redraw()
 
@@ -132,45 +157,63 @@ func _draw_illustration(actor: CharacterData) -> void:
 		var entering := _inside_huts.has(id)
 		var progress := 1.0 - _door[id] / DOOR_TIME
 		var outside := (1.0 - progress) if entering else progress
-		direction = 4 if entering else 0
-		foot.y += 12.0 * outside
-		height *= lerpf(0.52, 1.0, outside)
-		opacity *= smoothstep(0.0, 0.65, outside)
-		work = &"walk"
-		phase = progress * 5.0
+		foot.y += 19.0 * outside
+		opacity *= smoothstep(0.0, 0.22, outside)
+		work = &"kneel"
+		phase = (1.0 - outside) * 3.99
+		mirrored = entering
 	elif work == &"walk":
 		var distance: float = _strides.get(id, 0.0) - visual_segment(id).length() * (1.0 - _visual_fraction)
 		phase = distance * SEQUENCES[&"walk"].size() / (height * 0.82)
-	elif work == &"idle":
-		height *= 1.0 + 0.008 * sin(_idle_time * 2.4 + id * 1.75)
+	var equipped := action_queue != null and action_queue.item_system != null and action_queue.item_system.equipped_id(id) > 0
 	var crafting := WORKPIECES.has(work)
-	var sequence: Array = [3,4] if crafting else SEQUENCES[work]
+	var sequence: Array = [3,4] if crafting else SEQUENCES.get(work, [0])
+	if work == &"kneel":
+		sequence = KNEEL
+	elif work == &"rest" and action_queue != null:
+		var job := action_queue._pending.get(id) as ActionQueueSystem.PendingQueue
+		if job != null and job.seated_by.x >= 0:
+			mirrored = job.seated_by.x < actor.get_cell().x
+	elif work == &"cut":
+		sequence = SWING
+		phase *= 3.0
+		var job := action_queue._pending.get(id) as ActionQueueSystem.PendingQueue
+		if job != null and job.survival_cell.x >= 0:
+			mirrored = job.survival_cell.x < actor.get_cell().x
 	var frame: int = sequence[posmod(floori(phase), sequence.size())]
 	var appearance := hash(str(id))
-	var variant := 2 * int(actor.sex == CharacterData.Sex.FEMALE) + (appearance & 1)
+	var variant := variant_for(actor)
 	var sheet := variant
 	var source := Rect2((frame % 6) * 160, floori(frame / 6.0) * 192, 160, 192)
 	if work == &"walk":
-		sheet = 4 + variant if frame < 4 else 12 + frame - 4
-		source.position = Vector2(direction * 160, (frame if frame < 4 else variant) * 192)
+		# Additional stride sheets 12/13 were generated as running poses.
+		# Keep both contact and passing poses on one character's walking sheet.
+		sheet = 4 + variant
+		source.position = Vector2(direction * 160, frame * 192)
 		if direction in [0, 4]:
-			mirrored = frame in [2,3,5]
-	elif work == &"idle":
-		sheet = 10
-		source.position = Vector2(direction * 160, variant * 192)
+			mirrored = frame >= 2
 	elif work == &"construction":
 		sheet = 11
 		source.position = Vector2(frame * 160, variant * 192)
-	elif work == &"eat" or work == &"gather" or crafting:
+	elif work in [&"eat", &"gather", &"kneel", &"cut"] or crafting:
 		sheet = 8 + (variant & 1)
 		frame = frame % 6
 		source.position = Vector2(frame * 160, 192 * int(actor.sex == CharacterData.Sex.FEMALE))
 	var size := source.size * height / 180.0
 	var rect := Rect2(foot - Vector2(size.x * 0.5, height * 186.0 / 180.0), size)
+	if work == &"idle":
+		draw_idle(self, actor, rect, 8 - direction if mirrored else direction, equipped, opacity)
+		return
 	if mirrored:
 		rect.size.x *= -1.0
 	draw_layers(self, sheet, source, rect, appearance, opacity)
-	if work == &"eat" or (work == &"gather" and frame == 2):
+	if work == &"walk" and equipped:
+		var anchor: Vector2 = [Vector2(51,99), Vector2(51,102), Vector2(77,102), Vector2(105,101), Vector2(111,99)][direction]
+		anchor = anchor.lerp(WALK_HAND[frame], sin(direction * PI * .25))
+		draw_tool(self, rect, anchor, opacity)
+	elif work == &"cut":
+		draw_tool(self, rect, HAND[frame], opacity)
+	elif work == &"eat" or (work == &"gather" and frame == 2):
 		draw_prop(self, rect, frame, action_queue.current_resource(id), opacity)
 	elif crafting:
 		draw_prop(self, rect, frame, WORKPIECES[work], opacity, 0.17)
@@ -269,6 +312,14 @@ func visual_position(character: CharacterData) -> Vector2:
 
 
 func update_early_actors(movement: MovementSystem, simulation_speed: float, delta: float) -> void:
+	if nature != null and simulation_speed > 0.0:
+		_wind_time += delta
+		if get_screen_scale() >= .85:
+			if floori(_wind_time * 15) != floori(nature.wind_time * 15):
+				nature.wind_time = _wind_time
+				queue_redraw()
+		else:
+			nature.wind_time = 0.0
 	if illustrated and action_queue != null:
 		_update_illustrations(simulation_speed * delta)
 	if not is_instance_valid(early_preview):
@@ -415,7 +466,10 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 	var trees: Array[Vector2] = nature.visible_trees(view, get_screen_scale())
 	var sites: Array[Vector2i] = []
 	if is_instance_valid(_construction_view):
-		sites = _construction_view.visible_sites(view.grow(52))
+		var margin := view.grow(52)
+		for cell: Vector2i in _construction_view.construction.sites:
+			if margin.has_point(GatherSystem.cell_center(cell)):
+				sites.append(cell)
 		if not sites.is_empty():
 			# Jitter can move a bush in the same grid square in front of the doorway.
 			# Keep the world stock intact; removing the shelter reveals it again.
@@ -426,25 +480,36 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 					trees[kept] = position_on_map
 					kept += 1
 			trees.resize(kept)
+		if is_instance_valid(_world_layer):
+			var hearths := _construction_view.construction.hearths
+			for cell: Vector2i in _world_layer._campfires:
+				if margin.has_point(GatherSystem.cell_center(cell)):
+					sites.append(cell)
+			for cell: Vector2i in hearths:
+				if not _world_layer._campfires.has(cell) and margin.has_point(GatherSystem.cell_center(cell)):
+					sites.append(cell)
+		sites.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return _site_depth(a) < _site_depth(b))
 	visible_tree_count = trees.size()
 	var shadows_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	nature.draw_shadows(self, trees)
 	_draw_foot_shadows(characters)
 	var sprites_start: int = Time.get_ticks_usec() if nature.profile_enabled else 0
 	characters.sort_custom(func(a: CharacterData, b: CharacterData) -> bool:
-		return a.id < b.id if visual_position(a).y == visual_position(b).y else visual_position(a).y < visual_position(b).y)
+		return a.id < b.id if _actor_depth(a) == _actor_depth(b) else _actor_depth(a) < _actor_depth(b))
 	var tree_index := 0
 	var site_index := 0
-	# Three sorted streams, with buildings after plants and before actors at equal depth.
+	# Основание шалаша закрывает человека на его клетке. Костёр на
+	# общей клетке уходит за ноги, пока персонаж не сдвинется севернее.
 	for i in characters.size() + 1:
-		var limit := visual_position(characters[i]).y if i < characters.size() else INF
-		while site_index < sites.size() and GatherSystem.cell_center(sites[site_index]).y <= limit:
+		var limit := _actor_depth(characters[i]) if i < characters.size() else INF
+		while site_index < sites.size() and _site_depth(sites[site_index]) <= limit:
 			var site := sites[site_index]
-			var depth := GatherSystem.cell_center(site).y
+			var depth := _site_depth(site)
 			while tree_index < trees.size() and trees[tree_index].y <= depth:
 				nature.draw_tree(self, trees[tree_index])
 				tree_index += 1
-			_construction_view.draw_site(self, site)
+			_draw_site_or_fire(site)
 			site_index += 1
 		while tree_index < trees.size() and trees[tree_index].y <= limit:
 			nature.draw_tree(self, trees[tree_index])
@@ -455,6 +520,40 @@ func _draw_depth_sorted(characters: Array[CharacterData], radius: float, outline
 		nature.profile["select_total_ms"] = (shadows_start - selection_start) / 1000.0
 		nature.profile["shadow_submit_ms"] = (sprites_start - shadows_start) / 1000.0
 		nature.profile["sprite_submit_ms"] = (Time.get_ticks_usec() - sprites_start) / 1000.0
+
+
+func _actor_depth(actor: CharacterData) -> float:
+	var depth := visual_position(actor).y
+	if illustrated and _door.has(actor.id):
+		var outside := _door[actor.id] / DOOR_TIME
+		if not _inside_huts.has(actor.id):
+			outside = 1.0 - outside
+		return depth + outside * 19.0
+	return depth
+
+
+func _site_depth(cell: Vector2i) -> float:
+	var ground := GatherSystem.cell_center(cell).y
+	var site := _construction_view.construction.sites.get(cell) as ConstructionView.ConstructionSystem.Site
+	return ground + 12.0 if site != null and site.is_complete() else ground
+
+
+func _draw_site_or_fire(cell: Vector2i) -> void:
+	var buildings := _construction_view.construction
+	if buildings.sites.has(cell):
+		var id := buildings.rest_user(cell)
+		var occupancy := 0.0
+		if _inside_huts.has(id):
+			occupancy = 1.0 - smoothstep(0.0, DOOR_TIME * .4, _door.get(id, 0.0))
+		_construction_view.draw_site(self, cell, occupancy)
+		return
+	var fire: WorldRenderer.FireView = _world_layer._campfires.get(cell)
+	draw_set_transform(GatherSystem.cell_center(cell))
+	if is_instance_valid(fire):
+		fire.draw_body(self, buildings.hearths.has(cell))
+	else:
+		WorldRenderer.FireView.draw_hearth(self, true)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_character(character: CharacterData, radius: float, outline_width: float) -> void:

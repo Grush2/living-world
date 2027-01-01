@@ -15,6 +15,7 @@ var failed: int = 0
 
 
 func run() -> bool:
+	_test_camp_progression()
 	_test_scheduled_work()
 	_test_targeted_tree()
 	_test_food_and_water()
@@ -33,6 +34,62 @@ const Order = preload("res://simulation/commands/survival_command.gd")
 const Prepare = preload("res://simulation/commands/prepare_branches_command.gd")
 const Item = preload("res://simulation/characters/item_system.gd")
 const Construction = preload("res://simulation/world/construction_system.gd")
+
+
+func _test_camp_progression() -> void:
+	var save := SaveGameTest.new()
+	var game := save._fixture()
+	var hero := game.players.get_controlled_character(game.local_player.id)
+	hero.skills.clear()
+	var raised: Array[int] = []
+	hero.skill_raised.connect(func(_actor: CharacterData, _key: StringName, level: int) -> void: raised.append(level))
+	hero.improve_skill(&"craft", 2.8)
+	hero.improve_skill(&"gathering", 2.9)
+	_check(hero.total_level() == 4 and raised == [2,2] and hero.profession_title().contains("Собиратель") and hero.profession_title().contains("Ремесленник"), "Уровень из полных навыков, совмещение и оповещения")
+	var hut := Vector2i(8,8)
+	var fire := hut + Vector2i.RIGHT
+	game.world.biome.fill(WorldData.Biome.GRASSLAND)
+	var queue := game.commands.action_queue
+	var system := game.commands.survival
+	hero.position = GatherSystem.cell_center(hut)
+	hero.fire_drill_uses = 6
+	hero.learn(&"fire_drill", 100)
+	hero.inventory.add(WOOD, 16)
+	hero.inventory.add(ResourceData.ResourceType.STONE, 4)
+	_check(not system.reason(hero, Order.HEARTH, fire).is_empty() and not hero.has_used(WOOD), "До открытия нет очага и знания применения веток")
+	for attempt in 5:
+		if hero.get_knowledge(&"stone_hearth") > 0:
+			break
+		_check(system.finish(hero, Order.LIGHT, fire).is_empty(), "Походный огонь расходует только ветки и сверло")
+		system.fires[fire] = 1
+		system.burn_tick()
+	_check(system.hearths.is_empty() and hero.has_used(WOOD) and hero.has_used(InventoryData.KIND_COUNT + 1), "Походный костёр исчезает, опыт остаётся")
+	hero.fire_drill_uses = 6
+	_check(system.finish(hero, Order.HEARTH, fire).is_empty(), "Строительство очага")
+	system.fires[fire] = 1
+	system.burn_tick()
+	var replay := save._roundtrip(game)
+	_check(replay != null and replay.commands.survival.hearths.has(fire), "Потухший очаг переживает загрузку")
+	if replay == null:
+		return
+	hero = replay.registry.get_character(hero.id)
+	queue = replay.commands.action_queue
+	system = replay.commands.survival
+	_check(system.finish(hero, Order.LIGHT, fire).is_empty() and hero.inventory.get_amount(ResourceData.ResourceType.STONE) == 0, "Повторный розжиг без камней")
+	replay.commands.execute(Build.new(replay.local_player.id, hero.id, Build.Action.PLACE, hut))
+	queue.construction.sites[hut].labor = Construction.LABOR_TICKS
+	queue.construction.sites[hut].bundles = Construction.BUNDLES_REQUIRED
+	hero.needs.set_value(ENERGY, 98)
+	_enable(replay, hero, Policy.NIGHT_REST)
+	replay.commands.execute(Policy.new(replay.local_player.id, hero.id, Policy.SLEEP_HOUR, true, 7))
+	replay.commands.execute(Policy.new(replay.local_player.id, hero.id, Policy.WAKE_HOUR, true, 9))
+	_step(replay, 240)
+	_check(queue.current_visual(hero.id) == &"rest" and not queue.is_inside_hut(hero.id) and hero.get_cell() != hut, "При полной бодрости выйти и сесть у огня")
+	var seated := save._roundtrip(replay)
+	_check(seated != null and seated.commands.action_queue.current_visual(hero.id) == &"rest", "Сохранение отдыха у огня")
+	hero.needs.set_value(ENERGY,90)
+	_step(replay, 1)
+	_check(queue.current_visual(hero.id) != &"rest", "При 90% освободить место у огня")
 
 
 func _test_targeted_tree() -> void:

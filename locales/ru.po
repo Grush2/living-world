@@ -242,3 +242,42 @@ msgstr "Делать рубило на замену"
 
 msgid "policy.drill"
 msgstr "Делать новое огневое сверло"
+
+msgid "bag.unknown"
+msgstr "Применение · ???"
+
+msgid "bag.stone"
+msgstr "Из камня можно сделать рубило."
+
+msgid "bag.stone_hearth"
+msgstr "Камни пригодятся для очага."
+
+msgid "bag.wood"
+msgstr "Из веток вяжут связки. Ветка служит растопкой и продлевает горение на {minutes} мин при ×1."
+
+msgid "bag.timber"
+msgstr "Сухой сук нужен для огневого сверла. В костре горит дольше ветки и добавляет {minutes} мин при ×1."
+
+msgid "bag.food"
+msgstr "Одна порция даёт +{gain} к сытости."
+
+msgid "bag.bundle"
+msgstr "Строительный материал. Для шалаша нужны связки · {count}."
+
+msgid "bag.chopper"
+msgstr "Рубило ускоряет подготовку связок и позволяет срубать сухие сучья."
+
+msgid "bag.drill"
+msgstr "Вращай палочку в дощечке, чтобы получить тлеющий уголёк для розжига."
+
+msgid "build.hearth"
+msgstr "Каменный очаг"
+
+msgid "build.hearth_info"
+msgstr "Нужны 4 камня, 2 ветки и огневое сверло. После выгорания останется кострище. Для повторного розжига хватит сверла и 2 веток."
+
+msgid "build.fire_info"
+msgstr "На один раз. Для розжига нужны огневое сверло и 2 ветки."
+
+msgid "build.quick_fire"
+msgstr "Развести рядом"

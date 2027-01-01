@@ -44,8 +44,8 @@ const DAY_SECONDS: float = WorldClock.TICKS_PER_DAY * SimulationCore.TICK_INTERV
 const HUNGER_RATE: float = 70.0 / DAY_SECONDS
 const THIRST_RATE: float = 120.0 / DAY_SECONDS
 
-const FATIGUE_IDLE_RATE: float = 0.04
-const FATIGUE_MOVING_RATE: float = 0.06
+const FATIGUE_IDLE_RATE: float = 0.07
+const FATIGUE_MOVING_RATE: float = 0.085
 
 var values: PackedFloat32Array = PackedFloat32Array()
 

@@ -2,6 +2,7 @@ class_name SnapshotRuntime
 extends SnapshotReader
 
 const MAX_COMMANDS: int = 100000
+const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
 const SurvivalOrder = preload("res://simulation/commands/survival_command.gd")
 const ItemCommand = preload("res://simulation/commands/item_command.gd")
 const CraftCommand = preload("res://simulation/commands/craft_command.gd")
@@ -82,6 +83,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		queues.back()["survival_kind"] = pending.survival_kind
 		queues.back()["survival_cell"] = null if pending.survival_cell == ConstructionSystem.NO_SITE else cell_pair(pending.survival_cell)
 		queues.back()["routine"] = pending.routine
+		queues.back()["seat_fire"] = null if pending.seated_by == ConstructionSystem.NO_SITE else cell_pair(pending.seated_by)
 		queues.back()["branch_ticks_left"] = pending.branch_ticks_left
 		queues.back()["branch_tool"] = str(pending.branch_tool_id)
 		queues.back()["build_cell"] = null if pending.build_cell == ConstructionSystem.NO_SITE else cell_pair(pending.build_cell)
@@ -315,11 +317,11 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 			elif pending.craft_ticks_left > 0:
 				pending.craft_is_probe = true
 			if _version >= 22:
-				pending.survival_kind = small_int(raw.get("survival_kind"), "queue.survival_kind", -1, SurvivalOrder.EAT_RAW if _version >= 23 else SurvivalOrder.EAT)
+				pending.survival_kind = small_int(raw.get("survival_kind"), "queue.survival_kind", -1, SurvivalOrder.HEARTH if _version >= 24 else (SurvivalOrder.EAT_RAW if _version >= 23 else SurvivalOrder.EAT))
 			if _version >= 23 and raw.get("survival_cell") != null:
 				pending.survival_cell = cell(raw.get("survival_cell"), "queue.survival_cell", game.world)
 				var target := Vector2i((expected / MovementSystem.TILE_SIZE).floor())
-				if pending.survival_kind not in [SurvivalOrder.CUT, SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG, SurvivalOrder.COOK] or target.distance_squared_to(pending.survival_cell) > 2:
+				if pending.survival_kind not in [SurvivalOrder.CUT, SurvivalOrder.HEARTH, SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG, SurvivalOrder.COOK] or target.distance_squared_to(pending.survival_cell) > 2:
 					reject("queue.survival_cell")
 			if pending.survival_kind >= 0:
 				if pending.craft_ticks_left <= 0 or pending.craft_is_probe:
@@ -362,7 +364,14 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 				or not game.movement.is_moving(id) and pending.character.position.distance_to(hut_center) > GatherSystem.ARRIVAL_DISTANCE
 				or not queue.construction.reserve_rest(id, pending.hut_rest_cell)):
 				reject("queue.hut_rest: несовместимое действие или место отдыха")
-		if pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.hut_rest_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
+		if _version >= 24 and raw.get("seat_fire") != null:
+			pending.seated_by = cell(raw.get("seat_fire"), "queue.seat_fire", game.world)
+			if (pending.gather_action != null or pending.recovery_action != null or pending.transfer != null
+				or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE
+				or pending.hut_rest_cell != ConstructionSystem.NO_SITE or not game.commands.survival.fires.has(pending.seated_by)
+				or (Vector2i(expected / MovementSystem.TILE_SIZE) - pending.seated_by) not in SurvivalSystem.OFFSETS):
+				reject("queue.seat_fire")
+		if pending.seated_by == ConstructionSystem.NO_SITE and pending.gather_action == null and pending.recovery_action == null and pending.transfer == null and pending.craft_ticks_left == 0 and pending.branch_ticks_left == 0 and pending.build_cell == ConstructionSystem.NO_SITE and pending.hut_rest_cell == ConstructionSystem.NO_SITE and pending.actions.is_empty():
 			reject("queue: пустая очередь без текущего действия")
 		if _version >= 23:
 			pending.routine = small_int(raw.get("routine"), "queue.routine", PersonalPolicyCommand.DRILL, 0)
@@ -374,7 +383,7 @@ func _restore_queues(game: SavedSimulation, value: Variant) -> void:
 					PersonalPolicyCommand.TIMBER: matches = pending.survival_kind == SurvivalOrder.CUT
 					PersonalPolicyCommand.CHOPPER: matches = pending.craft_ticks_left > 0 and pending.survival_kind == -1
 					PersonalPolicyCommand.DRILL: matches = pending.survival_kind == SurvivalOrder.DRILL
-					PersonalPolicyCommand.NIGHT_REST: matches = pending.hut_rest_cell != ConstructionSystem.NO_SITE
+					PersonalPolicyCommand.NIGHT_REST: matches = pending.hut_rest_cell != ConstructionSystem.NO_SITE or pending.seated_by != ConstructionSystem.NO_SITE
 					PersonalPolicyCommand.NIGHT_FIRE: matches = pending.survival_kind in [SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG]
 				if not matches or owner == null or owner.routines.get(pending.routine, 0) <= 0:
 					reject("queue.routine")
@@ -596,7 +605,7 @@ func _restore_commands(game: SavedSimulation, data: Dictionary) -> void:
 				var target := ConstructionSystem.NO_SITE
 				if _version >= 23 and raw.get("cell") != null:
 					target = cell(raw.get("cell"), "command.cell", game.world)
-				command = SurvivalOrder.new(player, actor, small_int(raw.get("kind"), "command.survival_kind", 0, SurvivalOrder.EAT_RAW if _version >= 23 else SurvivalOrder.EAT), target)
+				command = SurvivalOrder.new(player, actor, small_int(raw.get("kind"), "command.survival_kind", 0, SurvivalOrder.HEARTH if _version >= 24 else (SurvivalOrder.EAT_RAW if _version >= 23 else SurvivalOrder.EAT)), target)
 			"craft_chopper":
 				if _version < 7 or append:
 					reject("command.type")

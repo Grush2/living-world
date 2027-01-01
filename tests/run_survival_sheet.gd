@@ -39,10 +39,10 @@ func _run() -> void:
 		fire.update_fuel(1)
 	var reduced := fire.strength
 	fire.free()
-	if reduced >= full or full < 0.99 or CharacterRenderer.SEQUENCES[&"walk"].size() != 6:
+	if reduced >= full or full < 0.99 or CharacterRenderer.SOURCE_WALK.size() != 6 or CharacterRenderer.SEQUENCES[&"walk"] != [0,1,2,3]:
 		quit(1)
 		return
-	print("8 headings, 14 atlas pairs, six walk phases and fire strength OK")
+	print("8 headings, 14 atlas pairs, six source phases, four coherent walk phases and fire strength OK")
 	if DisplayServer.get_name() == "headless":
 		canvas.free()
 		quit(0)
@@ -81,13 +81,12 @@ func _board() -> void:
 				dest.size.x *= -1
 			var source := Rect2(160*CharacterRenderer.facing_column(step),(row*2 + (col % 2))*192,160,192)
 			CharacterRenderer.draw_layers(canvas,10,source,dest,0,1.0)
-	_label("Шаг · шесть фаз",40,407,20,900)
+	_label("Шаг · четыре фазы одной модели",40,407,20,900)
 	_label("Работа у шалаша",940,407,20,300)
-	for col in 6:
+	for col in CharacterRenderer.SEQUENCES[&"walk"].size():
 		var frame: int = CharacterRenderer.SEQUENCES[&"walk"][col]
-		var sheet := 6 if frame < 4 else 12 + frame - 4
-		var src := Rect2(320,192*(frame if frame < 4 else 2),160,192)
-		CharacterRenderer.draw_layers(canvas,sheet,src,Rect2(53+150*col,414,124,149),0,1.0)
+		var src := Rect2(320,192*frame,160,192)
+		CharacterRenderer.draw_layers(canvas,6,src,Rect2(63+210*col,414,124,149),0,1.0)
 	for i in 2:
 		CharacterRenderer.draw_layers(canvas,11,Rect2((i+1)*160,192,160,192),Rect2(953+150*i,414,124,149),0,1.0)
 	_label("Предметы отдельным слоем",40,595,20,750)

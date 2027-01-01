@@ -5,6 +5,7 @@ extends Node2D
 const TILE_SIZE: int = 32
 
 const FireView := preload("res://presentation/world/fire_view.gd")
+var fire_depth_layer: CanvasItem
 var _campfires: Dictionary[Vector2i, FireView] = {}
 var world: WorldData
 var _map_texture: ImageTexture
@@ -87,6 +88,8 @@ const BIOME_COLORS: Dictionary = {
 func update_fires(fires: Dictionary[Vector2i, int]) -> void:
 	if fires.is_empty() and _campfires.is_empty():
 		return
+	if is_instance_valid(fire_depth_layer):
+		fire_depth_layer.queue_redraw()
 	for cell: Vector2i in _campfires.keys():
 		if not fires.has(cell):
 			_campfires[cell].hide()
@@ -98,6 +101,7 @@ func update_fires(fires: Dictionary[Vector2i, int]) -> void:
 			view.position = (Vector2(cell) + Vector2(0.5, 0.5)) * TILE_SIZE
 			_campfires[cell] = view
 			add_child(view)
+		_campfires[cell].sorted = is_instance_valid(fire_depth_layer)
 		_campfires[cell].set_ambient(modulate)
 		_campfires[cell].update_fuel(fires[cell])
 

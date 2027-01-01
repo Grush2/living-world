@@ -46,6 +46,7 @@ class PendingQueue:
 	var craft_is_probe: bool = false
 	var survival_kind: int = -1
 	var survival_cell := SurvivalSystem.NONE
+	var seated_by := SurvivalSystem.NONE
 	var routine: int = 0
 	var branch_ticks_left: int = 0
 	var branch_tool_id: int = -1
@@ -362,9 +363,11 @@ func _advance_branch_work(id: int, pending: PendingQueue) -> void:
 	if completed:
 		if pending.branch_tool_id > 0:
 			var tool := item_system.get_item(pending.branch_tool_id)
+			pending.character.record_use(InventoryData.KIND_COUNT)
 			tool.condition = maxi(0, tool.condition - 4)
 			item_system.revision += 1
 		pending.character.practice(&"craft")
+		pending.character.record_use(ResourceData.ResourceType.WOOD)
 		_unlock(pending, &"bundles")
 	_advance_queue(id, pending)
 	if completed:
@@ -460,7 +463,7 @@ func _advance_craft(id: int, pending: PendingQueue) -> void:
 				SurvivalOrder.DRILL:
 					_unlock(pending, &"drill")
 					pending.character.practice(&"craft")
-				SurvivalOrder.COOK, SurvivalOrder.LIGHT:
+				SurvivalOrder.COOK, SurvivalOrder.LIGHT, SurvivalOrder.HEARTH:
 					pending.character.practice(&"craft")
 			survival_finished.emit(id, kind)
 		pending.survival_kind = -1
@@ -484,6 +487,7 @@ func _advance_craft(id: int, pending: PendingQueue) -> void:
 		if pending.craft_is_probe:
 			pending.character.knows_stone_chopper = true
 		pending.character.practice(&"craft")
+		pending.character.record_use(ResourceData.ResourceType.STONE)
 		_unlock(pending, &"chopper")
 	_advance_queue(id, pending)
 	if error.is_empty():
@@ -732,6 +736,34 @@ func advance_npc_recovery(character_id: int, delta: float) -> bool:
 	return _advance_recovery(character_id, pending, delta)
 
 
+func _leave_for_fire(pending: PendingQueue) -> bool:
+	var actor := pending.character
+	if pending.hut_rest_cell == ConstructionSystem.NO_SITE or survival == null or not pending.actions.is_empty():
+		return false
+	if actor.needs.get_value(CharacterNeeds.Need.ENERGY) < 100.0:
+		return false
+	var fire := survival.nearby(actor, false)
+	if fire == SurvivalSystem.NONE:
+		return false
+	for offset: Vector2i in [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP,
+			Vector2i(1,1), Vector2i(-1,1), Vector2i(1,-1), Vector2i(-1,-1)]:
+		var seat := fire + offset
+		if construction.sites.has(seat) or survival.fires.has(seat) or survival.hearths.has(seat):
+			continue
+		var point := GatherSystem.cell_center(seat)
+		if not movement_system.is_position_walkable(point) or not movement_system.set_target(actor.id, point):
+			continue
+		construction.release_rest(actor.id, pending.hut_rest_cell)
+		pending.hut_rest_cell = ConstructionSystem.NO_SITE
+		pending.recovery_action = null
+		pending.seated_by = fire
+		pending.expected_target = point
+		queue_changed.emit(actor.id)
+		rest_completed.emit(actor.id)
+		return true
+	return false
+
+
 func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -> bool:
 	var action: CharacterAction = pending.recovery_action
 	var error: String
@@ -745,7 +777,12 @@ func _advance_recovery(character_id: int, pending: PendingQueue, delta: float) -
 			and (pending.routine != 0 or (night_rest and policy_players != null and policy_players.get_character_owner(character_id) == -1))
 			and not pending.character.needs.is_critical(CharacterNeeds.Need.SATIETY)
 			and not pending.character.needs.is_critical(CharacterNeeds.Need.HYDRATION))
+		if sleep_until_morning:
+			# About 77 points in eight hours indoors, including basal fatigue.
+			rate = 0.23 if pending.hut_rest_cell != ConstructionSystem.NO_SITE else 0.20
 		error = RecoveryActionSystem.advance(pending.character, action, delta, rate, sleep_until_morning)
+	if error.is_empty() and action.action_type == CharacterAction.ActionType.REST and _leave_for_fire(pending):
+		return false
 	if error.is_empty() and action.phase != CharacterAction.Phase.COMPLETED:
 		return false
 	if error.is_empty() and not pending.autonomous_recovery and _needs_another_recovery_cycle(pending.character, action):
@@ -873,7 +910,7 @@ func get_action_count(character_id: int) -> int:
 	var pending: PendingQueue = _pending.get(character_id)
 	if pending == null:
 		return int(movement_system.is_moving(character_id))
-	return int(pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE or pending.hut_rest_cell != ConstructionSystem.NO_SITE
+	return int(pending.seated_by != SurvivalSystem.NONE or pending.gather_action != null or pending.recovery_action != null or pending.transfer != null or pending.craft_ticks_left > 0 or pending.branch_ticks_left > 0 or pending.build_cell != ConstructionSystem.NO_SITE or pending.hut_rest_cell != ConstructionSystem.NO_SITE
 		or movement_system.is_moving(character_id)) + pending.actions.size()
 
 
@@ -944,12 +981,14 @@ func current_visual(character_id: int) -> StringName:
 			SurvivalOrder.CUT: return &"cut"
 			SurvivalOrder.DRILL: return &"drill"
 			SurvivalOrder.COOK: return &"cook"
-			SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG: return &"fire"
+			SurvivalOrder.HEARTH, SurvivalOrder.LIGHT, SurvivalOrder.FEED, SurvivalOrder.LOG: return &"fire"
 	return current_work(character_id)
 
 
 func current_work(character_id: int) -> StringName:
 	var pending: PendingQueue = _pending.get(character_id)
+	if pending != null and pending.seated_by != SurvivalSystem.NONE and not movement_system.is_moving(character_id):
+		return &"rest"
 	if pending == null:
 		return &"idle"
 	if pending.survival_kind in [SurvivalOrder.EAT, SurvivalOrder.EAT_RAW]:
@@ -1009,6 +1048,13 @@ func update() -> void:
 			continue
 		if not pending.character.is_alive:
 			cancel(character_id)
+			continue
+		if pending.seated_by != SurvivalSystem.NONE:
+			var needs := pending.character.needs
+			if not survival.fires.has(pending.seated_by) or needs.get_value(CharacterNeeds.Need.ENERGY) <= 90.0 or needs.is_critical(CharacterNeeds.Need.SATIETY) or needs.is_critical(CharacterNeeds.Need.HYDRATION):
+				pending.seated_by = SurvivalSystem.NONE
+				pending.routine = 0
+				_advance_queue(character_id, pending)
 			continue
 		if pending.transfer != null:
 			_advance_transfer(character_id, pending)

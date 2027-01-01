@@ -1,7 +1,7 @@
 class_name SimulationSnapshot
 extends SnapshotReader
 
-const SCHEMA_VERSION: int = 23
+const SCHEMA_VERSION: int = 24
 const SurvivalSystem = preload("res://simulation/world/survival_system.gd")
 const PersonalPolicyCommand = preload("res://simulation/commands/personal_policy_command.gd")
 const ConstructionSystem = preload("res://simulation/world/construction_system.gd")
@@ -68,6 +68,7 @@ func capture(game: SavedSimulation) -> Dictionary:
 		"character_rng": str(game.character_generator._rng.state),
 		"items": _capture_items(game.commands.items),
 		"construction_sites": sites,
+		"hearths": game.commands.survival.hearths.keys().map(func(point: Vector2i) -> Array: return Array(cell_pair(point))),
 		"fires": _cell_records(game.commands.survival.fires),
 		"harvested": _cell_records(game.commands.survival.harvested),
 		"runtime": runtime_data,
@@ -156,6 +157,14 @@ func _restore_survival(game: SavedSimulation, data: Dictionary) -> void:
 				reject(key + ": повтор или недопустимая клетка")
 				return
 			target[coordinate] = value
+	if data.schema_version >= 24:
+		for pair in items(data.get("hearths"), "hearths", max_count):
+			var point := cell(pair, "hearths", game.world)
+			if not error.is_empty() or system.hearths.has(point) or ResourceGenerator.has_tree(game.world, point) or (
+				not system.fires.has(point) and not game.commands.action_queue.construction.placement_error(point).is_empty()):
+				reject("hearths: недопустимое место очага")
+				return
+			system.hearths[point] = true
 
 
 func _restore_sites(game: SavedSimulation, raw: Variant, version: int) -> void:

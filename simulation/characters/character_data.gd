@@ -2,6 +2,13 @@
 class_name CharacterData
 extends RefCounted
 
+signal skill_raised(actor: CharacterData, skill: StringName, level: int)
+
+const PROFESSIONS := {
+	&"gathering": "Собиратель", &"woodcutting": "Лесоруб",
+	&"construction": "Строитель", &"craft": "Ремесленник"
+}
+
 const GATHERING_SKILL: StringName = &"gathering"
 
 enum Sex {
@@ -162,6 +169,34 @@ func die() -> void:
 
 
 # Начисление практики только за завершённую работу.
+func total_level() -> int:
+	var total := 0
+	for value: float in skills.values():
+		total += floori(value)
+	return total
+
+
+func profession_title() -> String:
+	var titles := PackedStringArray()
+	var best := 0
+	for key: StringName in PROFESSIONS:
+		var level := floori(get_skill(key))
+		if level > best:
+			best = level
+			titles.clear()
+		if level == best and best > 0 and titles.size() < 2:
+			titles.append(PROFESSIONS[key])
+	return "Без профессии" if titles.is_empty() else " · ".join(titles)
+
+
+func record_use(kind: int) -> void:
+	knowledge[StringName("used_%d" % kind)] = 100.0
+
+
+func has_used(kind: int) -> bool:
+	return get_knowledge(StringName("used_%d" % kind)) > 0
+
+
 func practice(skill_id: StringName, amount: float = 1.0) -> void:
 	if not is_finite(amount) or amount <= 0.0:
 		return
@@ -192,7 +227,10 @@ func improve_skill(
 
 	var total: float = get_skill(skill_id) + amount
 	if is_finite(total):
+		var previous := floori(get_skill(skill_id))
 		skills[skill_id] = total
+		if floori(total) > previous:
+			skill_raised.emit(self, skill_id, floori(total))
 
 
 # Получение уровня теоретического знания

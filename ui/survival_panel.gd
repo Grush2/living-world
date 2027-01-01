@@ -8,6 +8,9 @@ var processor: CommandProcessor
 var runner: SimulationRunner
 var buttons: Dictionary[int, Button] = {}
 var captions: Dictionary[int, Label] = {}
+var hearth := VBoxContainer.new()
+var choose_fire: Button
+var suggest_fire: Button
 var last_order := -1
 var elapsed := 0.0
 
@@ -19,15 +22,30 @@ func setup(ui: HeroInterface, commands: CommandProcessor, simulation: Simulation
 	hud.add_child(self)
 	hide()
 	_add_recipe(hud.tool_page, Order.DRILL, "Огневое сверло", "Деревянная палочка и дощечка. Трением получают уголёк для розжига.\nДревесина (1) и ветка (1).", "Сделать сверло")
-	_add_recipe(hud.pages[hud.Page.BUILD], Order.LIGHT, "Костёр", "Для розжига нужны огневое сверло и 2 ветки. Выбери горящий костёр правой кнопкой, чтобы подложить топливо или запечь ягоды.", "Развести костёр рядом")
+	var build := hud.pages[hud.Page.BUILD]
+	_add_recipe(build, Order.LIGHT, "Походный костёр", "build.fire_info", "build.quick_fire")
+	choose_fire = hud._button(build, "build.choose", _place_fire.bind(false, false))
+	suggest_fire = hud._button(build, "build.suggest", _place_fire.bind(true, false))
+	build.add_child(hearth)
+	hearth.hide()
+	hearth.add_child(HSeparator.new())
+	hud._recipe_heading(hearth, "hearth", "build.hearth")
+	hud._label(hearth, "build.hearth_info", 14).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud._button(hearth, "build.choose", _place_fire.bind(false, true))
+	hud._button(hearth, "build.suggest", _place_fire.bind(true, true))
 	runner.command_resolved.connect(_resolved)
 	hud.sidebar.visibility_changed.connect(_refresh)
 	_refresh()
 
 
+func _place_fire(recommend: bool, permanent: bool) -> void:
+	hud.open_page(-1)
+	hud.controller.start_fire_placement(recommend, permanent)
+
+
 func _add_recipe(page: Control, kind: int, title: String, description: String, action: String) -> void:
 	page.add_child(HSeparator.new())
-	hud._label(page, title, 17).add_theme_color_override("font_color", hud.GOLD)
+	hud._recipe_heading(page, "fire" if kind == Order.LIGHT else "timber", title)
 	hud._label(page, description, 14).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	buttons[kind] = hud._button(page, action, _submit.bind(kind))
 	captions[kind] = hud._label(page, "", 13)
@@ -60,6 +78,7 @@ func _refresh() -> void:
 	var actor := hud.hud.player_manager.get_controlled_character(hud.hud.player_id)
 	if actor == null:
 		return
+	hearth.visible = actor.get_knowledge(&"stone_hearth") > 0
 	var busy := processor.action_queue.current_work(actor.id) == &"craft"
 	for kind: int in buttons:
 		var why: String = processor.survival.reason(actor, kind)
