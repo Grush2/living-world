@@ -9,6 +9,8 @@ const ICONS := ["hero", "bag", "gear", "craft", "build", "policy"]
 const Survival = preload("res://simulation/world/survival_system.gd")
 const DRILL := InventoryData.KIND_COUNT + 1
 const GOLD := Color("#ecca87")
+const SKILL_NAMES := {&"gathering": "Навык сбора", &"craft": "Ремесло",
+	&"woodcutting": "Рубка", &"construction": "Строительство"}
 const BUNDLE := InventoryData.PREPARED_BRANCHES
 const R := ResourceData.ResourceType
 const IMAGES := {R.STONE: "stone", R.WOOD: "branches", R.WILD_FOOD: "food", BUNDLE: "bundle",
@@ -34,6 +36,8 @@ var heading: Label
 var pages: Array[VBoxContainer] = []
 var buttons: Array[Button] = []
 var hero_text: Label
+var skill_rows: Dictionary[StringName, Label] = {}
+var attribute_text: Label
 var grid := GridContainer.new()
 var inventory_text: Label
 var use_item: Button
@@ -262,6 +266,14 @@ func _build_sidebar() -> void:
 	hero_text.add_theme_constant_override("outline_size", 2)
 	hero_text.add_theme_color_override("font_outline_color", Color("#091310"))
 	hero_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for key: StringName in SKILL_NAMES:
+		var row := _label(pages[Page.HERO], "", 16)
+		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		skill_rows[key] = row
+	_label(pages[Page.HERO], "Врождённые характеристики", 17)
+	attribute_text = _label(pages[Page.HERO], "", 16)
+	attribute_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_inventory()
 	_build_gear()
 	_build_work()
@@ -709,25 +721,28 @@ func _refresh() -> void:
 		Page.HERO:
 			var lines := PackedStringArray([hero.get_full_name() + " · %d лет" % hero.age,
 				"Уровень · %d" % hero.total_level(), "Профессия · " + hero.profession_title(),
-				"Настроение · %d" % roundi(hero.mood), ""])
-			var skills := {&"gathering": "Навык сбора", &"craft": "Ремесло",
-				&"woodcutting": "Рубка", &"construction": "Строительство"}
-			for key: StringName in skills:
+				"Настроение · %d" % roundi(hero.mood)])
+			hero_text.text = "\n".join(lines)
+			for key: StringName in skill_rows:
 				var level := floori(hero.get_skill(key))
 				var traits := PackedStringArray()
 				for trait_id: int in CharacterData.SKILL_TRAITS[key]:
 					traits.append(CharacterAttributes.ATTRIBUTE_NAMES[trait_id].to_lower())
-				lines.append("%s · %d" % [skills[key], level])
-				lines.append("Опыт %d/%d  ·  %s" % [hero.skill_progress(key), level + 1, ", ".join(traits)])
-			lines.append("")
-			lines.append("Врождённые характеристики")
+				var row := skill_rows[key]
+				row.text = "%s · %d\n%s" % [SKILL_NAMES[key], level, ", ".join(traits)]
+				var hint_text := "Опыт %d/%d" % [hero.skill_progress(key), level + 1]
+				if row.tooltip_text != hint_text:
+					row.tooltip_text = hint_text
+			lines.clear()
 			for i in CharacterAttributes.ATTRIBUTE_COUNT:
 				lines.append("%s · %d" % [CharacterAttributes.ATTRIBUTE_NAMES[i], roundi(hero.attributes.get_value(i))])
-			hero_text.text = "\n".join(lines)
+			attribute_text.text = "\n".join(lines)
 		Page.BAG:
 			_inventory(hero)
 		Page.GEAR:
 			_show_model()
+			if is_instance_valid(preview):
+				preview.set_flint(items.system.equipped_id(hero.id) > 0)
 			hand.texture = _image("chopper") if items.system.equipped_id(hero.id) > 0 else null
 		Page.CRAFT:
 			hud.guide_context = _craft_hint(hero)

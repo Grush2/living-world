@@ -95,7 +95,23 @@ func _run() -> void:
 	_check(not ui.collapsed and ui.page == 0, "Раскрытие и герой")
 	_check(("Уровень · %d" % hero.total_level()) in ui.hero_text.text and hero.profession_title() in ui.hero_text.text,
 		"В профиле уровень и профессия из симуляции")
-	_check("Навык сбора · 30\n" in ui.hero_text.text and not "Рубило" in ui.hero_text.text and not ".0" in ui.hero_text.text, "Краткие характеристики")
+	_check("Навык сбора · 30\n" in ui.skill_rows[CharacterData.GATHERING_SKILL].text and not "Рубило" in ui.hero_text.text
+		and not ".0" in ui.hero_text.text and not ".0" in ui.attribute_text.text and not "Опыт" in ui.hero_text.text,
+		"Краткие характеристики")
+	_check(ui.skill_rows.size() == 4, "Отдельные строки всех навыков")
+	for key: StringName in ui.skill_rows:
+		var row: Label = ui.skill_rows[key]
+		ui.scroll.ensure_control_visible(row)
+		await process_frame
+		var hover := InputEventMouseMotion.new()
+		hover.position = row.get_global_rect().get_center()
+		root.push_input(hover, true)
+		var traits_visible := true
+		for trait_id: int in CharacterData.SKILL_TRAITS[key]:
+			traits_visible = traits_visible and CharacterAttributes.ATTRIBUTE_NAMES[trait_id].to_lower() in row.text
+		var expected := "Опыт %d/%d" % [hero.skill_progress(key), floori(hero.get_skill(key)) + 1]
+		_check(root.gui_get_hovered_control() == row and row.get_tooltip() == expected
+			and "Опыт" not in row.text and traits_visible, "Опыт только при наведении на " + str(key))
 	_click(ui.buttons[3])
 	await _capture("04_craft")
 	var stone := ui.items._recipe.get_parent().get_child(0) as TextureRect

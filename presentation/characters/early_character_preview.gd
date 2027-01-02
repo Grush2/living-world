@@ -3,6 +3,31 @@ extends SubViewport
 # Скорость движения, для которой создан walk в clips004.py.
 const WALK_SOURCE_METERS_PER_SECOND := 0.45 / 0.54
 
+const Flint := preload("res://presentation/characters/flint_grip.gd")
+var grip: Flint
+var mount: BoneAttachment3D
+
+func set_flint(equipped: bool) -> void:
+	if mount == null:
+		if not equipped:
+			return
+		var rigs := _model.find_children("*", "Skeleton3D", true, false)
+		if rigs.is_empty():
+			return
+		var rig := rigs[0] as Skeleton3D
+		if rig.find_bone("hand_r") < 0:
+			return
+		mount = BoneAttachment3D.new()
+		rig.add_child(mount)
+		mount.bone_name = "hand_r"
+		mount.add_child(Flint.stone())
+		grip = Flint.new()
+		grip.prepare(rig)
+		rig.add_child(grip)
+	mount.visible = equipped
+	grip.active = equipped
+
+
 var ground_anchor: Vector2
 var appearance_id: String
 var _model: Node3D

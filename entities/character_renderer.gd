@@ -101,7 +101,7 @@ static func draw_idle(canvas: CanvasItem, actor: CharacterData, rect: Rect2, dir
 		rect.size.x = -absf(rect.size.x)
 	draw_layers(canvas, 10, src, rect, hash(str(actor.id)), opacity)
 	if equipped:
-		var hand: Vector2 = [Vector2(50,110), Vector2(55,108), Vector2(80,110), Vector2(103,108), Vector2(110,110)][column]
+		var hand: Vector2 = [Vector2(51,109), Vector2(55,108), Vector2(80,110), Vector2(103,108), Vector2(110,110)][column]
 		if turn > 4:
 			hand = [Vector2(110,110), Vector2(103,108), Vector2(81,110), Vector2(55,108), Vector2(50,110)][column]
 		draw_grip(canvas, rect, hand, opacity, 10, src, hash(str(actor.id)))
@@ -109,7 +109,15 @@ static func draw_idle(canvas: CanvasItem, actor: CharacterData, rect: Rect2, dir
 
 # Draw the held edge, then restore the fingers in the same source frame.
 static func draw_grip(canvas: CanvasItem, rect: Rect2, hand: Vector2, opacity: float, sheet: int, src: Rect2, appearance: int) -> void:
-	draw_tool(canvas, rect, hand, opacity)
+	var frontal := src.position.x == 0 and sheet in [4,5,6,7,10]
+	if frontal:
+		# The palm covers the thick end. Point the cutting edge down and out.
+		var unit := rect.size.y / 192.0
+		var point := rect.position + hand * unit
+		canvas.draw_texture_rect(TOOL, Rect2(point - Vector2(11, 5) * unit,
+			Vector2(-16, -16) * unit), false, Color(1,1,1,opacity))
+	else:
+		draw_tool(canvas, rect, hand, opacity)
 	var patch := Rect2(hand - Vector2(5, 6), Vector2(10, 12))
 	var offset := patch.position
 	if rect.size.x < 0:
@@ -209,7 +217,7 @@ func _draw_illustration(actor: CharacterData) -> void:
 		sheet = 4 + variant
 		source.position = Vector2(direction * 160, frame * 192)
 		if direction in [0, 4]:
-			mirrored = frame >= 2
+			mirrored = false
 	elif work == &"construction":
 		sheet = 11
 		source.position = Vector2(frame * 160, variant * 192)
@@ -224,18 +232,9 @@ func _draw_illustration(actor: CharacterData) -> void:
 		return
 	if mirrored:
 		rect.size.x *= -1.0
-	if work == &"walk":
-		# Keep the resting portrait and ponytail fixed when alternating feet.
-		var seam := 36.0 if direction in [0,4] else 40.0
-		var head := Rect2(Vector2(direction * 160, variant * 192), Vector2(160, seam))
-		var split := size.y * seam / 192.0
-		draw_layers(self, 10, head, Rect2(rect.position, Vector2(-size.x if mirrored and direction not in [0,4] else size.x, split)), appearance, opacity)
-		var lower := Rect2(source.position + Vector2.DOWN * seam, source.size - Vector2.DOWN * seam)
-		draw_layers(self, sheet, lower, Rect2(rect.position + Vector2.DOWN * split, rect.size - Vector2.DOWN * split), appearance, opacity)
-	else:
-		draw_layers(self, sheet, source, rect, appearance, opacity)
+	draw_layers(self, sheet, source, rect, appearance, opacity)
 	if work == &"walk" and equipped:
-		var anchor: Vector2 = [Vector2(51,99), Vector2(51,102), Vector2(77,102), Vector2(105,101), Vector2(111,99)][direction]
+		var anchor: Vector2 = [Vector2(51,106), Vector2(51,102), Vector2(77,102), Vector2(105,101), Vector2(111,99)][direction]
 		anchor = anchor.lerp(WALK_HAND[frame], sin(direction * PI * .25))
 		if mirrored:
 			anchor.x = 160.0 - anchor.x
@@ -390,6 +389,7 @@ func update_early_actors(movement: MovementSystem, simulation_speed: float, delt
 			preview.reset_locomotion(character.id)
 			_actor_previews[character.id] = preview
 			queue_redraw()
+		preview.set_flint(action_queue != null and action_queue.item_system != null and action_queue.item_system.equipped_id(character.id) > 0)
 		var direction := visual_segment(character.id)
 		var moving := not direction.is_zero_approx()
 		var walk_rate := 1.0
